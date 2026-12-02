@@ -24,8 +24,12 @@ export class InstagramController {
   }
 
   static async downloadMedia(req: Request, res: Response) {
-    const mediaUrl = req.query.url as string;
+    const mediaUrl = (req.query.media_url || req.query.url) as string;
     const filename = req.query.filename as string | undefined;
-    await downloadInstagramMedia(mediaUrl, res, filename);
+    const inline = req.query.inline === '1';
+    if (!mediaUrl) {
+      return res.status(400).send('Missing media_url parameter');
+    }
+    await downloadInstagramMedia(mediaUrl, res, filename, inline);
   }
 }

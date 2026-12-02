@@ -5,7 +5,8 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatDuration } from '../utils'
+import { formatDuration } from '../utils';
+import { getInstagramProxyUrl } from '../api';
 import {
   Download,
   Play,
@@ -37,13 +38,13 @@ interface InstagramContent {
     profile_pic_url: string;
     is_verified: boolean;
   };
-  dimensions: { height: number; width: number };
+  dimensions?: { height: number; width: number };
   video_duration?: number;
   has_audio?: boolean;
   view_count?: number;
   like_count?: number;
   comment_count?: number;
-  taken_at_timestamp: number;
+  taken_at_timestamp?: number;
   product_type?: string;
 }
 
@@ -168,22 +169,19 @@ const InstaVideoResult: React.FC<InstaVideoResultProps> = ({
       </CardHeader>
 
       <CardContent className="space-y-4">
-        <div className="relative rounded-lg overflow-hidden bg-gray-100">
-          {post.is_video ? (
-            <div className="relative">
-              <img
-                src={post.thumbnail_url}
-                alt="Video thumbnail"
-                className="w-full h-auto object-cover"
-                style={{ aspectRatio: `${post.dimensions.width}/${post.dimensions.height}` }}
+        <div className="relative flex justify-center rounded-lg overflow-hidden bg-gray-100">
+          {post.is_video && post.video_url ? (
+            <div className="relative inline-flex justify-center">
+              <video
+                controls
+                playsInline
+                preload="metadata"
+                poster={post.thumbnail_url ? getInstagramProxyUrl(post.thumbnail_url) : undefined}
+                src={getInstagramProxyUrl(post.video_url)}
+                className="w-auto max-w-full max-h-[420px] h-auto rounded-lg bg-black"
               />
-              <div className="absolute inset-0 bg-black bg-opacity-30 flex items-center justify-center">
-                <div className="bg-white bg-opacity-90 rounded-full p-3">
-                  <Play className="h-8 w-8 text-gray-800" />
-                </div>
-              </div>
               {post.video_duration && (
-                <Badge variant="secondary" className="absolute bottom-2 right-2 bg-black bg-opacity-70 text-white">
+                <Badge variant="secondary" className="absolute top-2 right-2 bg-black bg-opacity-70 text-white">
                   <Clock className="h-3 w-3 mr-1" />
                   {formatDuration(post.video_duration)}
                 </Badge>
@@ -191,10 +189,9 @@ const InstaVideoResult: React.FC<InstaVideoResultProps> = ({
             </div>
           ) : (
             <img
-              src={post.display_url}
+              src={post.display_url ? getInstagramProxyUrl(post.display_url) : ''}
               alt="Instagram post"
-              className="w-full h-auto object-cover"
-              style={{ aspectRatio: `${post.dimensions.width}/${post.dimensions.height}` }}
+              className="w-auto max-w-full max-h-[420px] h-auto rounded-lg object-contain"
             />
           )}
         </div>
@@ -230,10 +227,12 @@ const InstaVideoResult: React.FC<InstaVideoResultProps> = ({
               </div>
             )}
           </div>
-          <div className="flex items-center space-x-1">
-            <Calendar className="h-4 w-4" />
-            <span>{formatDate(post.taken_at_timestamp)}</span>
-          </div>
+          {post.taken_at_timestamp && (
+            <div className="flex items-center space-x-1">
+              <Calendar className="h-4 w-4" />
+              <span>{formatDate(post.taken_at_timestamp)}</span>
+            </div>
+          )}
         </div>
 
         <Separator />
@@ -260,7 +259,9 @@ const InstaVideoResult: React.FC<InstaVideoResultProps> = ({
           </Button>
         </div>
         <div className="text-xs text-gray-500 space-y-1">
-          <div>Dimensions: {post.dimensions.width} × {post.dimensions.height}</div>
+          {post.dimensions && (
+            <div>Dimensions: {post.dimensions.width} × {post.dimensions.height}</div>
+          )}
           {post.has_audio !== undefined && (
             <div>Audio: {post.has_audio ? 'Yes' : 'No'}</div>
           )}

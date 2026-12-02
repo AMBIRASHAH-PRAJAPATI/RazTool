@@ -80,6 +80,10 @@ export async function fetchInstagramContentInfo(url: string): Promise<ApiRespons
   }
 }
 
+export function getInstagramProxyUrl(mediaUrl: string): string {
+  return `${API_URL}/instagram/download?media_url=${encodeURIComponent(mediaUrl)}&inline=1`;
+}
+
 export async function downloadInstagramMedia({ 
   media_url, 
   filename, 

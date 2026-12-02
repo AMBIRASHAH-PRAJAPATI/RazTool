@@ -12,7 +12,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@distube/ytdl-core": "^4.16.12",
+    "@distube/ytdl-core": "^5.2.1",
     "@nuclearplayer/ytdl-core": "^4.16.13",
     "@xmldom/xmldom": "^0.8.11",
     "axios": "^1.11.0",
@@ -20,6 +20,7 @@
     "dotenv": "^17.2.1",
     "express": "^5.1.0",
     "express-rate-limit": "^8.0.1",
+    "ffmpeg-static": "^5.3.0",
     "i": "^0.3.7",
     "node-fetch": "^3.3.2",
     "npm": "^11.5.2",
