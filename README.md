@@ -196,7 +196,7 @@ Pass `inline=1` to stream inline for browser `<video>` / `<img>` previews; omit 
 
 ## 🎯 Features
 
-### In-Browser Media Tools (`/tools`) — Phases 1, 2 & 3 Live
+### In-Browser Media Tools (`/tools`) — Phases 1–4 Live
 - **MP3 Cutter / Trimmer** (`/tools/mp3-cutter`): Canvas waveform, start/end handles, audio selection preview, fade-in/out, and MP3/WAV export.
 - **Audio Extractor from Video** (`/tools/audio-extractor`): Extracts audio tracks from local MP4, WebM, MOV, or MKV videos into MP3, WAV, or AAC.
 - **Mute Video** (`/tools/mute-video`): Strips audio via stream copy (`-c:v copy -an`) with zero video re-encoding.
@@ -210,7 +210,11 @@ Pass `inline=1` to stream inline for browser `<video>` / `<img>` previews; omit 
 - **Video Format Converter** (`/tools/video-converter`): Converts between MP4 (H.264), WebM (VP8), and MOV with CRF presets.
 - **Video Resizer** (`/tools/video-resizer`): Scales to 1080p, 720p, 480p, 9:16, 1:1, or custom aspect-locked dimensions.
 - **Video Cropper** (`/tools/video-cropper`): Live crop overlay with Free, 16:9, 9:16, 1:1, and 4:5 presets.
-- **Phases 4–5 (Planned in directory)**: Compressor, Video Merger, Video to GIF, GIF to MP4, Thumbnail Extractor, Metadata Viewer/Editor, Image to PDF.
+- **Video Compressor** (`/tools/video-compressor`): CRF quality presets and 720p downscaling in-browser.
+- **Video Merger** (`/tools/video-merger`): Multi-clip upload, ordering, resolution padding, and audio normalization.
+- **Video to GIF** (`/tools/video-to-gif`): Palette-optimized animated GIF export with start/duration/FPS/width controls.
+- **GIF to MP4** (`/tools/gif-to-mp4`): Converts animated GIFs into lightweight faststart H.264 MP4s.
+- **Phase 5 (Planned in directory)**: Thumbnail Extractor, Metadata Viewer/Editor, Image to PDF, Batch Processing.
 
 ### Platform URL Utilities
 - **YouTube Suite (`/youtube`)**: 6 interactive mode cards (**YouTube to MP3**, **YouTube Video & Audio**, **YouTube to MP4**, **Shorts Download**, **YouTube Video Downloader**, **Video Only**) + QuickTime-compatible H.264 + AAC muxing and MP3 transcoding.

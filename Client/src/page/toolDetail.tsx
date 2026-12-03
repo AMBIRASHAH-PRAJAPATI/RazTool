@@ -14,6 +14,10 @@ import VideoCutterTool from '@/components/tools/VideoCutterTool';
 import VideoConverterTool from '@/components/tools/VideoConverterTool';
 import VideoResizerTool from '@/components/tools/VideoResizerTool';
 import VideoCropperTool from '@/components/tools/VideoCropperTool';
+import VideoCompressorTool from '@/components/tools/VideoCompressorTool';
+import VideoMergerTool from '@/components/tools/VideoMergerTool';
+import VideoToGifTool from '@/components/tools/VideoToGifTool';
+import GifToMp4Tool from '@/components/tools/GifToMp4Tool';
 import FAQSection from '@/components/FAQSection';
 
 function renderWorkspace(slug: string) {
@@ -44,6 +48,14 @@ function renderWorkspace(slug: string) {
       return <VideoResizerTool />;
     case 'video-cropper':
       return <VideoCropperTool />;
+    case 'video-compressor':
+      return <VideoCompressorTool />;
+    case 'video-merger':
+      return <VideoMergerTool />;
+    case 'video-to-gif':
+      return <VideoToGifTool />;
+    case 'gif-to-mp4':
+      return <GifToMp4Tool />;
     default:
       return null;
   }
