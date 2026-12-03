@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Music, Video, Eye, Clock, User, Download } from 'lucide-react';
 import FormatTable from './FormatTable';
-import { formatDuration } from '../utils'
+import { formatDuration } from '../utils';
 
 interface Format {
     itag: number;
@@ -34,6 +34,8 @@ interface YouTubeVideoResultsProps {
     video: VideoInfo | null;
     loading: boolean;
     error: string;
+    defaultTab?: 'video' | 'audio';
+    formatFilter?: 'all' | 'combined' | 'videoOnly' | 'mp3';
     onDownload: (format: Format) => void;
 }
 
@@ -41,9 +43,15 @@ const YouTubeVideoResults: React.FC<YouTubeVideoResultsProps> = ({
     video,
     loading,
     error,
+    defaultTab = 'video',
+    formatFilter = 'all',
     onDownload
 }) => {
-    const [activeTab, setActiveTab] = useState('video');
+    const [activeTab, setActiveTab] = useState<string>(defaultTab);
+
+    useEffect(() => {
+        setActiveTab(defaultTab);
+    }, [defaultTab]);
 
     if (loading) {
         return (
@@ -81,8 +89,16 @@ const YouTubeVideoResults: React.FC<YouTubeVideoResultsProps> = ({
     }
 
     const { combined = [], videoOnly = [], audioOnly = [] } = video.formats;
-    const videoFormats = [...combined, ...videoOnly];
-    const audioFormats = audioOnly;
+    const videoFormats =
+        formatFilter === 'combined'
+            ? combined
+            : formatFilter === 'videoOnly'
+                ? videoOnly
+                : [...combined, ...videoOnly];
+    const audioFormats =
+        formatFilter === 'mp3'
+            ? audioOnly.filter((f) => f.ext.toLowerCase() === 'mp3')
+            : audioOnly;
 
     const formatNumber = (num: number) => {
         return new Intl.NumberFormat().format(num);

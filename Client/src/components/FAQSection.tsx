@@ -12,39 +12,48 @@ interface FAQItem {
 }
 
 interface FAQSectionProps {
-  title: string;
+  title?: string;
   items: FAQItem[];
+  compact?: boolean;
 }
 
-const FAQSection: React.FC<FAQSectionProps> = ({ title, items }) => {
+const FAQSection: React.FC<FAQSectionProps> = ({ title, items, compact = false }) => {
+  const accordion = (
+    <div className="bg-card rounded-lg border border-border overflow-hidden">
+      <Accordion type="single" collapsible className="w-full">
+        {items.map((item, index) => (
+          <AccordionItem
+            key={index}
+            value={`item-${index}`}
+            className="border-b border-border last:border-b-0"
+          >
+            <AccordionTrigger className="text-left py-4 px-5 hover:bg-secondary/50 transition-colors">
+              <span className="font-semibold text-sm sm:text-base text-foreground pr-4">
+                {item.question}
+              </span>
+            </AccordionTrigger>
+            <AccordionContent className="px-5 pb-4">
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                {item.answer}
+              </p>
+            </AccordionContent>
+          </AccordionItem>
+        ))}
+      </Accordion>
+    </div>
+  );
+
+  if (compact) return accordion;
+
   return (
-    <section className="py-16 px-4 bg-gray-50">
+    <section className="py-14 px-4 sm:px-6 lg:px-10">
       <div className="max-w-4xl mx-auto">
-        <h2 className="text-3xl font-bold text-center text-gray-900 mb-12">
-          {title}
-        </h2>
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200">
-          <Accordion type="single" collapsible className="w-full">
-            {items.map((item, index) => (
-              <AccordionItem
-                key={index}
-                value={`item-${index}`}
-                className="border-b border-gray-100 last:border-b-0"
-              >
-                <AccordionTrigger className="text-left py-6 px-6 hover:bg-gray-50 transition-colors duration-200">
-                  <span className="font-semibold text-gray-900 pr-4">
-                    {item.question}
-                  </span>
-                </AccordionTrigger>
-                <AccordionContent className="px-6 pb-6">
-                  <p className="text-gray-700 leading-relaxed">
-                    {item.answer}
-                  </p>
-                </AccordionContent>
-              </AccordionItem>
-            ))}
-          </Accordion>
-        </div>
+        {title && (
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-foreground mb-8">
+            {title}
+          </h2>
+        )}
+        {accordion}
       </div>
     </section>
   );

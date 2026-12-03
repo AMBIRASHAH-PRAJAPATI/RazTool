@@ -7,49 +7,49 @@ import {
   Monitor,
   Smartphone
 } from 'lucide-react';
-import type { PropsWithChildren } from "react";
+import type { PropsWithChildren } from 'react';
 
 const FeaturesSection = ({ children }: PropsWithChildren) => {
   const features = [
     {
       icon: Settings,
-      title: "Versatility in Format",
-      subtitle: "Download YouTube videos and Instagram reels to MP3, MP4, WEBM, and audio-less video files, catering to diverse needs such as music production, offline viewing, and professional editing."
+      title: 'Format Flexibility',
+      subtitle: 'Save public media as H.264 + AAC MP4, WebM, raw video-only, or 192kbps MP3 audio.',
     },
     {
       icon: FileText,
-      title: "High Quality Options",
-      subtitle: "Download Instagram reels and YouTube videos, Shorts, and music tracks in high quality, including full HD, 1080p, 4k and even 8k."
+      title: 'Resolution Options',
+      subtitle: 'Inspect available video resolutions from 144p up to 1080p60+ alongside audio bitrates.',
     },
     {
       icon: Download,
-      title: "Absolutely Free",
-      subtitle: "Enjoy unlimited YouTube video, Shorts and Instagram reels downloads without spending a dime. ytld is committed to providing a safe and cost-free service for all users."
+      title: 'Direct & Stateless',
+      subtitle: 'Temporary muxing files are removed immediately after download completes or aborts.',
     },
     {
       icon: Gauge,
-      title: "Fastly Downloads",
-      subtitle: "ytld offers a fast YouTube video and Instagram reels downloading experience. Tasks are completed within seconds, providing you with high-speed downloads"
+      title: 'Cached Lookups',
+      subtitle: 'In-memory VideoInfo caching cuts duplicate lookups so downloads start faster.',
     },
     {
       icon: Monitor,
-      title: "No Sign-up Required",
-      subtitle: "Our safe YouTube and Instagram reels downloader ensures that your ease of access and privacy are our top priorities. No login is required, and we do not store your personal information."
+      title: 'No Sign-Up Required',
+      subtitle: 'Use any supported tool directly in your browser without creating an account.',
     },
     {
       icon: Smartphone,
-      title: "Cross-Platform Compatibility",
-      subtitle: "Download YouTube videos and Instagram reels instantly across Mac, Android, and Windows devices through any web browser (Chrome/Safari) with no client installation required."
-    }
+      title: 'Responsive Workspace',
+      subtitle: 'Consistent layouts across desktop, tablet, and mobile browsers.',
+    },
   ];
   return (
-    <section className="py-16 px-4" id='about'>
-      <div className="max-w-7xl mx-auto">
+    <section className="py-12 px-4 sm:px-6 lg:px-10" id="about">
+      <div className="max-w-5xl mx-auto">
         {children}
-        <h2 className="text-3xl font-bold text-center text-gray-900 my-16">
-          Advantages of Using Our Video Downloader
+        <h2 className="font-display text-2xl sm:text-3xl font-bold text-foreground my-8">
+          Key Capabilities
         </h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {features.map((feature, index) => (
             <FeatureTile
               key={index}

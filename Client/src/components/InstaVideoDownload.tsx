@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import DownloaderLayout from './layout/downloaderLayout';
 import InstaVideoResult from './InstaVideoResult';
 import { fetchInstagramContentInfo, downloadInstagramMedia, isValidInstagramUrl } from '../api';
@@ -19,22 +20,24 @@ interface InstagramContent {
     profile_pic_url: string;
     is_verified: boolean;
   };
-  dimensions: { height: number; width: number };
+  dimensions?: { height: number; width: number };
   video_duration?: number;
   has_audio?: boolean;
   view_count?: number;
   like_count?: number;
   comment_count?: number;
-  taken_at_timestamp: number;
+  taken_at_timestamp?: number;
   product_type?: string;
 }
 
 function InstagramVideoDownloader() {
+  const [searchParams] = useSearchParams();
+  const initialUrlParam = searchParams.get('url') || '';
   const [post, setPost] = useState<InstagramContent | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>('');
 
-  const getContent = async (url: string) => {
+  const getContent = useCallback(async (url: string) => {
     if (!url.trim()) {
       setError('Please enter an Instagram URL');
       return;
@@ -51,7 +54,7 @@ function InstagramVideoDownloader() {
 
     try {
       const result = await fetchInstagramContentInfo(url);
-      
+
       if (result.success && result.data) {
         setPost(result.data);
         setError('');
@@ -66,7 +69,13 @@ function InstagramVideoDownloader() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (initialUrlParam) {
+      getContent(initialUrlParam);
+    }
+  }, [initialUrlParam, getContent]);
 
   const handleDownload = async (type: 'video' | 'image') => {
     if (!post) return;
@@ -74,7 +83,7 @@ function InstagramVideoDownloader() {
     try {
       let mediaUrl: string;
       let filename: string;
-      
+
       if (type === 'video' && post.is_video && post.video_url) {
         mediaUrl = post.video_url;
         filename = `${post.owner.username}_${post.type}_${post.shortcode}.mp4`;
@@ -97,8 +106,11 @@ function InstagramVideoDownloader() {
 
   return (
     <DownloaderLayout
-      title="📱 Instagram Video Downloader"
-      subtitle="Download Instagram videos and reels online for free"
+      title="Instagram Reels & Post Utility"
+      subtitle="Preview public Reels and posts in native aspect ratio and save original media files."
+      placeholder="https://www.instagram.com/reel/..."
+      initialUrl={initialUrlParam}
+      complianceNote="Use official Instagram save or account export features where available. Only download public media you own or have permission to save."
       onSearch={getContent}
       loading={loading}
     >

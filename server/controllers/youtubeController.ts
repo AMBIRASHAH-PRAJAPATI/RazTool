@@ -3,12 +3,36 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Writable } from 'node:stream';
-import { Ytdl, type VideoFormat } from '@distube/ytdl-core';
+import { Ytdl, parseVideoId, type VideoFormat, type VideoInfo } from '@distube/ytdl-core';
 import { Request, Response } from 'express';
 import ffmpegPath from 'ffmpeg-static';
 import { YoutubeHelper, type VideoOut } from '../helper/youtubeHelper';
 
 const ytdl = new Ytdl();
+
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 100;
+const infoCache = new Map<string, { info: VideoInfo; expiresAt: number }>();
+
+async function getCachedVideoInfo(url: string): Promise<VideoInfo> {
+  const key = parseVideoId(url) ?? url;
+  const cached = infoCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.info;
+  }
+  infoCache.delete(key);
+
+  const info = await ytdl.getInfo(url);
+  if (infoCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = infoCache.keys().next().value;
+    if (oldestKey) infoCache.delete(oldestKey);
+  }
+  const expiresAt = Math.min(Date.now() + CACHE_TTL_MS, info.expiresAt - 60_000);
+  if (expiresAt > Date.now()) {
+    infoCache.set(key, { info, expiresAt });
+  }
+  return info;
+}
 
 const mapFormat = (f: VideoFormat, type: string): VideoOut => ({
   itag: f.itag.toString(),
@@ -30,7 +54,7 @@ export class YoutubeController {
       return res.status(400).json({ error: 'Invalid YouTube URL' });
 
     try {
-      const info = await ytdl.getInfo(url);
+      const info = await getCachedVideoInfo(url);
 
       if (!info || !info.formats) {
         return res.status(500).json({ error: 'Invalid video info received.' });
@@ -130,7 +154,7 @@ export class YoutubeController {
 
     try {
       // Get video info to find the requested format
-      const info = await ytdl.getInfo(url);
+      const info = await getCachedVideoInfo(url);
 
       if (itag.endsWith('-mp3')) {
         if (!ffmpegPath) {

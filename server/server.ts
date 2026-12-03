@@ -7,6 +7,7 @@ import instagramRouter from "./routes/instagramRouter"
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 const port = process.env.PORT || 4000;
 
 const allowedOrigins = (process.env.ALLOWED_ORIGIN || '').split(',').map(x => x.trim());

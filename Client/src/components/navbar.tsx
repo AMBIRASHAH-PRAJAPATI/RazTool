@@ -1,96 +1,159 @@
-import React, { useState } from 'react';
-import { NavLink } from "react-router-dom";
-import { Menu, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Menu, Moon, Search, Sun, X } from 'lucide-react';
+import SearchModal from './SearchModal';
+
+const NAV_ITEMS = [
+  { to: '/tools', label: 'Tools' },
+  { to: '/tools?category=audio', label: 'Audio' },
+  { to: '/tools?category=video', label: 'Video' },
+  { to: '/tools?category=image-pdf', label: 'Image & PDF' },
+  { to: '/youtube', label: 'YouTube' },
+  { to: '/instagram', label: 'Instagram' },
+  { to: '/extension', label: 'Extension' },
+];
 
 const Navbar = () => {
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [isDark, setIsDark] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return localStorage.getItem('raztool-theme') === 'dark';
+  });
+  const location = useLocation();
 
-  const navItems = [
-    { href: "/", label: "YouTube", type: "route" },
-    { href: "/instagram", label: "Instagram", type: "route" },
-    { href: "#about", label: "About", type: "hash" }
-  ];
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    localStorage.setItem('raztool-theme', isDark ? 'dark' : 'light');
+  }, [isDark]);
 
-  const linkClasses =
-    "px-3 py-2 text-gray-700 text-base font-medium transition-all duration-200 border-b-2 border-transparent hover:border-blue-600 hover:text-blue-600";
-
-  const handleHashClick = (
-    e: React.MouseEvent<HTMLAnchorElement, MouseEvent>,
-    href: string
-  ) => {
-    e.preventDefault();
-    const element = document.querySelector(href);
-    if (element) {
-      element.scrollIntoView({ behavior: 'smooth' });
-      window.history.pushState(null, '', href);
-    }
-  };
-
-  const renderNavItems = (isMobile = false) => {
-    return navItems.map((item, index) => {
-      const additionalClasses = isMobile ? " block" : "";
-      const handleClick = isMobile ? () => setIsMobileMenuOpen(false) : undefined;
-
-      if (item.type === "hash") {
-        return (
-          <a
-            key={index}
-            href={item.href}
-            className={`${linkClasses}${additionalClasses}`}
-            onClick={(e) => {
-              handleHashClick(e, item.href);
-              if (isMobile) setIsMobileMenuOpen(false);
-            }}
-          >
-            {item.label}
-          </a>
-        );
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
       }
-      return (
-        <NavLink
-          key={index}
-          to={item.href}
-          className={({ isActive }: { isActive: boolean }) =>
-            `${linkClasses}${additionalClasses} ${isActive ? "border-blue-600 text-blue-600" : ""}`
-          }
-          onClick={handleClick}
-        >
-          {item.label}
-        </NavLink>
-      );
-    });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname, location.search]);
+
+  const isNavActive = (to: string) => {
+    const current = `${location.pathname}${location.search}`;
+    if (to.includes('?')) return current === to;
+    if (to === '/tools') return location.pathname.startsWith('/tools') && !location.search.includes('category=');
+    return location.pathname === to;
   };
 
   return (
-    <nav className="bg-white shadow-sm px-6 py-4 sticky top-0 z-50 rounded-full mx-4 mt-3">
-      <div className="container mx-auto">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center text-gray-800 text-2xl font-bold tracking-tight cursor-pointer hover:opacity-80 transition-opacity">
-            <span className="inline-flex items-center justify-center h-8 w-8 rounded-full bg-red-500 text-white text-xl font-bold mr-1 shadow-sm">
-              R
-            </span>
-            <span className="text-gray-800">azTube</span>
-          </div>
-          <div className="hidden md:flex items-center space-x-6">
-            {renderNavItems()}
-          </div>
-
-          <button
-            className="md:hidden p-2"
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+    <>
+      <header className="sticky top-0 z-40 w-full bg-background/90 backdrop-blur-md border-b border-border">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 h-16 flex items-center justify-between gap-4">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight text-foreground hover:opacity-85 transition-opacity shrink-0"
           >
-            {isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
-          </button>
+            <span className="w-3 h-3 bg-primary border border-foreground/30 inline-block" aria-hidden="true" />
+            <span>RazTool</span>
+          </Link>
+
+          <nav className="hidden lg:flex items-center gap-1" aria-label="Main navigation">
+            {NAV_ITEMS.map((item) => {
+              const active = isNavActive(item.to);
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
+                    active
+                      ? 'bg-accent text-accent-foreground font-semibold border border-foreground/15'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/70'
+                  }`}
+                >
+                  {item.label}
+                </NavLink>
+              );
+            })}
+          </nav>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search tools"
+              className="inline-flex items-center gap-2 px-2.5 py-1.5 text-xs text-muted-foreground bg-card border border-border rounded-md hover:border-foreground/40 hover:text-foreground transition-colors"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Search</span>
+              <kbd className="hidden md:inline px-1.5 py-0.5 text-[10px] font-mono bg-secondary rounded border border-border">
+                ⌘K
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsDark((prev) => !prev)}
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="p-2 rounded-md bg-card border border-border text-muted-foreground hover:text-foreground hover:border-foreground/40 transition-colors"
+            >
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <Link
+              to="/tools"
+              className="hidden sm:inline-flex items-center px-3.5 py-1.5 text-xs font-semibold bg-primary text-primary-foreground rounded-md border border-foreground/20 hover:brightness-95 transition-all"
+            >
+              Explore tools
+            </Link>
+
+            <button
+              type="button"
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileOpen}
+              onClick={() => setMobileOpen((prev) => !prev)}
+              className="lg:hidden p-2 rounded-md border border-border bg-card text-foreground"
+            >
+              {mobileOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
-        {isMobileMenuOpen && (
-          <div className="md:hidden mt-4 py-4 border-t border-gray-200">
-            <div className="flex flex-col space-y-3">
-              {renderNavItems()}
+
+        {mobileOpen && (
+          <div className="lg:hidden border-t border-border bg-card px-4 py-4 space-y-1.5">
+            {NAV_ITEMS.map((item) => {
+              const active = isNavActive(item.to);
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={`block px-3 py-2 text-sm rounded-md ${
+                    active
+                      ? 'bg-accent text-accent-foreground font-semibold'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+            <div className="pt-2">
+              <Link
+                to="/tools"
+                className="block text-center px-3 py-2 text-sm font-semibold bg-primary text-primary-foreground rounded-md border border-foreground/20"
+              >
+                Explore all tools
+              </Link>
             </div>
           </div>
         )}
-      </div>
-    </nav>
+      </header>
+
+      <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+    </>
   );
 };
 
