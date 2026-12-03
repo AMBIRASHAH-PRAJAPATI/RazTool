@@ -43,9 +43,15 @@ export function resetFFmpeg(): void {
   loadPromise = null;
 }
 
+export interface FFmpegInputFile {
+  file: File;
+  name: string;
+}
+
 export interface FFmpegRunOptions {
-  inputFile: File;
-  inputName: string;
+  inputFile?: File;
+  inputName?: string;
+  inputs?: FFmpegInputFile[];
   outputName: string;
   outputMime: string;
   args: string[];
@@ -56,12 +62,24 @@ export interface FFmpegRunOptions {
 export async function runFFmpegJob({
   inputFile,
   inputName,
+  inputs,
   outputName,
   outputMime,
   args,
   onProgress,
   onStatus,
 }: FFmpegRunOptions): Promise<Blob> {
+  const fileList: FFmpegInputFile[] =
+    inputs && inputs.length > 0
+      ? inputs
+      : inputFile && inputName
+        ? [{ file: inputFile, name: inputName }]
+        : [];
+
+  if (fileList.length === 0) {
+    throw new Error('No input file provided.');
+  }
+
   onStatus?.('Loading FFmpeg.wasm engine...');
   const ffmpeg = await getFFmpeg();
 
@@ -74,8 +92,14 @@ export async function runFFmpegJob({
 
   ffmpeg.on('progress', progressHandler);
   try {
-    onStatus?.('Reading file into local workspace...');
-    await ffmpeg.writeFile(inputName, await fetchFile(inputFile));
+    onStatus?.(
+      fileList.length > 1
+        ? `Reading ${fileList.length} files into local workspace...`
+        : 'Reading file into local workspace...'
+    );
+    for (const item of fileList) {
+      await ffmpeg.writeFile(item.name, await fetchFile(item.file));
+    }
 
     onStatus?.('Processing media locally...');
     const exitCode = await ffmpeg.exec(args);
@@ -92,7 +116,9 @@ export async function runFFmpegJob({
     return new Blob([copy.buffer], { type: outputMime });
   } finally {
     ffmpeg.off('progress', progressHandler);
-    await ffmpeg.deleteFile(inputName).catch(() => {});
+    for (const item of fileList) {
+      await ffmpeg.deleteFile(item.name).catch(() => {});
+    }
     await ffmpeg.deleteFile(outputName).catch(() => {});
   }
 }

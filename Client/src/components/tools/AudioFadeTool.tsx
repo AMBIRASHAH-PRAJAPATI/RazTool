@@ -1,0 +1,93 @@
+import { useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
+import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
+
+const AudioFadeTool = () => {
+  const [fadeIn, setFadeIn] = useState(1.5);
+  const [fadeOut, setFadeOut] = useState(2.0);
+  const [curve, setCurve] = useState<'tri' | 'qsin' | 'exp'>('qsin');
+
+  return (
+    <SingleAudioFilterWorkspace
+      actionLabel="Apply Fades & Export"
+      actionIcon={<SlidersHorizontal className="w-4 h-4 mr-1.5" />}
+      outputSuffix="faded"
+      buildFFmpegArgs={({ inputName, meta }) => {
+        const filters: string[] = [];
+        const safeIn = Math.min(fadeIn, Math.max(0.1, meta.duration / 2));
+        const safeOut = Math.min(fadeOut, Math.max(0.1, meta.duration / 2));
+        if (fadeIn > 0) {
+          filters.push(`afade=t=in:st=0:d=${safeIn.toFixed(2)}:curve=${curve}`);
+        }
+        if (fadeOut > 0) {
+          const outStart = Math.max(0, meta.duration - safeOut).toFixed(2);
+          filters.push(`afade=t=out:st=${outStart}:d=${safeOut.toFixed(2)}:curve=${curve}`);
+        }
+        return [
+          '-i',
+          inputName,
+          '-vn',
+          ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
+        ];
+      }}
+      renderControls={({ meta, processing }) => (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-md bg-background border border-border">
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-xs font-mono">
+              <label htmlFor="fade-in-sec" className="text-muted-foreground">Fade In</label>
+              <span className="font-semibold text-foreground">{fadeIn.toFixed(1)}s</span>
+            </div>
+            <input
+              id="fade-in-sec"
+              type="range"
+              min={0}
+              max={Math.min(10, Number((meta.duration / 2).toFixed(1)))}
+              step={0.5}
+              value={fadeIn}
+              disabled={processing}
+              onChange={(e) => setFadeIn(parseFloat(e.target.value))}
+              className="w-full accent-lime-600"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-xs font-mono">
+              <label htmlFor="fade-out-sec" className="text-muted-foreground">Fade Out</label>
+              <span className="font-semibold text-foreground">{fadeOut.toFixed(1)}s</span>
+            </div>
+            <input
+              id="fade-out-sec"
+              type="range"
+              min={0}
+              max={Math.min(10, Number((meta.duration / 2).toFixed(1)))}
+              step={0.5}
+              value={fadeOut}
+              disabled={processing}
+              onChange={(e) => setFadeOut(parseFloat(e.target.value))}
+              className="w-full accent-lime-600"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="fade-curve" className="text-xs font-mono text-muted-foreground block">
+              Fade curve
+            </label>
+            <select
+              id="fade-curve"
+              value={curve}
+              disabled={processing}
+              onChange={(e) => setCurve(e.target.value as 'tri' | 'qsin' | 'exp')}
+              className="w-full h-9 px-2.5 rounded-md border border-border bg-card text-xs font-mono"
+            >
+              <option value="qsin">Smooth (Quarter Sine)</option>
+              <option value="tri">Linear</option>
+              <option value="exp">Exponential</option>
+            </select>
+          </div>
+        </div>
+      )}
+    />
+  );
+};
+
+export default AudioFadeTool;

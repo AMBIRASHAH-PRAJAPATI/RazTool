@@ -4,6 +4,12 @@ import { MEDIA_TOOLS } from '@/data/toolsCatalog';
 import AudioCutterTool from '@/components/tools/AudioCutterTool';
 import AudioExtractorTool from '@/components/tools/AudioExtractorTool';
 import MuteVideoTool from '@/components/tools/MuteVideoTool';
+import AudioConverterTool from '@/components/tools/AudioConverterTool';
+import AudioMergerTool from '@/components/tools/AudioMergerTool';
+import AudioSpeedTool from '@/components/tools/AudioSpeedTool';
+import AudioVolumeTool from '@/components/tools/AudioVolumeTool';
+import AudioFadeTool from '@/components/tools/AudioFadeTool';
+import SilenceSectionsTool from '@/components/tools/SilenceSectionsTool';
 import FAQSection from '@/components/FAQSection';
 
 function renderWorkspace(slug: string) {
@@ -14,6 +20,18 @@ function renderWorkspace(slug: string) {
       return <AudioExtractorTool />;
     case 'mute-video':
       return <MuteVideoTool />;
+    case 'audio-converter':
+      return <AudioConverterTool />;
+    case 'audio-merger':
+      return <AudioMergerTool />;
+    case 'audio-speed':
+      return <AudioSpeedTool />;
+    case 'audio-volume':
+      return <AudioVolumeTool />;
+    case 'audio-fade':
+      return <AudioFadeTool />;
+    case 'silence-sections':
+      return <SilenceSectionsTool />;
     default:
       return null;
   }

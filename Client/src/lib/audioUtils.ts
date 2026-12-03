@@ -1,5 +1,52 @@
 export const MAX_MEDIA_FILE_BYTES = 250 * 1024 * 1024; // 250 MB safety cap
 
+export type AudioOutputFormat = 'mp3' | 'wav' | 'aac' | 'ogg' | 'flac';
+
+export const AUDIO_FORMAT_META: Record<
+  AudioOutputFormat,
+  { label: string; ext: string; mime: string; lossy: boolean }
+> = {
+  mp3: { label: 'MP3', ext: 'mp3', mime: 'audio/mpeg', lossy: true },
+  wav: { label: 'WAV', ext: 'wav', mime: 'audio/wav', lossy: false },
+  aac: { label: 'AAC', ext: 'aac', mime: 'audio/aac', lossy: true },
+  ogg: { label: 'OGG', ext: 'ogg', mime: 'audio/ogg', lossy: true },
+  flac: { label: 'FLAC', ext: 'flac', mime: 'audio/flac', lossy: false },
+};
+
+export function getAudioCodecArgs(format: AudioOutputFormat, bitrate = '192k'): string[] {
+  switch (format) {
+    case 'mp3':
+      return ['-c:a', 'libmp3lame', '-b:a', bitrate];
+    case 'wav':
+      return ['-c:a', 'pcm_s16le'];
+    case 'aac':
+      return ['-c:a', 'aac', '-b:a', bitrate];
+    case 'ogg':
+      return ['-c:a', 'libvorbis', '-b:a', bitrate];
+    case 'flac':
+      return ['-c:a', 'flac'];
+  }
+}
+
+export function validateAudioFile(file: File): string | null {
+  const allowedExt = /\.(mp3|wav|aac|m4a|ogg|flac|opus)$/i.test(file.name);
+  if (!file.type.startsWith('audio/') && !allowedExt) {
+    return 'Unsupported file type. Select an MP3, WAV, AAC, M4A, OGG, or FLAC audio file.';
+  }
+  if (file.size === 0) {
+    return 'Selected file is empty (0 bytes).';
+  }
+  if (file.size > MAX_MEDIA_FILE_BYTES) {
+    return 'File exceeds the 250 MB browser safety limit.';
+  }
+  return null;
+}
+
+export function getFileExtension(filename: string, fallback = 'mp3'): string {
+  const match = filename.match(/\.([a-zA-Z0-9]+)$/);
+  return match ? match[1].toLowerCase() : fallback;
+}
+
 export function formatTimeSeconds(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '0:00.0';
   const mins = Math.floor(sec / 60);

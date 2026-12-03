@@ -1,47 +1,92 @@
 # RazTool Client - Web Application
 
-A modern React-based web application for downloading YouTube and Instagram content with a clean, responsive user interface.
+A React 19 + TypeScript + Vite web application featuring an **Editorial Utility + Swiss Grid** UI, live **FFmpeg.wasm + Web Audio** in-browser media tools, and YouTube/Instagram link utilities.
 
 ## 🚀 Overview
 
-RazTool Client is a single-page application (SPA) built with React and TypeScript. It provides an intuitive front-end for users to download media content from YouTube and Instagram by connecting directly to the RazTool server backend. Features include multi-format support, responsive design, and real-time feedback for media download operations.
+RazTool Client is a single-page application (SPA) built with React 19, TypeScript, TailwindCSS v4, and Radix UI. It combines:
+- **Client-side Audio & Video Studio (`/tools`, `/tools/:slug`)** where files stay on the user's device and are processed locally via Web Audio API and single-thread `FFmpeg.wasm`.
+- **Platform URL Utilities (`/youtube`, `/instagram`)** backed by the RazTool Express API.
 
 ## 🔧 Technologies Used
 
 - **Framework**: React 19.1.0
-- **Language**: TypeScript
-- **Build Tool**: Vite 7.0.4
-- **Styling**: TailwindCSS 4.1.12, Tailwind Animate CSS
-- **UI Components**: Radix UI (Accordion, Avatar, Separator, Slot, Tabs), Lucide React (icons), Class Variance Authority
-- **Routing**: React Router DOM
-- **Development Tools**: ESLint, TypeScript ESLint
+- **Language**: TypeScript (~5.8.3)
+- **Build Tool**: Vite 7.0.4 (`optimizeDeps.exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util']`)
+- **In-Browser Media**: `@ffmpeg/ffmpeg`, `@ffmpeg/core` (single-thread), `@ffmpeg/util`, Web Audio API, HTML5 Video, Canvas
+- **Styling**: TailwindCSS 4.1.12, `tw-animate-css`, CSS design tokens (`#F7F6F2` warm off-white, `#141413` ink, `#84CC16` lime accent, dark mode toggle)
+- **Typography**: `Space Grotesk`, `Inter`, `JetBrains Mono`
+- **UI Components**: Radix UI (Accordion, Avatar, Separator, Slot, Tabs), Lucide React, Class Variance Authority
+- **Routing**: React Router DOM 7
 
 ## 📁 Project Structure
 
-```
+```text
 Client/
-├── public/            # Static assets
+├── public/
+│   └── ffmpeg/
+│       ├── ffmpeg-core.js         # Single-thread FFmpeg.wasm JS loader
+│       └── ffmpeg-core.wasm       # Single-thread FFmpeg.wasm binary (~31 MB)
 ├── src/
-│   ├── components/    # Reusable UI components
-│   ├── page/          # Page components (YouTube and Instagram)
-│   ├── lib/           # Utility libraries
-│   ├── App.tsx        # Main application component
-│   ├── api.ts         # API communication layer
-│   ├── utils.ts       # Utility functions
-│   ├── main.tsx       # Application entry point
-│   └── index.css      # Global styles
-├── components.json    # Shadcn UI configuration
-├── package.json       # Dependencies and scripts
-├── tsconfig.json      # TypeScript configuration
-└── vite.config.ts     # Vite build config
+│   ├── components/
+│   │   ├── layout/
+│   │   │   └── downloaderLayout.tsx
+│   │   ├── tools/                 # Phase 1 & 2 browser media tool workspaces
+│   │   │   ├── AudioConverterTool.tsx
+│   │   │   ├── AudioCutterTool.tsx
+│   │   │   ├── AudioExtractorTool.tsx
+│   │   │   ├── AudioFadeTool.tsx
+│   │   │   ├── AudioMergerTool.tsx
+│   │   │   ├── AudioSpeedTool.tsx
+│   │   │   ├── AudioVolumeTool.tsx
+│   │   │   ├── MuteVideoTool.tsx
+│   │   │   ├── SilenceSectionsTool.tsx
+│   │   │   ├── SingleAudioFilterWorkspace.tsx
+│   │   │   └── ToolWorkspaceShell.tsx
+│   │   ├── ui/                    # Radix / shadcn primitives
+│   │   ├── FAQSection.tsx
+│   │   ├── FeatureTile.tsx
+│   │   ├── FeaturesSection.tsx
+│   │   ├── Footer.tsx
+│   │   ├── FormatTable.tsx
+│   │   ├── HeroWaveformDemo.tsx   # Interactive Web Audio hero workspace
+│   │   ├── InstaVideoDownload.tsx
+│   │   ├── InstaVideoResult.tsx
+│   │   ├── SearchModal.tsx        # Cmd+K / Ctrl+K tool search dialog
+│   │   ├── YoutTubeVideoResult.tsx
+│   │   ├── navbar.tsx
+│   │   └── youtubevideodownloader.tsx
+│   ├── data/
+│   │   └── toolsCatalog.ts        # Central catalog for YouTube cards & Media Tools
+│   ├── lib/
+│   │   ├── audioUtils.ts          # Waveform peaks, WAV encoder, codec args, validators
+│   │   ├── ffmpegClient.ts        # Shared FFmpeg.wasm runner + VFS cleanup
+│   │   └── utils.ts
+│   ├── page/
+│   │   ├── extension.tsx          # /extension
+│   │   ├── home.tsx               # /
+│   │   ├── instagram.tsx          # /instagram
+│   │   ├── legal.tsx              # /legal (#about, #privacy, #terms, #copyright, #contact)
+│   │   ├── toolDetail.tsx         # /tools/:slug
+│   │   ├── tools.tsx              # /tools directory
+│   │   └── youtube.tsx            # /youtube
+│   ├── App.tsx                    # Route definitions
+│   ├── api.ts                     # Backend REST helpers (uses VITE_API_URL)
+│   ├── index.css                  # Design tokens & reduced-motion rules
+│   ├── main.tsx
+│   └── utils.ts
+├── index.html
+├── package.json
+├── tsconfig.json
+└── vite.config.ts
 ```
 
 ## 🛠️ Installation & Setup
 
 ### Prerequisites
-- Node.js (v16 or higher)
+- Node.js (v22 or higher recommended)
 - npm, pnpm, or yarn
-- Running RazTool server on port 4000 (see server README)
+- Running RazTool server on port `4000` (required only for `/youtube` and `/instagram`)
 
 ### Install Dependencies
 
@@ -52,17 +97,23 @@ npm install
 
 ### Environment Variables
 
-Create a `.env` file in the Client directory:
+Create `Client/.env`:
+```env
+VITE_API_URL=http://localhost:4000/api
 ```
-VITE_API_BASE_URL=http://localhost:4000
-```
+
+> **Note:** `src/api.ts` reads `import.meta.env.VITE_API_URL` (including `/api`), e.g. `http://localhost:4000/api` in development or `https://api.yourdomain.com/api` in production.
+
+### FFmpeg.wasm Static Core Files
+
+`Client/public/ffmpeg/` holds `ffmpeg-core.js` and `ffmpeg-core.wasm` (copied from `node_modules/@ffmpeg/core/dist/esm/`). If `/ffmpeg/` is unavailable (for example, on static hosts with a 25 MiB per-file asset cap like Cloudflare Pages Free), `src/lib/ffmpegClient.ts` automatically falls back to `unpkg.com/@ffmpeg/core@0.12.10/dist/esm`.
 
 ### Start Development Server
 
 ```bash
 npm run dev
 ```
-Application will be available at `http://localhost:5173`
+Application runs at `http://localhost:5173`.
 
 ### Build for Production
 ```bash
@@ -74,130 +125,42 @@ npm run build
 npm run preview
 ```
 
-## 🎯 Features
+## 🎯 Routes & Features
 
-### Multi-Platform Support
-- **YouTube Downloads**: Fetch video info and download in multiple formats
-- **Instagram Downloads**: Support for posts, reels, stories, and highlights
-- **Format Selection**: User can choose video quality and format
+| Route | Description |
+| :--- | :--- |
+| `/` | Homepage with interactive Web Audio hero, Popular Tools, Category rows, Workflow & Honest Privacy split, Extension card, FAQ, and Footer |
+| `/tools` | Searchable directory with category & format filters, `localStorage` favorites, status badges, and phased roadmap |
+| `/tools/:slug` | Shared tool workspace template with breadcrumb, drag-and-drop dropzone, real progress/cancel, result preview, how-to, limitations, and FAQ |
+| `/youtube` | YouTube Suite with 6 mode cards (`YouTube to MP3`, `YouTube Video & Audio`, `YouTube to MP4`, `Shorts Download`, `YouTube Video Downloader`, `Video Only`) |
+| `/instagram` | Instagram Reels & Post utility with native-aspect inline video preview (`?inline=1`) and compliance notice |
+| `/extension` | Companion Manifest V3 extension overview and developer install instructions |
+| `/legal` | About, Privacy Policy & Retention, Terms of Use, Copyright/Reporting, Contact |
 
-### Modern UI/UX
-- Responsive design for desktop & mobile
-- Minimal, clean interface with TailwindCSS
-- Consistent component library via Radix UI
-- Lucide React icon support
-- Light/Dark mode (if implemented)
-
-### User Experience
-- Real-time feedback (loading states, progress)
-- Robust error handling and validation
-- URL validation for supported platforms
-- Download progress indicator
-
-## 🧩 Component Architecture
-
-### Page Components
-
-#### YouTube (`src/page/youtube.tsx`)
-- URL input and validation
-- Video information display
-- Format selection
-- Download functionality
-
-#### Instagram (`src/page/instagram.tsx`)
-- Instagram URL processing
-- Content type detection
-- Media preview and download
-
-### Shared Components (`src/components/`)
-- Navbar for easy navigation
-- Reusable UI/form elements
-
-### API Layer (`src/api.ts`)
-- HTTP client configuration
-- API endpoint logic for server communication
-- Error management
-
-## 🔌 API Integration
-
-Communicates with RazTool backend at `VITE_API_BASE_URL`.
-
-### Sample YouTube API Usage
-```typescript
-// Get video information
-const response = await fetch('/api/youtube/video-info', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ url: videoUrl }),
-});
-
-// Download video
-window.open(`/api/youtube/download?url=${videoUrl}&itag=${selectedFormat}`);
-```
-
-### Sample Instagram API Usage
-```typescript
-const response = await fetch('/api/instagram/content-info', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ url: instagramUrl }),
-});
-```
-
-## 🎨 Styling & Theming
-
-- Uses TailwindCSS 4.x for utility-first styling
-- Animation and transitions with Tailwind Animate CSS
-- Component variants managed via Class Variance Authority
+### Live In-Browser Media Tools (Phases 1 & 2)
+- **Phase 1:** `mp3-cutter` (MP3/WAV + fades), `audio-extractor` (MP3/WAV/AAC from local video), `mute-video` (`-c:v copy -an` stream copy)
+- **Phase 2:** `audio-converter` (MP3/WAV/AAC/OGG/FLAC), `audio-merger` (multi-track normalization & concat), `audio-speed` (`atempo` 0.5x–2.0x), `audio-volume` (-15 dB to +15 dB), `audio-fade`, `silence-sections` (mute or remove ranges)
 
 ## 🚦 Development Scripts
 
 ```bash
-# Start development
-npm run dev
-# Build for production
-npm run build
-# Lint code
-npm run lint
-# Preview production build
-npm run preview
+npm run dev      # Start Vite dev server
+npm run build    # TypeScript check (tsc -b) + Vite production build
+npm run lint     # Run ESLint
+npm run preview  # Preview dist/ build locally
 ```
 
 ## 🐛 Troubleshooting
 
-1. **Server Connection Error**: Make sure backend server is running.
-2. **CORS Issues**: Server's CORS config must include client origin.
-3. **Build Errors**: Clear node_modules and reinstall.
-4. **Style Issues**: Ensure Tailwind is setup correctly.
-5. **Debug Mode**: Use React DevTools; check browser console for API/network errors.
-
-## 📦 Key Dependencies
-
-- React 19.1.0, React-DOM
-- TailwindCSS 4.1.12
-- Radix UI, Lucide React icons
-- Vite 7.0.4
-- ESLint, TypeScript
+1. **FFmpeg.wasm stuck at "Loading FFmpeg.wasm engine..."**: Ensure `vite.config.ts` includes `optimizeDeps: { exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] }`, delete `Client/node_modules/.vite`, and restart `npm run dev`.
+2. **Server Connection Error on `/youtube` or `/instagram`**: Confirm `server/` is running on port `4000` and `Client/.env` has `VITE_API_URL=http://localhost:4000/api`.
+3. **CORS Issues**: Confirm `ALLOWED_ORIGIN` or CORS settings on `server/` allow `http://localhost:5173`.
+4. **Large File Errors**: Browser media tools enforce a `250 MB` safety cap (`MAX_MEDIA_FILE_BYTES`) to prevent tab memory exhaustion.
 
 ## 🚀 Deployment
 
-- Static hosting: Netlify, Vercel, GitHub Pages
-- CDN: Cloudflare, AWS CloudFront
-- Traditional hosting: Apache, Nginx
-
-## ⚠️ Important Notes
-
-- Backend server must be running before starting the client.
-- API base URL in `.env` must be set properly.
-- Always test downloads across multiple formats/platforms after deploying.
-- Keep dependencies updated for security and performance.
-
-## 🏗️ Contributing
-
-1. Fork repository, create feature branch
-2. Add or modify components/features
-3. Test via development server
-4. Submit PR with documentation updates
+- **Cloudflare Pages Free (Recommended):** Build command `npm run build`, output directory `dist`, env `VITE_API_URL=https://api.yourdomain.com/api`. (Because Cloudflare Pages caps individual files at 25 MiB, remove `dist/ffmpeg/ffmpeg-core.wasm` before uploading if deploying to Pages Free—`ffmpegClient.ts` will fall back to CDN automatically.)
+- **Oracle VM (Nginx):** Serves `dist/` directly including `/ffmpeg/ffmpeg-core.wasm`.
 
 ## 📖 For More Details
-See [Server Documentation](../server/README.md) and [Extension Documentation](../extension/README.md)
+See [Server Documentation](../server/README.md), [Scope & Roadmap](../scope.md), and [Technical Documentation](../TECH_DOC.md).
