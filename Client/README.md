@@ -137,9 +137,10 @@ npm run preview
 | `/extension` | Companion Manifest V3 extension overview and developer install instructions |
 | `/legal` | About, Privacy Policy & Retention, Terms of Use, Copyright/Reporting, Contact |
 
-### Live In-Browser Media Tools (Phases 1 & 2)
+### Live In-Browser Media Tools (Phases 1–3)
 - **Phase 1:** `mp3-cutter` (MP3/WAV + fades), `audio-extractor` (MP3/WAV/AAC from local video), `mute-video` (`-c:v copy -an` stream copy)
 - **Phase 2:** `audio-converter` (MP3/WAV/AAC/OGG/FLAC), `audio-merger` (multi-track normalization & concat), `audio-speed` (`atempo` 0.5x–2.0x), `audio-volume` (-15 dB to +15 dB), `audio-fade`, `silence-sections` (mute or remove ranges)
+- **Phase 3:** `video-cutter` (timeline trim + playhead snap), `video-converter` (MP4/WebM/MOV), `video-resizer` (presets + aspect lock), `video-cropper` (live overlay + presets)
 
 ## 🚦 Development Scripts
 

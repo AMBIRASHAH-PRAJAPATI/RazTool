@@ -99,8 +99,8 @@ const POPULAR_TOOLS = [
   {
     title: 'Video Trimmer',
     description: 'Cut start and end points on MP4 and WebM clips locally with timeline handles.',
-    category: 'Video · Phase 3',
-    mode: 'Coming soon',
+    category: 'Video',
+    mode: 'Runs in browser',
     isLocal: true,
     icon: Film,
     to: '/tools/video-cutter',

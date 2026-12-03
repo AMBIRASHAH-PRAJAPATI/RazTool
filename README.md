@@ -196,7 +196,7 @@ Pass `inline=1` to stream inline for browser `<video>` / `<img>` previews; omit 
 
 ## 🎯 Features
 
-### In-Browser Media Tools (`/tools`) — Phases 1 & 2 Live
+### In-Browser Media Tools (`/tools`) — Phases 1, 2 & 3 Live
 - **MP3 Cutter / Trimmer** (`/tools/mp3-cutter`): Canvas waveform, start/end handles, audio selection preview, fade-in/out, and MP3/WAV export.
 - **Audio Extractor from Video** (`/tools/audio-extractor`): Extracts audio tracks from local MP4, WebM, MOV, or MKV videos into MP3, WAV, or AAC.
 - **Mute Video** (`/tools/mute-video`): Strips audio via stream copy (`-c:v copy -an`) with zero video re-encoding.
@@ -206,7 +206,11 @@ Pass `inline=1` to stream inline for browser `<video>` / `<img>` previews; omit 
 - **Audio Volume Changer** (`/tools/audio-volume`): `-15 dB` to `+15 dB` gain adjustment (`volume`).
 - **Audio Fade In / Fade Out** (`/tools/audio-fade`): Quarter-sine, linear, and exponential fade ramps.
 - **Silence Sections** (`/tools/silence-sections`): Waveform range selector to mute (`volume=0`) or remove (`atrim` + `concat`) sections.
-- **Phases 3–5 (Planned in directory)**: Video Cutter, Video Converter, Resizer, Cropper, Compressor, Merger, Video to GIF, GIF to MP4, Thumbnail Extractor, Metadata Viewer/Editor, Image to PDF.
+- **Video Cutter / Trimmer** (`/tools/video-cutter`): Timeline scrubber with playhead snap, frame-accurate or fast keyframe copy, and MP4/WebM export.
+- **Video Format Converter** (`/tools/video-converter`): Converts between MP4 (H.264), WebM (VP8), and MOV with CRF presets.
+- **Video Resizer** (`/tools/video-resizer`): Scales to 1080p, 720p, 480p, 9:16, 1:1, or custom aspect-locked dimensions.
+- **Video Cropper** (`/tools/video-cropper`): Live crop overlay with Free, 16:9, 9:16, 1:1, and 4:5 presets.
+- **Phases 4–5 (Planned in directory)**: Compressor, Video Merger, Video to GIF, GIF to MP4, Thumbnail Extractor, Metadata Viewer/Editor, Image to PDF.
 
 ### Platform URL Utilities
 - **YouTube Suite (`/youtube`)**: 6 interactive mode cards (**YouTube to MP3**, **YouTube Video & Audio**, **YouTube to MP4**, **Shorts Download**, **YouTube Video Downloader**, **Video Only**) + QuickTime-compatible H.264 + AAC muxing and MP3 transcoding.

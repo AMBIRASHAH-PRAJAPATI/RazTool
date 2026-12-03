@@ -108,7 +108,7 @@ function MediaToolsPage() {
       {/* Live / Featured Strip */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-bold text-foreground">Available Now (Phases 1 &amp; 2)</h2>
+          <h2 className="font-display text-lg font-bold text-foreground">Available Now (Phases 1–3)</h2>
           <span className="text-xs font-mono text-muted-foreground">{availableTools.length} active tools</span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

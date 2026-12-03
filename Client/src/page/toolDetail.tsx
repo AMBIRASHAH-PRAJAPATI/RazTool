@@ -10,6 +10,10 @@ import AudioSpeedTool from '@/components/tools/AudioSpeedTool';
 import AudioVolumeTool from '@/components/tools/AudioVolumeTool';
 import AudioFadeTool from '@/components/tools/AudioFadeTool';
 import SilenceSectionsTool from '@/components/tools/SilenceSectionsTool';
+import VideoCutterTool from '@/components/tools/VideoCutterTool';
+import VideoConverterTool from '@/components/tools/VideoConverterTool';
+import VideoResizerTool from '@/components/tools/VideoResizerTool';
+import VideoCropperTool from '@/components/tools/VideoCropperTool';
 import FAQSection from '@/components/FAQSection';
 
 function renderWorkspace(slug: string) {
@@ -32,6 +36,14 @@ function renderWorkspace(slug: string) {
       return <AudioFadeTool />;
     case 'silence-sections':
       return <SilenceSectionsTool />;
+    case 'video-cutter':
+      return <VideoCutterTool />;
+    case 'video-converter':
+      return <VideoConverterTool />;
+    case 'video-resizer':
+      return <VideoResizerTool />;
+    case 'video-cropper':
+      return <VideoCropperTool />;
     default:
       return null;
   }
