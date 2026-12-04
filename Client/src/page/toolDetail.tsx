@@ -18,6 +18,10 @@ import VideoCompressorTool from '@/components/tools/VideoCompressorTool';
 import VideoMergerTool from '@/components/tools/VideoMergerTool';
 import VideoToGifTool from '@/components/tools/VideoToGifTool';
 import GifToMp4Tool from '@/components/tools/GifToMp4Tool';
+import VideoThumbnailTool from '@/components/tools/VideoThumbnailTool';
+import ImageToPdfTool from '@/components/tools/ImageToPdfTool';
+import VideoMetadataTool from '@/components/tools/VideoMetadataTool';
+import AudioMetadataTool from '@/components/tools/AudioMetadataTool';
 import FAQSection from '@/components/FAQSection';
 
 function renderWorkspace(slug: string) {
@@ -56,6 +60,14 @@ function renderWorkspace(slug: string) {
       return <VideoToGifTool />;
     case 'gif-to-mp4':
       return <GifToMp4Tool />;
+    case 'video-thumbnail':
+      return <VideoThumbnailTool />;
+    case 'image-to-pdf':
+      return <ImageToPdfTool />;
+    case 'video-metadata':
+      return <VideoMetadataTool />;
+    case 'audio-metadata':
+      return <AudioMetadataTool />;
     default:
       return null;
   }

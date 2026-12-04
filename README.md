@@ -196,7 +196,7 @@ Pass `inline=1` to stream inline for browser `<video>` / `<img>` previews; omit 
 
 ## 🎯 Features
 
-### In-Browser Media Tools (`/tools`) — Phases 1–4 Live
+### In-Browser Media Tools (`/tools`) — Phases 1–5 Live
 - **MP3 Cutter / Trimmer** (`/tools/mp3-cutter`): Canvas waveform, start/end handles, audio selection preview, fade-in/out, and MP3/WAV export.
 - **Audio Extractor from Video** (`/tools/audio-extractor`): Extracts audio tracks from local MP4, WebM, MOV, or MKV videos into MP3, WAV, or AAC.
 - **Mute Video** (`/tools/mute-video`): Strips audio via stream copy (`-c:v copy -an`) with zero video re-encoding.
@@ -214,7 +214,10 @@ Pass `inline=1` to stream inline for browser `<video>` / `<img>` previews; omit 
 - **Video Merger** (`/tools/video-merger`): Multi-clip upload, ordering, resolution padding, and audio normalization.
 - **Video to GIF** (`/tools/video-to-gif`): Palette-optimized animated GIF export with start/duration/FPS/width controls.
 - **GIF to MP4** (`/tools/gif-to-mp4`): Converts animated GIFs into lightweight faststart H.264 MP4s.
-- **Phase 5 (Planned in directory)**: Thumbnail Extractor, Metadata Viewer/Editor, Image to PDF, Batch Processing.
+- **Video Thumbnail / Frame Extractor** (`/tools/video-thumbnail`): Scrub any frame on a local video and export full-resolution PNG or JPG stills.
+- **Image to PDF** (`/tools/image-to-pdf`): Arrange PNG, JPG, and WebP images into a multi-page PDF locally (A4, Letter, or Fit to Image).
+- **Video Metadata Viewer** (`/tools/video-metadata`): Inspect container, resolution, codec, FPS, and bitrate metadata with JSON copy.
+- **Audio Metadata Viewer / Editor** (`/tools/audio-metadata`): Read and update writable ID3/container tags via lossless `-c copy` remuxing.
 
 ### Platform URL Utilities
 - **YouTube Suite (`/youtube`)**: 6 interactive mode cards (**YouTube to MP3**, **YouTube Video & Audio**, **YouTube to MP4**, **Shorts Download**, **YouTube Video Downloader**, **Video Only**) + QuickTime-compatible H.264 + AAC muxing and MP3 transcoding.
