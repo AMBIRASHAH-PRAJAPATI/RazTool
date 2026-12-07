@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import HeroWaveformDemo from '@/components/HeroWaveformDemo';
 import FAQSection from '@/components/FAQSection';
+import { ROADMAP_PHASES } from '@/data/toolsCatalog';
 
 const HOME_FAQS = [
   {
@@ -381,7 +382,43 @@ function HomePage() {
         </div>
       </section>
 
-      {/* 5. Extension & FAQ */}
+      {/* 5. Phases & Upcoming Features */}
+      <section id="upcoming" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-16 lg:pt-20">
+        <div className="border border-border rounded-lg bg-card overflow-hidden">
+          <div className="p-6 sm:p-7 border-b border-border">
+            <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+              04 / Releases &amp; Future Plans
+            </span>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1">
+              Phases &amp; Upcoming Features
+            </h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              See what tools are live in your browser today and what upcoming features are planned next.
+            </p>
+          </div>
+          <div className="divide-y divide-border">
+            {ROADMAP_PHASES.map((row) => (
+              <div key={row.phase} className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-sm">
+                  <span className="font-mono font-semibold text-foreground">{row.phase}: </span>
+                  <span className="text-muted-foreground">{row.deliverables}</span>
+                </div>
+                <span
+                  className={`text-xs font-mono px-2.5 py-0.5 rounded border w-fit ${
+                    row.status === 'Live'
+                      ? 'bg-accent text-accent-foreground border-foreground/15'
+                      : 'bg-secondary text-muted-foreground border-border'
+                  }`}
+                >
+                  {row.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Extension & FAQ */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-16 lg:py-20" id="faqs">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           <div className="lg:col-span-5 bg-card border border-border rounded-lg p-6 sm:p-7 space-y-5">
@@ -429,7 +466,7 @@ function HomePage() {
           <div className="lg:col-span-7">
             <div className="mb-6">
               <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                04 / FAQ
+                05 / FAQ
               </span>
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1">
                 Common Questions

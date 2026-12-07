@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, AudioLines, FileImage, Film, Search, Star, Wrench } from 'lucide-react';
-import { MEDIA_TOOLS, ROADMAP_PHASES, type ToolCategory } from '@/data/toolsCatalog';
+import { ArrowRight, AudioLines, ChevronDown, FileImage, Film, Search, Star, Wrench } from 'lucide-react';
+import { MEDIA_TOOLS, type ToolCategory } from '@/data/toolsCatalog';
 
 const CATEGORY_TABS: { id: 'all' | ToolCategory; label: string }[] = [
   { id: 'all', label: 'All Tools' },
@@ -88,7 +88,10 @@ function MediaToolsPage() {
     });
   }, [category, search, formatFilter, onlyFavorites, favorites]);
 
-  const availableTools = MEDIA_TOOLS.filter((t) => t.status === 'available');
+  const favoriteTools = useMemo(() => {
+    return MEDIA_TOOLS.filter((t) => favorites.includes(t.id));
+  }, [favorites]);
+  const visibleFavoriteTools = favoriteTools.slice(0, 4);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10 space-y-12">
@@ -101,49 +104,80 @@ function MediaToolsPage() {
           All Media Tools
         </h1>
         <p className="text-muted-foreground max-w-2xl text-base">
-          Filter by category or format. Live Phase 1 tools run inside your browser via Web Audio API and FFmpeg.wasm with zero server uploads.
+          Filter by category or format. All 21 tools run inside your browser via Web Audio API, Canvas, and FFmpeg.wasm with zero server uploads.
         </p>
       </div>
 
-      {/* Live / Featured Strip */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-bold text-foreground">Available Now (Phases 1–5)</h2>
-          <span className="text-xs font-mono text-muted-foreground">{availableTools.length} active tools</span>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {availableTools.map((tool) => {
-            const Icon = categoryIcon(tool.category);
-            return (
-              <Link
-                key={tool.id}
-                to={`/tools/${tool.slug}`}
-                className="group bg-card border border-foreground/20 hover:border-foreground rounded-lg p-5 transition-all hover:-translate-y-0.5 flex flex-col justify-between gap-4"
+      {/* Favorites Strip — only rendered when user has favorites, capped at 4 */}
+      {favoriteTools.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold text-foreground inline-flex items-center gap-2">
+              <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
+              Favorite Tools
+            </h2>
+
+            {favoriteTools.length > 4 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOnlyFavorites(true);
+                  document.getElementById('directory-search')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-foreground hover:underline px-2.5 py-1 rounded-md border border-border bg-card hover:border-foreground/40 transition-colors"
               >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <Icon className="w-5 h-5 text-lime-700 dark:text-lime-400" />
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-accent text-accent-foreground border border-foreground/15">
-                      Runs in browser
+                <span>Show more ({favoriteTools.length})</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {visibleFavoriteTools.map((tool) => {
+              const Icon = categoryIcon(tool.category);
+              return (
+                <Link
+                  key={tool.id}
+                  to={`/tools/${tool.slug}`}
+                  className="group cursor-pointer bg-card border border-foreground/20 hover:border-foreground rounded-lg p-5 transition-all hover:-translate-y-0.5 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Icon className="w-5 h-5 text-lime-700 dark:text-lime-400" />
+                      <button
+                        type="button"
+                        aria-label={`Remove ${tool.name} from favorites`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          toggleFavorite(tool.id);
+                        }}
+                        className="cursor-pointer p-1 rounded hover:bg-secondary text-muted-foreground"
+                      >
+                        <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
+                      </button>
+                    </div>
+                    <h3 className="font-display text-base font-bold text-foreground group-hover:underline">
+                      {tool.name}
+                    </h3>
+                    <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">{tool.description}</p>
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-mono text-foreground pt-2 border-t border-border">
+                    <span>{tool.outputs.join(' / ')}</span>
+                    <span className="inline-flex items-center gap-1 font-semibold">
+                      <span>Open</span>
+                      <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                     </span>
                   </div>
-                  <h3 className="font-display text-lg font-bold text-foreground group-hover:underline">
-                    {tool.name}
-                  </h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{tool.description}</p>
-                </div>
-                <div className="flex items-center justify-between text-xs font-mono text-foreground pt-2 border-t border-border">
-                  <span>{tool.outputs.join(' / ')}</span>
-                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Search & Filters */}
-      <section className="space-y-5">
+      <section id="directory-search" className="space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-card border border-border rounded-lg p-4">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
@@ -157,23 +191,26 @@ function MediaToolsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="Filter by format"
-              value={formatFilter}
-              onChange={(e) => setFormatFilter(e.target.value)}
-              className="h-10 px-3 text-xs font-mono bg-background border border-border rounded-md"
-            >
-              {FORMAT_OPTIONS.map((fmt) => (
-                <option key={fmt} value={fmt}>
-                  {fmt === 'ALL' ? 'All formats' : fmt}
-                </option>
-              ))}
-            </select>
+            <div className="relative inline-flex items-center">
+              <select
+                aria-label="Filter by format"
+                value={formatFilter}
+                onChange={(e) => setFormatFilter(e.target.value)}
+                className="cursor-pointer appearance-none h-10 pl-3.5 pr-9 text-xs font-mono bg-background border border-border rounded-md outline-none focus:border-foreground"
+              >
+                {FORMAT_OPTIONS.map((fmt) => (
+                  <option key={fmt} value={fmt}>
+                    {fmt === 'ALL' ? 'All formats' : fmt}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground pointer-events-none absolute right-3" />
+            </div>
 
             <button
               type="button"
               onClick={() => setOnlyFavorites((prev) => !prev)}
-              className={`h-10 px-3 text-xs font-mono rounded-md border inline-flex items-center gap-1.5 transition-colors ${
+              className={`cursor-pointer h-10 px-3 text-xs font-mono rounded-md border inline-flex items-center gap-1.5 transition-colors ${
                 onlyFavorites
                   ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
                   : 'bg-background text-muted-foreground border-border hover:text-foreground'
@@ -192,7 +229,7 @@ function MediaToolsPage() {
               key={tab.id}
               type="button"
               onClick={() => handleCategoryChange(tab.id)}
-              className={`px-3.5 py-1.5 text-xs font-mono rounded-md border transition-colors ${
+              className={`cursor-pointer px-3.5 py-1.5 text-xs font-mono rounded-md border transition-colors ${
                 category === tab.id
                   ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
                   : 'bg-card text-muted-foreground border-border hover:text-foreground'
@@ -218,7 +255,7 @@ function MediaToolsPage() {
                 setOnlyFavorites(false);
                 handleCategoryChange('all');
               }}
-              className="px-4 py-2 text-xs font-semibold bg-primary text-primary-foreground rounded-md border border-foreground/20"
+              className="cursor-pointer px-4 py-2 text-xs font-semibold bg-primary text-primary-foreground rounded-md border border-foreground/20"
             >
               Reset filters
             </button>
@@ -230,9 +267,10 @@ function MediaToolsPage() {
               const isFav = favorites.includes(tool.id);
               const isLive = tool.status === 'available';
               return (
-                <div
+                <Link
                   key={tool.id}
-                  className="bg-card border border-border rounded-lg p-5 flex flex-col justify-between gap-4 hover:border-foreground/40 transition-colors"
+                  to={`/tools/${tool.slug}`}
+                  className="group cursor-pointer bg-card border border-border rounded-lg p-5 flex flex-col justify-between gap-4 hover:border-foreground/40 hover:-translate-y-0.5 transition-all"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
@@ -244,8 +282,12 @@ function MediaToolsPage() {
                         <button
                           type="button"
                           aria-label={isFav ? `Remove ${tool.name} from favorites` : `Favorite ${tool.name}`}
-                          onClick={() => toggleFavorite(tool.id)}
-                          className="p-1 rounded hover:bg-secondary text-muted-foreground"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            toggleFavorite(tool.id);
+                          }}
+                          className="cursor-pointer p-1 rounded hover:bg-secondary text-muted-foreground"
                         >
                           <Star className={`w-4 h-4 ${isFav ? 'fill-amber-400 text-amber-500' : ''}`} />
                         </button>
@@ -262,12 +304,9 @@ function MediaToolsPage() {
                     </div>
 
                     <div>
-                      <Link
-                        to={`/tools/${tool.slug}`}
-                        className="font-display text-base font-bold text-foreground hover:underline"
-                      >
+                      <h3 className="font-display text-base font-bold text-foreground group-hover:underline">
                         {tool.name}
-                      </Link>
+                      </h3>
                       <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                         {tool.description}
                       </p>
@@ -278,48 +317,16 @@ function MediaToolsPage() {
                     <span className="text-muted-foreground">
                       {tool.inputs.slice(0, 3).join('/')} → {tool.outputs.join('/')}
                     </span>
-                    <Link
-                      to={`/tools/${tool.slug}`}
-                      className="inline-flex items-center gap-1 font-semibold text-foreground hover:underline"
-                    >
+                    <span className="inline-flex items-center gap-1 font-semibold text-foreground">
                       <span>{isLive ? 'Open' : 'Details'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
+                      <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                    </span>
                   </div>
-                </div>
+                </Link>
               );
             })}
           </div>
         )}
-      </section>
-
-      {/* Phased Roadmap */}
-      <section id="roadmap" className="border border-border rounded-lg bg-card overflow-hidden">
-        <div className="p-6 border-b border-border">
-          <h2 className="font-display text-xl font-bold text-foreground">Phased Development Roadmap</h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            Aligned with scope.md — Core Phase 1 tools are live now; Phases 2–7 roll out sequentially.
-          </p>
-        </div>
-        <div className="divide-y divide-border">
-          {ROADMAP_PHASES.map((row) => (
-            <div key={row.phase} className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="text-sm">
-                <span className="font-mono font-semibold text-foreground">{row.phase}: </span>
-                <span className="text-muted-foreground">{row.deliverables}</span>
-              </div>
-              <span
-                className={`text-xs font-mono px-2.5 py-0.5 rounded border w-fit ${
-                  row.status === 'Live'
-                    ? 'bg-accent text-accent-foreground border-foreground/15'
-                    : 'bg-secondary text-muted-foreground border-border'
-                }`}
-              >
-                {row.status}
-              </span>
-            </div>
-          ))}
-        </div>
       </section>
     </div>
   );
