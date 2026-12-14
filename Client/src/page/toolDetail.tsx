@@ -22,6 +22,15 @@ import VideoThumbnailTool from '@/components/tools/VideoThumbnailTool';
 import ImageToPdfTool from '@/components/tools/ImageToPdfTool';
 import VideoMetadataTool from '@/components/tools/VideoMetadataTool';
 import AudioMetadataTool from '@/components/tools/AudioMetadataTool';
+import ImageCompressorTool from '@/components/tools/ImageCompressorTool';
+import ImageResizerTool from '@/components/tools/ImageResizerTool';
+import ImageCropperTool from '@/components/tools/ImageCropperTool';
+import ImageConverterTool from '@/components/tools/ImageConverterTool';
+import ImageWatermarkTool from '@/components/tools/ImageWatermarkTool';
+import ImageFiltersTool from '@/components/tools/ImageFiltersTool';
+import ImageTransformTool from '@/components/tools/ImageTransformTool';
+import ImageCombineSplitTool from '@/components/tools/ImageCombineSplitTool';
+import ImageMetadataTool from '@/components/tools/ImageMetadataTool';
 import FAQSection from '@/components/FAQSection';
 
 function renderWorkspace(slug: string) {
@@ -68,6 +77,24 @@ function renderWorkspace(slug: string) {
       return <VideoMetadataTool />;
     case 'audio-metadata':
       return <AudioMetadataTool />;
+    case 'image-compressor':
+      return <ImageCompressorTool />;
+    case 'image-resizer':
+      return <ImageResizerTool />;
+    case 'image-cropper':
+      return <ImageCropperTool />;
+    case 'image-converter':
+      return <ImageConverterTool />;
+    case 'image-watermark':
+      return <ImageWatermarkTool />;
+    case 'image-filters':
+      return <ImageFiltersTool />;
+    case 'image-transform':
+      return <ImageTransformTool />;
+    case 'image-combine-split':
+      return <ImageCombineSplitTool />;
+    case 'image-metadata':
+      return <ImageMetadataTool />;
     default:
       return null;
   }

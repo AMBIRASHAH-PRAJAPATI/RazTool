@@ -104,7 +104,7 @@ function MediaToolsPage() {
           All Media Tools
         </h1>
         <p className="text-muted-foreground max-w-2xl text-base">
-          Filter by category or format. All 21 tools run inside your browser via Web Audio API, Canvas, and FFmpeg.wasm with zero server uploads.
+          Filter by category or format. All {MEDIA_TOOLS.length} tools run inside your browser via Web Audio API, Canvas, and FFmpeg.wasm with zero server uploads.
         </p>
       </div>
 

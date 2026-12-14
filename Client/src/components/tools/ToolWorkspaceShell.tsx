@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, FileAudio, FileVideo, RotateCcw, Upload, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, FileAudio, FileImage, FileVideo, RotateCcw, Upload, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export function formatBytes(bytes: number): string {
@@ -14,7 +14,7 @@ interface DropzoneProps {
   title: string;
   formatsLabel: string;
   maxSizeLabel?: string;
-  kind: 'audio' | 'video';
+  kind: 'audio' | 'video' | 'image';
   disabled?: boolean;
   onFileSelected: (file: File) => void;
 }
@@ -55,7 +55,13 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
       }`}
     >
       <div className="w-11 h-11 rounded-md bg-accent text-accent-foreground border border-foreground/15 flex items-center justify-center mb-3">
-        {kind === 'audio' ? <FileAudio className="w-5 h-5" /> : <FileVideo className="w-5 h-5" />}
+        {kind === 'audio' ? (
+          <FileAudio className="w-5 h-5" />
+        ) : kind === 'image' ? (
+          <FileImage className="w-5 h-5" />
+        ) : (
+          <FileVideo className="w-5 h-5" />
+        )}
       </div>
       <p className="text-sm font-semibold text-foreground">{title}</p>
       <p className="text-xs text-muted-foreground mt-1">

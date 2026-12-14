@@ -196,7 +196,7 @@ Pass `inline=1` to stream inline for browser `<video>` / `<img>` previews; omit 
 
 ## 🎯 Features
 
-### In-Browser Media Tools (`/tools`) — Phases 1–5 Live
+### In-Browser Media Tools (`/tools`) — Phases 1–6A Live
 - **MP3 Cutter / Trimmer** (`/tools/mp3-cutter`): Canvas waveform, start/end handles, audio selection preview, fade-in/out, and MP3/WAV export.
 - **Audio Extractor from Video** (`/tools/audio-extractor`): Extracts audio tracks from local MP4, WebM, MOV, or MKV videos into MP3, WAV, or AAC.
 - **Mute Video** (`/tools/mute-video`): Strips audio via stream copy (`-c:v copy -an`) with zero video re-encoding.
@@ -218,6 +218,8 @@ Pass `inline=1` to stream inline for browser `<video>` / `<img>` previews; omit 
 - **Image to PDF** (`/tools/image-to-pdf`): Arrange PNG, JPG, and WebP images into a multi-page PDF locally (A4, Letter, or Fit to Image).
 - **Video Metadata Viewer** (`/tools/video-metadata`): Inspect container, resolution, codec, FPS, and bitrate metadata with JSON copy.
 - **Audio Metadata Viewer / Editor** (`/tools/audio-metadata`): Read and update writable ID3/container tags via lossless `-c copy` remuxing.
+- **Image Studio (Phase 6A — Canvas)**: Compress (`/tools/image-compressor`), Resize (`/tools/image-resizer`), Crop (`/tools/image-cropper`), Format Converter (`/tools/image-converter`), Watermark (`/tools/image-watermark`), Filters (`/tools/image-filters`), Rotate/Flip/Round/Border (`/tools/image-transform`), Combine & Split (`/tools/image-combine-split`), and Metadata Viewer/Stripper (`/tools/image-metadata`).
+- **Phase 6B — Image Studio WASM/JS (Next)**: PDF to JPG/PNG, HEIC to JPG/PNG, Image OCR, and Background Removal.
 
 ### Platform URL Utilities
 - **YouTube Suite (`/youtube`)**: 6 interactive mode cards (**YouTube to MP3**, **YouTube Video & Audio**, **YouTube to MP4**, **Shorts Download**, **YouTube Video Downloader**, **Video Only**) + QuickTime-compatible H.264 + AAC muxing and MP3 transcoding.
