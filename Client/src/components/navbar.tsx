@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Menu, Moon, Search, Sun, X } from 'lucide-react';
 import SearchModal from './SearchModal';
@@ -16,13 +16,20 @@ const NAV_ITEMS = [
 const Navbar = () => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [isDark, setIsDark] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return localStorage.getItem('raztool-theme') === 'dark';
-  });
+  const [isDark, setIsDark] = useState(false);
+  const themeInitialized = useRef(false);
   const location = useLocation();
 
   useEffect(() => {
+    if (!themeInitialized.current) {
+      themeInitialized.current = true;
+      const savedDark = localStorage.getItem('raztool-theme') === 'dark';
+      if (savedDark) {
+        setIsDark(true);
+        document.documentElement.classList.add('dark');
+      }
+      return;
+    }
     document.documentElement.classList.toggle('dark', isDark);
     localStorage.setItem('raztool-theme', isDark ? 'dark' : 'light');
   }, [isDark]);

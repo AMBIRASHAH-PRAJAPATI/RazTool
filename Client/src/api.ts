@@ -1,18 +1,30 @@
-const API_URL = import.meta.env.VITE_API_URL;
+const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000/api').replace(/\/$/, '');
+
+async function extractErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json();
+    return body?.message || body?.error || fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 export async function fetchYoutubeVideoInfo(url: string) {
   const res = await fetch(`${API_URL}/youtube/video-info`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url })
+    body: JSON.stringify({ url }),
+    signal: AbortSignal.timeout(25_000),
   });
-  if (!res.ok) throw new Error('Backend error');
+  if (!res.ok) {
+    throw new Error(await extractErrorMessage(res, `Request failed (${res.status})`));
+  }
   return res.json();
 }
 
 export function getYoutubeDownloadUrl({ url, itag }: { url: string, itag: number }) {
   // Backend streams the requested format
-  return `${API_URL.replace('/api', '')}/api/youtube/download?url=${encodeURIComponent(url)}&itag=${itag}`;
+  return `${API_URL}/youtube/download?url=${encodeURIComponent(url)}&itag=${itag}`;
 }
 
 interface InstagramContent {
@@ -62,10 +74,12 @@ export async function fetchInstagramContentInfo(url: string): Promise<ApiRespons
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ url }),
+      signal: AbortSignal.timeout(25_000),
     });
 
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      const msg = await extractErrorMessage(response, `HTTP error! status: ${response.status}`);
+      throw new Error(msg);
     }
 
     const data: ApiResponse = await response.json();

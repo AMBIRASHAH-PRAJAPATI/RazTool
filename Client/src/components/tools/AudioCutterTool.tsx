@@ -44,7 +44,9 @@ const AudioCutterTool = () => {
   const stopPreview = () => {
     try {
       sourceNodeRef.current?.stop();
-    } catch {}
+    } catch {
+      // Ignore stop() errors when audio source was not started.
+    }
     sourceNodeRef.current = null;
     setIsPlaying(false);
   };
