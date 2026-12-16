@@ -38,7 +38,7 @@ function YouTube() {
       <FeaturesSection>
         <div className="border-t border-border pt-8 text-sm text-muted-foreground space-y-3 leading-relaxed">
           <p>
-            Select any mode card above to narrow available formats—MP3 audio extraction, combined H.264 + AAC MP4, vertical Shorts, or raw silent video streams.
+            Select any mode card above to narrow available formats: MP3 audio extraction, combined H.264 + AAC MP4, vertical Shorts, or raw silent video streams.
           </p>
         </div>
       </FeaturesSection>

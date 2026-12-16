@@ -303,15 +303,11 @@ function MediaToolsPage() {
                         >
                           <Star className={`w-4 h-4 ${isFav ? 'fill-amber-400 text-amber-500' : ''}`} />
                         </button>
-                        <span
-                          className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
-                            isLive
-                              ? 'bg-accent text-accent-foreground border-foreground/15'
-                              : 'bg-secondary text-muted-foreground border-border'
-                          }`}
-                        >
-                          {isLive ? 'Available' : `Coming soon · ${tool.phaseLabel}`}
-                        </span>
+                        {!isLive && (
+                          <span className="text-[11px] font-mono px-2 py-0.5 rounded border bg-secondary text-muted-foreground border-border">
+                            Upcoming
+                          </span>
+                        )}
                       </div>
                     </div>
 

@@ -110,13 +110,6 @@ const Navbar = () => {
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            <Link
-              to="/tools"
-              className="hidden sm:inline-flex items-center px-3.5 py-1.5 text-xs font-semibold bg-primary text-primary-foreground rounded-md border border-foreground/20 hover:brightness-95 transition-all"
-            >
-              Explore tools
-            </Link>
-
             <button
               type="button"
               aria-label="Toggle navigation menu"
@@ -147,14 +140,6 @@ const Navbar = () => {
                 </Link>
               );
             })}
-            <div className="pt-2">
-              <Link
-                to="/tools"
-                className="block text-center px-3 py-2 text-sm font-semibold bg-primary text-primary-foreground rounded-md border border-foreground/20"
-              >
-                Explore all tools
-              </Link>
-            </div>
           </div>
         )}
       </header>
