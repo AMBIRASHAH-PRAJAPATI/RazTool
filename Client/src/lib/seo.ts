@@ -1,0 +1,33 @@
+import type { MetaDescriptor } from 'react-router';
+
+export const SITE_URL = (import.meta.env.VITE_SITE_URL || 'https://raztool.pages.dev').replace(/\/$/, '');
+
+interface RouteMetaInput {
+  title: string;
+  description: string;
+  path: string;
+  noIndex?: boolean;
+}
+
+/**
+ * Builds React Router v7 meta descriptors including Open Graph, Twitter, and canonical link.
+ */
+export function buildRouteMeta({ title, description, path, noIndex = false }: RouteMetaInput): MetaDescriptor[] {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const canonicalUrl = `${SITE_URL}${normalizedPath === '/' ? '/' : normalizedPath}`;
+
+  return [
+    { title },
+    { name: 'description', content: description },
+    { name: 'robots', content: noIndex ? 'noindex, nofollow' : 'index, follow' },
+    { tagName: 'link', rel: 'canonical', href: canonicalUrl },
+    { property: 'og:type', content: 'website' },
+    { property: 'og:site_name', content: 'RazTool' },
+    { property: 'og:title', content: title },
+    { property: 'og:description', content: description },
+    { property: 'og:url', content: canonicalUrl },
+    { name: 'twitter:card', content: 'summary' },
+    { name: 'twitter:title', content: title },
+    { name: 'twitter:description', content: description },
+  ];
+}

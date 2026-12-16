@@ -1,103 +1,74 @@
+import { lazy, Suspense, type ComponentType } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowRight, ChevronRight, Clock, ShieldCheck } from 'lucide-react';
 import { MEDIA_TOOLS } from '@/data/toolsCatalog';
-import AudioCutterTool from '@/components/tools/AudioCutterTool';
-import AudioExtractorTool from '@/components/tools/AudioExtractorTool';
-import MuteVideoTool from '@/components/tools/MuteVideoTool';
-import AudioConverterTool from '@/components/tools/AudioConverterTool';
-import AudioMergerTool from '@/components/tools/AudioMergerTool';
-import AudioSpeedTool from '@/components/tools/AudioSpeedTool';
-import AudioVolumeTool from '@/components/tools/AudioVolumeTool';
-import AudioFadeTool from '@/components/tools/AudioFadeTool';
-import SilenceSectionsTool from '@/components/tools/SilenceSectionsTool';
-import VideoCutterTool from '@/components/tools/VideoCutterTool';
-import VideoConverterTool from '@/components/tools/VideoConverterTool';
-import VideoResizerTool from '@/components/tools/VideoResizerTool';
-import VideoCropperTool from '@/components/tools/VideoCropperTool';
-import VideoCompressorTool from '@/components/tools/VideoCompressorTool';
-import VideoMergerTool from '@/components/tools/VideoMergerTool';
-import VideoToGifTool from '@/components/tools/VideoToGifTool';
-import GifToMp4Tool from '@/components/tools/GifToMp4Tool';
-import VideoThumbnailTool from '@/components/tools/VideoThumbnailTool';
-import ImageToPdfTool from '@/components/tools/ImageToPdfTool';
-import VideoMetadataTool from '@/components/tools/VideoMetadataTool';
-import AudioMetadataTool from '@/components/tools/AudioMetadataTool';
-import ImageCompressorTool from '@/components/tools/ImageCompressorTool';
-import ImageResizerTool from '@/components/tools/ImageResizerTool';
-import ImageCropperTool from '@/components/tools/ImageCropperTool';
-import ImageConverterTool from '@/components/tools/ImageConverterTool';
-import ImageWatermarkTool from '@/components/tools/ImageWatermarkTool';
-import ImageFiltersTool from '@/components/tools/ImageFiltersTool';
-import ImageTransformTool from '@/components/tools/ImageTransformTool';
-import ImageCombineSplitTool from '@/components/tools/ImageCombineSplitTool';
-import ImageMetadataTool from '@/components/tools/ImageMetadataTool';
+import { buildRouteMeta, SITE_URL } from '@/lib/seo';
 import FAQSection from '@/components/FAQSection';
 
-function renderWorkspace(slug: string) {
-  switch (slug) {
-    case 'mp3-cutter':
-      return <AudioCutterTool />;
-    case 'audio-extractor':
-      return <AudioExtractorTool />;
-    case 'mute-video':
-      return <MuteVideoTool />;
-    case 'audio-converter':
-      return <AudioConverterTool />;
-    case 'audio-merger':
-      return <AudioMergerTool />;
-    case 'audio-speed':
-      return <AudioSpeedTool />;
-    case 'audio-volume':
-      return <AudioVolumeTool />;
-    case 'audio-fade':
-      return <AudioFadeTool />;
-    case 'silence-sections':
-      return <SilenceSectionsTool />;
-    case 'video-cutter':
-      return <VideoCutterTool />;
-    case 'video-converter':
-      return <VideoConverterTool />;
-    case 'video-resizer':
-      return <VideoResizerTool />;
-    case 'video-cropper':
-      return <VideoCropperTool />;
-    case 'video-compressor':
-      return <VideoCompressorTool />;
-    case 'video-merger':
-      return <VideoMergerTool />;
-    case 'video-to-gif':
-      return <VideoToGifTool />;
-    case 'gif-to-mp4':
-      return <GifToMp4Tool />;
-    case 'video-thumbnail':
-      return <VideoThumbnailTool />;
-    case 'image-to-pdf':
-      return <ImageToPdfTool />;
-    case 'video-metadata':
-      return <VideoMetadataTool />;
-    case 'audio-metadata':
-      return <AudioMetadataTool />;
-    case 'image-compressor':
-      return <ImageCompressorTool />;
-    case 'image-resizer':
-      return <ImageResizerTool />;
-    case 'image-cropper':
-      return <ImageCropperTool />;
-    case 'image-converter':
-      return <ImageConverterTool />;
-    case 'image-watermark':
-      return <ImageWatermarkTool />;
-    case 'image-filters':
-      return <ImageFiltersTool />;
-    case 'image-transform':
-      return <ImageTransformTool />;
-    case 'image-combine-split':
-      return <ImageCombineSplitTool />;
-    case 'image-metadata':
-      return <ImageMetadataTool />;
-    default:
-      return null;
+export function meta({ params }: { params: { slug?: string } }) {
+  const tool = MEDIA_TOOLS.find((t) => t.slug === params.slug);
+  if (!tool) {
+    return buildRouteMeta({
+      title: 'Tool Not Found — RazTool',
+      description: 'The requested media tool could not be found on RazTool.',
+      path: `/tools/${params.slug ?? ''}`,
+      noIndex: true,
+    });
   }
+  return buildRouteMeta({
+    title: `${tool.name} — Free Online Tool | RazTool`,
+    description: tool.description,
+    path: `/tools/${tool.slug}`,
+  });
+}
+
+const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> = {
+  'mp3-cutter': lazy(() => import('@/components/tools/AudioCutterTool')),
+  'audio-extractor': lazy(() => import('@/components/tools/AudioExtractorTool')),
+  'mute-video': lazy(() => import('@/components/tools/MuteVideoTool')),
+  'audio-converter': lazy(() => import('@/components/tools/AudioConverterTool')),
+  'audio-merger': lazy(() => import('@/components/tools/AudioMergerTool')),
+  'audio-speed': lazy(() => import('@/components/tools/AudioSpeedTool')),
+  'audio-volume': lazy(() => import('@/components/tools/AudioVolumeTool')),
+  'audio-fade': lazy(() => import('@/components/tools/AudioFadeTool')),
+  'silence-sections': lazy(() => import('@/components/tools/SilenceSectionsTool')),
+  'video-cutter': lazy(() => import('@/components/tools/VideoCutterTool')),
+  'video-converter': lazy(() => import('@/components/tools/VideoConverterTool')),
+  'video-resizer': lazy(() => import('@/components/tools/VideoResizerTool')),
+  'video-cropper': lazy(() => import('@/components/tools/VideoCropperTool')),
+  'video-compressor': lazy(() => import('@/components/tools/VideoCompressorTool')),
+  'video-merger': lazy(() => import('@/components/tools/VideoMergerTool')),
+  'video-to-gif': lazy(() => import('@/components/tools/VideoToGifTool')),
+  'gif-to-mp4': lazy(() => import('@/components/tools/GifToMp4Tool')),
+  'video-thumbnail': lazy(() => import('@/components/tools/VideoThumbnailTool')),
+  'image-to-pdf': lazy(() => import('@/components/tools/ImageToPdfTool')),
+  'video-metadata': lazy(() => import('@/components/tools/VideoMetadataTool')),
+  'audio-metadata': lazy(() => import('@/components/tools/AudioMetadataTool')),
+  'image-compressor': lazy(() => import('@/components/tools/ImageCompressorTool')),
+  'image-resizer': lazy(() => import('@/components/tools/ImageResizerTool')),
+  'image-cropper': lazy(() => import('@/components/tools/ImageCropperTool')),
+  'image-converter': lazy(() => import('@/components/tools/ImageConverterTool')),
+  'image-watermark': lazy(() => import('@/components/tools/ImageWatermarkTool')),
+  'image-filters': lazy(() => import('@/components/tools/ImageFiltersTool')),
+  'image-transform': lazy(() => import('@/components/tools/ImageTransformTool')),
+  'image-combine-split': lazy(() => import('@/components/tools/ImageCombineSplitTool')),
+  'image-metadata': lazy(() => import('@/components/tools/ImageMetadataTool')),
+};
+
+function renderWorkspace(slug: string) {
+  const ToolComponent = TOOL_COMPONENTS[slug];
+  if (!ToolComponent) return null;
+  return (
+    <Suspense
+      fallback={
+        <div className="p-8 rounded-lg border border-border bg-card text-sm text-muted-foreground">
+          Loading tool workspace...
+        </div>
+      }
+    >
+      <ToolComponent />
+    </Suspense>
+  );
 }
 
 function ToolDetailPage() {
@@ -123,9 +94,36 @@ function ToolDetailPage() {
 
   const workspace = renderWorkspace(tool.slug);
   const relatedTools = MEDIA_TOOLS.filter((t) => t.category === tool.category && t.slug !== tool.slug).slice(0, 3);
+  const toolUrl = `${SITE_URL}/tools/${tool.slug}`;
+  const structuredData = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebApplication',
+        name: tool.name,
+        description: tool.description,
+        url: toolUrl,
+        applicationCategory: 'MultimediaApplication',
+        operatingSystem: 'Any',
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
+          { '@type': 'ListItem', position: 2, name: 'Tools', item: `${SITE_URL}/tools` },
+          { '@type': 'ListItem', position: 3, name: tool.name, item: toolUrl },
+        ],
+      },
+    ],
+  };
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-10">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
       {/* 1. Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-mono text-muted-foreground flex-wrap">
         <Link to="/" className="hover:text-foreground">Home</Link>

@@ -1,6 +1,16 @@
 import FAQSection from '@/components/FAQSection';
 import FeaturesSection from '@/components/FeaturesSection';
 import YouTubeVideoDownloader from '@/components/youtubevideodownloader';
+import { buildRouteMeta } from '@/lib/seo';
+
+export function meta() {
+  return buildRouteMeta({
+    title: 'YouTube Suite — RazTool',
+    description:
+      'Inspect YouTube video formats, MP3 audio, Shorts, and MP4 streams with clear rights and compliance guidance.',
+    path: '/youtube',
+  });
+}
 
 function YouTube() {
   const faqItems = [

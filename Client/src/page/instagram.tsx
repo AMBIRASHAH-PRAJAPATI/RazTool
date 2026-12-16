@@ -1,6 +1,16 @@
 import InstagramVideoDownloader from '@/components/InstaVideoDownload';
 import FeaturesSection from '@/components/FeaturesSection';
 import FAQSection from '@/components/FAQSection';
+import { buildRouteMeta } from '@/lib/seo';
+
+export function meta() {
+  return buildRouteMeta({
+    title: 'Instagram Media Tool — RazTool',
+    description:
+      'Preview and save public Instagram Reels, posts, and videos with clear rights and compliance guidance.',
+    path: '/instagram',
+  });
+}
 
 function Instagram() {
   const faqItems = [

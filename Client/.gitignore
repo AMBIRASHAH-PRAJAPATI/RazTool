@@ -13,6 +13,8 @@ node_modules/
 # Build outputs
 dist/
 dist-ssr/
+build/
+.react-router/
 *.local
 
 # Environment files (secrets)

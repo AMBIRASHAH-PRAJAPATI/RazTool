@@ -2,6 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, AudioLines, ChevronDown, FileImage, Film, Search, Star, Wrench } from 'lucide-react';
 import { MEDIA_TOOLS, type ToolCategory } from '@/data/toolsCatalog';
+import { buildRouteMeta } from '@/lib/seo';
+
+export function meta() {
+  return buildRouteMeta({
+    title: 'All Media Tools — RazTool',
+    description:
+      'Browse audio, video, image, and PDF utilities that run locally in your browser with FFmpeg.wasm and Web APIs.',
+    path: '/tools',
+  });
+}
 
 const CATEGORY_TABS: { id: 'all' | ToolCategory; label: string }[] = [
   { id: 'all', label: 'All Tools' },
@@ -35,14 +45,16 @@ function MediaToolsPage() {
   const [search, setSearch] = useState('');
   const [formatFilter, setFormatFilter] = useState('ALL');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [favorites, setFavorites] = useState<string[]>(() => {
+  const [favorites, setFavorites] = useState<string[]>([]);
+
+  useEffect(() => {
     try {
       const raw = localStorage.getItem('raztool-favorites');
-      return raw ? JSON.parse(raw) : [];
+      if (raw) setFavorites(JSON.parse(raw));
     } catch {
-      return [];
+      // Ignore invalid localStorage data.
     }
-  });
+  }, []);
 
   useEffect(() => {
     const param = (searchParams.get('category') as 'all' | ToolCategory) || 'all';

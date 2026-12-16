@@ -17,6 +17,16 @@ import {
 import HeroWaveformDemo from '@/components/HeroWaveformDemo';
 import FAQSection from '@/components/FAQSection';
 import { ROADMAP_PHASES } from '@/data/toolsCatalog';
+import { buildRouteMeta } from '@/lib/seo';
+
+export function meta() {
+  return buildRouteMeta({
+    title: 'RazTool — Useful Media Tools & Browser Utilities',
+    description:
+      'Privacy-first browser media tools for cutting, converting, compressing, and inspecting audio, video, and images.',
+    path: '/',
+  });
+}
 
 const HOME_FAQS = [
   {

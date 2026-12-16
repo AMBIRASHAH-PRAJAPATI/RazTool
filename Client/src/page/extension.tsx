@@ -1,5 +1,15 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Puzzle, ShieldCheck } from 'lucide-react';
+import { buildRouteMeta } from '@/lib/seo';
+
+export function meta() {
+  return buildRouteMeta({
+    title: 'Browser Extension — RazTool',
+    description:
+      'Quick-access Manifest V3 companion extension for RazTool media utilities with minimal permissions.',
+    path: '/extension',
+  });
+}
 
 function ExtensionPage() {
   return (

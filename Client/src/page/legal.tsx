@@ -1,3 +1,14 @@
+import { buildRouteMeta } from '@/lib/seo';
+
+export function meta() {
+  return buildRouteMeta({
+    title: 'About, Privacy & Terms — RazTool',
+    description:
+      'Privacy policy, terms of use, and copyright reporting information for RazTool.',
+    path: '/legal',
+  });
+}
+
 function LegalPage() {
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-12">
