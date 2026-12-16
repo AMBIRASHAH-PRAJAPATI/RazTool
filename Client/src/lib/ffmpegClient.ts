@@ -4,22 +4,30 @@ import { fetchFile, toBlobURL } from '@ffmpeg/util';
 let ffmpegInstance: FFmpeg | null = null;
 let loadPromise: Promise<FFmpeg> | null = null;
 
+const FFMPEG_CDN_BASES = [
+  'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm',
+  'https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm',
+];
+
 async function createAndLoadFFmpeg(): Promise<FFmpeg> {
   const ffmpeg = new FFmpeg();
+  const customBase = (import.meta.env.VITE_FFMPEG_BASE_URL || '').trim().replace(/\/$/, '');
+  const bases = customBase ? [customBase, ...FFMPEG_CDN_BASES] : FFMPEG_CDN_BASES;
 
-  try {
-    const coreURL = await toBlobURL('/ffmpeg/ffmpeg-core.js', 'text/javascript');
-    const wasmURL = await toBlobURL('/ffmpeg/ffmpeg-core.wasm', 'application/wasm');
-    await ffmpeg.load({ coreURL, wasmURL });
-  } catch {
-    const cdnBase = 'https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm';
-    const coreURL = await toBlobURL(`${cdnBase}/ffmpeg-core.js`, 'text/javascript');
-    const wasmURL = await toBlobURL(`${cdnBase}/ffmpeg-core.wasm`, 'application/wasm');
-    await ffmpeg.load({ coreURL, wasmURL });
+  let lastError: unknown;
+  for (const base of bases) {
+    try {
+      const coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
+      const wasmURL = await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm');
+      await ffmpeg.load({ coreURL, wasmURL });
+      ffmpegInstance = ffmpeg;
+      return ffmpeg;
+    } catch (err) {
+      lastError = err;
+    }
   }
 
-  ffmpegInstance = ffmpeg;
-  return ffmpeg;
+  throw lastError instanceof Error ? lastError : new Error('Failed to load FFmpeg core');
 }
 
 export async function getFFmpeg(): Promise<FFmpeg> {
@@ -37,7 +45,9 @@ export function resetFFmpeg(): void {
   if (ffmpegInstance) {
     try {
       ffmpegInstance.terminate();
-    } catch {}
+    } catch {
+      // Ignore termination errors when resetting FFmpeg worker.
+    }
     ffmpegInstance = null;
   }
   loadPromise = null;
