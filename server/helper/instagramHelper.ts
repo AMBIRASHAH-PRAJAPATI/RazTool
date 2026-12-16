@@ -37,7 +37,7 @@ export function extractShortcode(url: string): string | null {
     const p = new URL(url).pathname;
     const parts = p.split('/').filter(Boolean);
     if (['p', 'reel', 'reels', 'tv'].includes(parts[0]) && parts[1]) return parts[1];
-  } catch {}
+  } catch { }
   return null;
 }
 
@@ -92,16 +92,11 @@ async function fetchFromGraphql(shortcode: string): Promise<InstagramContent | n
     'X-FB-Friendly-Name': 'PolarisPostActionLoadPostQueryQuery',
   };
 
-  if (process.env.INSTAGRAM_COOKIE) {
-    headers.Cookie = process.env.INSTAGRAM_COOKIE;
-    const csrf = process.env.INSTAGRAM_COOKIE.match(/csrftoken=([^;]+)/)?.[1];
-    if (csrf) headers['X-CSRFToken'] = csrf;
-  }
-
   const resp = await fetch('https://www.instagram.com/graphql/query', {
     method: 'POST',
     headers,
     body,
+    signal: AbortSignal.timeout(10_000),
   });
   if (!resp.ok) return null;
 
@@ -113,6 +108,7 @@ async function fetchFromGraphql(shortcode: string): Promise<InstagramContent | n
 async function fetchFromEmbed(shortcode: string): Promise<InstagramContent | null> {
   const resp = await fetch(`https://www.instagram.com/p/${shortcode}/embed/captioned/`, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
+    signal: AbortSignal.timeout(10_000),
   });
   if (!resp.ok) return null;
   const html = await resp.text();
@@ -149,6 +145,7 @@ async function fetchFromEmbed(shortcode: string): Promise<InstagramContent | nul
 async function fetchFromMeta(shortcode: string): Promise<InstagramContent | null> {
   const resp = await fetch(`https://www.instagram.com/reel/${shortcode}/`, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
+    signal: AbortSignal.timeout(10_000),
   });
   if (!resp.ok) return null;
   const html = await resp.text();
@@ -192,7 +189,7 @@ async function fetchFromPuppeteer(shortcode: string): Promise<InstagramContent |
           if (json?.data?.xdt_shortcode_media) {
             gqlMedia = json.data.xdt_shortcode_media;
           }
-        } catch {}
+        } catch { }
       }
     });
 
@@ -200,7 +197,7 @@ async function fetchFromPuppeteer(shortcode: string): Promise<InstagramContent |
       `https://www.instagram.com/p/${shortcode}/embed/captioned/`,
       `https://www.instagram.com/reel/${shortcode}/`,
     ]) {
-      await page.goto(targetUrl, { waitUntil: 'networkidle2', timeout: 20000 }).catch(() => {});
+      await page.goto(targetUrl, { waitUntil: 'networkidle2', timeout: 20000 }).catch(() => { });
       if (gqlMedia) return mapGraphqlMedia(gqlMedia, shortcode);
 
       const extracted = await page.evaluate(() => {
@@ -256,16 +253,17 @@ export async function fetchInstagramPost(shortcode: string): Promise<InstagramAp
       return {
         success: false,
         error: 'FETCH_FAILED',
-        message: 'Instagram blocked unauthenticated access (login/cookie required or post is private).',
+        message: 'Instagram blocked unauthenticated access or post is private.',
       };
     }
 
     return { success: true, data };
   } catch (err: any) {
+    console.error('Instagram fetch error:', err?.message || err);
     return {
       success: false,
       error: 'FETCH_FAILED',
-      message: err.message || 'Unknown error',
+      message: 'Failed to fetch Instagram post',
     };
   }
 }

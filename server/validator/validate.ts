@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 
 // Rate limiting middleware
 const createRateLimit = (windowMs: number, max: number, message: string) => {

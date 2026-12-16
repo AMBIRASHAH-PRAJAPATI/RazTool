@@ -10,6 +10,12 @@ import { YoutubeHelper, type VideoOut } from '../helper/youtubeHelper';
 
 const ytdl = new Ytdl();
 
+const ffmpegBin: string = ffmpegPath && fs.existsSync(ffmpegPath) ? ffmpegPath : 'ffmpeg';
+
+function safeAttachmentName(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+}
+
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 100;
 const infoCache = new Map<string, { info: VideoInfo; expiresAt: number }>();
@@ -73,16 +79,16 @@ export class YoutubeController {
           return (b.audioBitrate ?? 0) - (a.audioBitrate ?? 0);
         })[0];
 
-      const muxedCombined = ffmpegPath && bestMp4Audio
+      const muxedCombined = ffmpegBin && bestMp4Audio
         ? info.formats
-            .filter(f => f.hasVideo && !f.hasAudio && f.container === 'mp4' && f.videoCodec?.startsWith('avc1'))
-            .map(f => ({
-              ...mapFormat(f, 'combined'),
-              itag: `${f.itag}-${bestMp4Audio.itag}`,
-              filesize: f.contentLength && bestMp4Audio.contentLength
-                ? f.contentLength + bestMp4Audio.contentLength
-                : f.contentLength,
-            }))
+          .filter(f => f.hasVideo && !f.hasAudio && f.container === 'mp4' && f.videoCodec?.startsWith('avc1'))
+          .map(f => ({
+            ...mapFormat(f, 'combined'),
+            itag: `${f.itag}-${bestMp4Audio.itag}`,
+            filesize: f.contentLength && bestMp4Audio.contentLength
+              ? f.contentLength + bestMp4Audio.contentLength
+              : f.contentLength,
+          }))
         : [];
 
       const combinedFormats = YoutubeHelper.dedupeFormats([
@@ -106,16 +112,16 @@ export class YoutubeController {
         });
 
       const bestAudio = defaultAudioFormats[0];
-      const mp3AudioFormats: VideoOut[] = ffmpegPath && bestAudio
+      const mp3AudioFormats: VideoOut[] = ffmpegBin && bestAudio
         ? [{
-            itag: `${bestAudio.itag}-mp3`,
-            quality: bestAudio.audioBitrate ? `${bestAudio.audioBitrate}kbps` : '192kbps',
-            filesize: undefined,
-            mimeType: 'audio/mpeg',
-            ext: 'mp3',
-            url: bestAudio.url ?? '',
-            type: 'audio-only',
-          }]
+          itag: `${bestAudio.itag}-mp3`,
+          quality: bestAudio.audioBitrate ? `${bestAudio.audioBitrate}kbps` : '192kbps',
+          filesize: undefined,
+          mimeType: 'audio/mpeg',
+          ext: 'mp3',
+          url: bestAudio.url ?? '',
+          type: 'audio-only',
+        }]
         : [];
 
       const audioOnlyFormats = YoutubeHelper.dedupeFormats([
@@ -157,9 +163,6 @@ export class YoutubeController {
       const info = await getCachedVideoInfo(url);
 
       if (itag.endsWith('-mp3')) {
-        if (!ffmpegPath) {
-          return res.status(500).send('FFmpeg not available for MP3 conversion');
-        }
         const audioItag = itag.slice(0, -4);
         const audioFormat =
           info.formats.find(f => f.itag.toString() === audioItag && (f.audioTrack?.audioIsDefault ?? true)) ??
@@ -168,12 +171,12 @@ export class YoutubeController {
           return res.status(404).send('Format not found');
         }
 
-        const filename = `${info.videoDetails.id}_${audioItag}.mp3`;
+        const filename = safeAttachmentName(`${info.videoDetails.id}_${audioItag}.mp3`);
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
         res.setHeader('Content-Type', 'audio/mpeg');
 
         const audioStream = ytdl.download(info, { format: audioFormat });
-        const ffmpegProc = spawn(ffmpegPath, [
+        const ffmpegProc = spawn(ffmpegBin, [
           '-loglevel', 'error',
           '-i', 'pipe:0',
           '-vn',
@@ -219,9 +222,6 @@ export class YoutubeController {
       }
 
       if (/[+\-\s]/.test(itag)) {
-        if (!ffmpegPath) {
-          return res.status(500).send('FFmpeg not available for muxing');
-        }
         const [videoItag, audioItag] = itag.split(/[+\-\s]/);
         const videoFormat = info.formats.find(f => f.itag.toString() === videoItag);
         const audioFormat =
@@ -231,13 +231,13 @@ export class YoutubeController {
           return res.status(404).send('Format not found');
         }
 
-        const filename = `${info.videoDetails.id}_${videoItag}.mp4`;
+        const filename = safeAttachmentName(`${info.videoDetails.id}_${videoItag}.mp4`);
         const tmpFile = path.join(os.tmpdir(), `raztool_${Date.now()}_${Math.random().toString(36).slice(2)}.mp4`);
 
         const videoStream = ytdl.download(info, { format: videoFormat });
         const audioStream = ytdl.download(info, { format: audioFormat });
 
-        const ffmpegProc = spawn(ffmpegPath, [
+        const ffmpegProc = spawn(ffmpegBin, [
           '-loglevel', 'error',
           '-y',
           '-i', 'pipe:3',
@@ -255,7 +255,7 @@ export class YoutubeController {
 
         let cleanedUp = false;
         const removeTmp = () => {
-          fs.promises.unlink(tmpFile).catch(() => {});
+          fs.promises.unlink(tmpFile).catch(() => { });
         };
         const cleanup = () => {
           if (cleanedUp) return;
@@ -328,7 +328,7 @@ export class YoutubeController {
 
       // Generate filename and contentType from format
       const ext = format.container || 'mp4';
-      const filename = `${info.videoDetails.id}_${itag}.${ext}`;
+      const filename = safeAttachmentName(`${info.videoDetails.id}_${itag}.${ext}`);
       const contentType = format.mimeType || (format.hasAudio && format.hasVideo
         ? `video/${ext}`
         : format.hasAudio
@@ -342,10 +342,18 @@ export class YoutubeController {
         format,
       });
 
+      res.on('close', () => {
+        if (!res.writableFinished) {
+          downloadStream.destroy();
+        }
+      });
+
       downloadStream.on('error', (err) => {
         console.error('Download stream error:', err);
-        if (!res.writableEnded) {
+        if (!res.headersSent) {
           res.status(500).end('Download failed.');
+        } else if (!res.writableEnded) {
+          res.end();
         }
       });
 
