@@ -270,25 +270,56 @@ export async function fetchInstagramPost(shortcode: string): Promise<InstagramAp
   }
 }
 
+const ALLOWED_MEDIA_HOST_SUFFIXES = ['.cdninstagram.com', '.fbcdn.net', '.instagram.com'];
+
+function isAllowedInstagramCdnUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return false;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return ALLOWED_MEDIA_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeFilename(name: string | undefined, fallback: string): string {
+  if (!name) return fallback;
+  const cleaned = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+  return cleaned || fallback;
+}
+
 export async function downloadInstagramMedia(
   mediaUrl: string,
   res: Response,
   filename?: string,
   inline = false
 ): Promise<void> {
+  if (!isAllowedInstagramCdnUrl(mediaUrl)) {
+    res.status(400).json({
+      success: false,
+      error: 'INVALID_MEDIA_URL',
+      message: 'Only HTTPS Instagram CDN URLs are allowed',
+    });
+    return;
+  }
+
   try {
     const resp = await fetch(mediaUrl, {
       headers: { 'User-Agent': USER_AGENT },
+      redirect: 'error',
     });
     if (!resp.ok || !resp.body) {
-      res.status(500).send('Download failed');
+      res.status(502).send('Download failed');
       return;
     }
     const contentType = resp.headers.get('Content-Type') || 'application/octet-stream';
     const ext = contentType.includes('video') ? 'mp4' : 'jpg';
-    filename = filename || `instagram.${ext}`;
+    const safeFilename = sanitizeFilename(filename, `instagram.${ext}`);
     if (!inline) {
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
     }
     res.setHeader('Content-Type', contentType);
     const length = resp.headers.get('Content-Length');
@@ -297,6 +328,7 @@ export async function downloadInstagramMedia(
     const nodeStream = Readable.fromWeb(resp.body as any);
     nodeStream.pipe(res);
   } catch (err: any) {
-    res.status(500).send('Download error' + (err.message || ''));
+    console.error('Instagram media download error:', err?.message || err);
+    res.status(500).send('Download error');
   }
 }
