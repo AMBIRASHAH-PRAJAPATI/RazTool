@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Circle, Download, FlipHorizontal, FlipVertical, RotateCcw, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  canvasToBlob,
+  createOutputCanvas,
   downloadBlob,
   formatExtForMime,
-  loadImageElement,
   stripExtension,
-  validateImageFile,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ToolErrorBanner,
   ToolResultHeader,
@@ -18,9 +18,19 @@ import {
 } from './ToolWorkspaceShell';
 
 const ImageTransformTool = () => {
-  const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [dims, setDims] = useState({ w: 0, h: 0 });
+  const {
+    sourceFile,
+    previewUrl,
+    dims,
+    error,
+    setError,
+    isProcessing,
+    resultBlob,
+    resultUrl,
+    selectFile,
+    exportImage,
+    reset,
+  } = useImageWorkspace();
   const [rotation, setRotation] = useState(0);
   const [flipH, setFlipH] = useState(false);
   const [flipV, setFlipV] = useState(false);
@@ -29,140 +39,86 @@ const ImageTransformTool = () => {
   const [borderSize, setBorderSize] = useState(0);
   const [borderColor, setBorderColor] = useState('#ffffff');
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
-  const [error, setError] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
 
-  const [resultBlob, setResultBlob] = useState<Blob | null>(null);
-  const [resultUrl, setResultUrl] = useState('');
-
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [previewUrl, resultUrl]);
-
-  const clearResult = () => {
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setResultBlob(null);
-  };
-
-  const handleFileSelected = async (file: File) => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setError('');
-    const err = validateImageFile(file);
-    if (err) {
-      setError(err);
-      return;
-    }
-    try {
-      const { img, url } = await loadImageElement(file);
-      setSourceFile(file);
-      setPreviewUrl(url);
-      setDims({ w: img.naturalWidth, h: img.naturalHeight });
+  const handleFileSelected = (file: File) =>
+    selectFile(file, () => {
       setRotation(0);
       setFlipH(false);
       setFlipV(false);
       setCircleCrop(false);
       setCornerRadius(0);
       setBorderSize(0);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load image.');
-    }
-  };
+    });
 
   const handleExport = async () => {
-    if (!sourceFile) return;
-    setError('');
-    setIsProcessing(true);
-    clearResult();
-    let tempUrl = '';
-    try {
-      const { img, url } = await loadImageElement(sourceFile);
-      tempUrl = url;
+    const usePng = circleCrop || cornerRadius > 0 ? 'image/png' : outputMime;
+    const blob = await exportImage(
+      usePng,
+      0.92,
+      (img) => {
+        const rad = ((rotation % 360) * Math.PI) / 180;
+        const swap = Math.abs(rotation % 180) === 90;
+        const rotW = swap ? img.naturalHeight : img.naturalWidth;
+        const rotH = swap ? img.naturalWidth : img.naturalHeight;
 
-      const rad = ((rotation % 360) * Math.PI) / 180;
-      const swap = Math.abs(rotation % 180) === 90;
-      const rotW = swap ? img.naturalHeight : img.naturalWidth;
-      const rotH = swap ? img.naturalWidth : img.naturalHeight;
+        const contentW = circleCrop ? Math.min(rotW, rotH) : rotW;
+        const contentH = circleCrop ? Math.min(rotW, rotH) : rotH;
+        const totalW = contentW + borderSize * 2;
+        const totalH = contentH + borderSize * 2;
 
-      const contentW = circleCrop ? Math.min(rotW, rotH) : rotW;
-      const contentH = circleCrop ? Math.min(rotW, rotH) : rotH;
-      const totalW = contentW + borderSize * 2;
-      const totalH = contentH + borderSize * 2;
+        const { canvas, ctx } = createOutputCanvas(
+          totalW,
+          totalH,
+          borderSize === 0 && usePng === 'image/jpeg'
+        );
 
-      const canvas = document.createElement('canvas');
-      canvas.width = totalW;
-      canvas.height = totalH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D context unavailable.');
+        if (borderSize > 0) {
+          ctx.fillStyle = borderColor;
+          if (circleCrop) {
+            ctx.beginPath();
+            ctx.arc(totalW / 2, totalH / 2, totalW / 2, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.fillRect(0, 0, totalW, totalH);
+          }
+        }
 
-      const usePng = circleCrop || cornerRadius > 0 ? 'image/png' : outputMime;
-      if (borderSize > 0) {
-        ctx.fillStyle = borderColor;
+        ctx.save();
         if (circleCrop) {
           ctx.beginPath();
-          ctx.arc(totalW / 2, totalH / 2, totalW / 2, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillRect(0, 0, totalW, totalH);
+          ctx.arc(totalW / 2, totalH / 2, contentW / 2, 0, Math.PI * 2);
+          ctx.clip();
+        } else if (cornerRadius > 0) {
+          const r = Math.min(cornerRadius, contentW / 2, contentH / 2);
+          const x = borderSize;
+          const y = borderSize;
+          ctx.beginPath();
+          ctx.moveTo(x + r, y);
+          ctx.lineTo(x + contentW - r, y);
+          ctx.quadraticCurveTo(x + contentW, y, x + contentW, y + r);
+          ctx.lineTo(x + contentW, y + contentH - r);
+          ctx.quadraticCurveTo(x + contentW, y + contentH, x + contentW - r, y + contentH);
+          ctx.lineTo(x + r, y + contentH);
+          ctx.quadraticCurveTo(x, y + contentH, x, y + contentH - r);
+          ctx.lineTo(x, y + r);
+          ctx.quadraticCurveTo(x, y, x + r, y);
+          ctx.closePath();
+          ctx.clip();
         }
-      } else if (usePng === 'image/jpeg') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, totalW, totalH);
-      }
 
-      ctx.save();
-      if (circleCrop) {
-        ctx.beginPath();
-        ctx.arc(totalW / 2, totalH / 2, contentW / 2, 0, Math.PI * 2);
-        ctx.clip();
-      } else if (cornerRadius > 0) {
-        const r = Math.min(cornerRadius, contentW / 2, contentH / 2);
-        const x = borderSize;
-        const y = borderSize;
-        ctx.beginPath();
-        ctx.moveTo(x + r, y);
-        ctx.lineTo(x + contentW - r, y);
-        ctx.quadraticCurveTo(x + contentW, y, x + contentW, y + r);
-        ctx.lineTo(x + contentW, y + contentH - r);
-        ctx.quadraticCurveTo(x + contentW, y + contentH, x + contentW - r, y + contentH);
-        ctx.lineTo(x + r, y + contentH);
-        ctx.quadraticCurveTo(x, y + contentH, x, y + contentH - r);
-        ctx.lineTo(x, y + r);
-        ctx.quadraticCurveTo(x, y, x + r, y);
-        ctx.closePath();
-        ctx.clip();
-      }
-
-      ctx.translate(totalW / 2, totalH / 2);
-      ctx.rotate(rad);
-      ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
-      ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
-      ctx.restore();
-
-      const blob = await canvasToBlob(canvas, usePng, 0.92);
-      setResultBlob(blob);
-      setResultUrl(URL.createObjectURL(blob));
-      if (usePng !== outputMime) setOutputMime(usePng);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Transform failed.');
-    } finally {
-      if (tempUrl) URL.revokeObjectURL(tempUrl);
-      setIsProcessing(false);
-    }
+        ctx.translate(totalW / 2, totalH / 2);
+        ctx.rotate(rad);
+        ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+        ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+        ctx.restore();
+        return canvas;
+      },
+      'Transform failed.'
+    );
+    if (blob && usePng !== outputMime) setOutputMime(usePng);
   };
 
-  const handleReset = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setPreviewUrl('');
-    setSourceFile(null);
-    setDims({ w: 0, h: 0 });
-    setError('');
-  };
+  const handleReset = () => reset();
 
   const ext = formatExtForMime(outputMime);
 
@@ -183,18 +139,11 @@ const ImageTransformTool = () => {
 
       {sourceFile && previewUrl && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(sourceFile.size)} · {dims.w}×{dims.h}
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
+            onReset={handleReset}
+          />
 
           <div className="flex justify-center bg-secondary/40 rounded-md p-4">
             <img

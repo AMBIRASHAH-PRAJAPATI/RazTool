@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { ArrowRightLeft, Download, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -100,12 +101,7 @@ const AudioConverterTool = () => {
     if (!resultUrl || !sourceFile) return;
     const base = sourceFile.name.replace(/\.[^.]+$/, '');
     const meta = AUDIO_FORMAT_META[resultFormat];
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    a.download = `${base}.${meta.ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(resultUrl, `${base}.${meta.ext}`);
   };
 
   const handleReset = () => {

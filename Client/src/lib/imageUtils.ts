@@ -1,3 +1,5 @@
+import { triggerDownload } from './utils';
+
 export type ImageOutputMime = 'image/png' | 'image/jpeg' | 'image/webp';
 
 export const MAX_IMAGE_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
@@ -52,14 +54,45 @@ export function canvasToBlob(
   });
 }
 
+export function createOutputCanvas(
+  width: number,
+  height: number,
+  fillWhite = false
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable.');
+  if (fillWhite) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  return { canvas, ctx };
+}
+
+export async function renderImageToBlob(
+  file: File,
+  outputMime: ImageOutputMime,
+  quality: number,
+  draw: (img: HTMLImageElement, helpers: { createCanvas: (w: number, h: number) => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } }) => HTMLCanvasElement | Promise<HTMLCanvasElement>
+): Promise<Blob> {
+  let tempUrl = '';
+  try {
+    const { img, url } = await loadImageElement(file);
+    tempUrl = url;
+    const canvas = await draw(img, {
+      createCanvas: (w, h) => createOutputCanvas(w, h, outputMime === 'image/jpeg'),
+    });
+    return await canvasToBlob(canvas, outputMime, quality);
+  } finally {
+    if (tempUrl) URL.revokeObjectURL(tempUrl);
+  }
+}
+
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  triggerDownload(url, filename);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 

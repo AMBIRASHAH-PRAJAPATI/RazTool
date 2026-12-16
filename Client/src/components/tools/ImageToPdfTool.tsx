@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { ArrowDown, ArrowUp, Download, FileImage, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MAX_MEDIA_FILE_BYTES } from '@/lib/audioUtils';
@@ -93,12 +94,7 @@ const ImageToPdfTool = () => {
 
   const handleDownload = () => {
     if (!pdfUrl) return;
-    const a = document.createElement('a');
-    a.href = pdfUrl;
-    a.download = `raztool_images_${images.length}p.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(pdfUrl, `raztool_images_${images.length}p.pdf`);
   };
 
   const handleReset = () => {

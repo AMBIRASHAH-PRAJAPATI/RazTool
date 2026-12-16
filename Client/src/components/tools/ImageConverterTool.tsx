@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react';
-import { ArrowRightLeft, Download, RotateCcw } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRightLeft, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  canvasToBlob,
   downloadBlob,
   formatExtForMime,
-  loadImageElement,
   stripExtension,
-  validateImageFile,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ToolErrorBanner,
   ToolResultHeader,
@@ -18,91 +17,42 @@ import {
 } from './ToolWorkspaceShell';
 
 const ImageConverterTool = () => {
-  const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [dims, setDims] = useState({ w: 0, h: 0 });
+  const {
+    sourceFile,
+    previewUrl,
+    dims,
+    error,
+    setError,
+    isProcessing,
+    resultBlob,
+    resultUrl,
+    selectFile,
+    exportImage,
+    reset,
+  } = useImageWorkspace();
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/jpeg');
   const [quality, setQuality] = useState(0.9);
-  const [error, setError] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
 
-  const [resultBlob, setResultBlob] = useState<Blob | null>(null);
-  const [resultUrl, setResultUrl] = useState('');
+  const handleFileSelected = (file: File) =>
+    selectFile(file, ({ file: loaded }) => {
+      setOutputMime(loaded.type === 'image/jpeg' ? 'image/png' : 'image/jpeg');
+    });
 
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [previewUrl, resultUrl]);
+  const handleConvert = () =>
+    exportImage(
+      outputMime,
+      quality,
+      (img, { createCanvas }) => {
+        const w = img.naturalWidth || dims.w;
+        const h = img.naturalHeight || dims.h;
+        const { canvas, ctx } = createCanvas(w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        return canvas;
+      },
+      'Conversion failed.'
+    );
 
-  const clearResult = () => {
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setResultBlob(null);
-  };
-
-  const handleFileSelected = async (file: File) => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setError('');
-    const err = validateImageFile(file);
-    if (err) {
-      setError(err);
-      return;
-    }
-    try {
-      const { img, url } = await loadImageElement(file);
-      setSourceFile(file);
-      setPreviewUrl(url);
-      setDims({ w: img.naturalWidth || 800, h: img.naturalHeight || 800 });
-      if (file.type === 'image/jpeg') setOutputMime('image/png');
-      else setOutputMime('image/jpeg');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load image.');
-    }
-  };
-
-  const handleConvert = async () => {
-    if (!sourceFile) return;
-    setError('');
-    setIsProcessing(true);
-    clearResult();
-    let tempUrl = '';
-    try {
-      const { img, url } = await loadImageElement(sourceFile);
-      tempUrl = url;
-      const w = img.naturalWidth || dims.w;
-      const h = img.naturalHeight || dims.h;
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D context unavailable.');
-      if (outputMime === 'image/jpeg') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, w, h);
-      }
-      ctx.drawImage(img, 0, 0, w, h);
-      const blob = await canvasToBlob(canvas, outputMime, quality);
-      setResultBlob(blob);
-      setResultUrl(URL.createObjectURL(blob));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Conversion failed.');
-    } finally {
-      if (tempUrl) URL.revokeObjectURL(tempUrl);
-      setIsProcessing(false);
-    }
-  };
-
-  const handleReset = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setPreviewUrl('');
-    setSourceFile(null);
-    setDims({ w: 0, h: 0 });
-    setError('');
-  };
+  const handleReset = () => reset();
 
   const ext = formatExtForMime(outputMime);
 
@@ -123,18 +73,11 @@ const ImageConverterTool = () => {
 
       {sourceFile && previewUrl && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(sourceFile.size)} · {dims.w}×{dims.h}
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
+            onReset={handleReset}
+          />
 
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={previewUrl} alt="Source preview" className="max-h-[260px] w-auto rounded border border-border" />

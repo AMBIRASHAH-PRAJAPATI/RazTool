@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Download, Lock, Maximize2, RotateCcw, Unlock } from 'lucide-react';
+import { useState } from 'react';
+import { Download, Lock, Maximize2, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  canvasToBlob,
   downloadBlob,
   formatExtForMime,
-  loadImageElement,
   stripExtension,
-  validateImageFile,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ToolErrorBanner,
   ToolResultHeader,
@@ -20,58 +19,35 @@ import {
 const PERCENT_PRESETS = [25, 50, 75, 150, 200];
 
 const ImageResizerTool = () => {
-  const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [origDims, setOrigDims] = useState({ w: 0, h: 0 });
+  const {
+    sourceFile,
+    previewUrl,
+    dims: origDims,
+    error,
+    setError,
+    isProcessing,
+    resultBlob,
+    resultUrl,
+    selectFile,
+    exportImage,
+    reset,
+  } = useImageWorkspace();
   const [mode, setMode] = useState<'pixels' | 'percent'>('pixels');
   const [width, setWidth] = useState(800);
   const [height, setHeight] = useState(600);
   const [percent, setPercent] = useState(50);
   const [lockAspect, setLockAspect] = useState(true);
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
-  const [error, setError] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
-
-  const [resultBlob, setResultBlob] = useState<Blob | null>(null);
-  const [resultUrl, setResultUrl] = useState('');
   const [resultDims, setResultDims] = useState({ w: 0, h: 0 });
 
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [previewUrl, resultUrl]);
-
-  const clearResult = () => {
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setResultBlob(null);
-  };
-
-  const handleFileSelected = async (file: File) => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setError('');
-    const err = validateImageFile(file);
-    if (err) {
-      setError(err);
-      return;
-    }
-    try {
-      const { img, url } = await loadImageElement(file);
-      setSourceFile(file);
-      setPreviewUrl(url);
-      setOrigDims({ w: img.naturalWidth, h: img.naturalHeight });
-      setWidth(img.naturalWidth);
-      setHeight(img.naturalHeight);
-      if (file.type === 'image/jpeg') setOutputMime('image/jpeg');
-      else if (file.type === 'image/webp') setOutputMime('image/webp');
+  const handleFileSelected = (file: File) =>
+    selectFile(file, ({ file: loaded, width: w, height: h }) => {
+      setWidth(w);
+      setHeight(h);
+      if (loaded.type === 'image/jpeg') setOutputMime('image/jpeg');
+      else if (loaded.type === 'image/webp') setOutputMime('image/webp');
       else setOutputMime('image/png');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load image.');
-    }
-  };
+    });
 
   const handleWidthChange = (nextW: number) => {
     const cleanW = Math.max(1, Math.min(8192, Math.round(nextW || 1)));
@@ -94,53 +70,27 @@ const ImageResizerTool = () => {
   const targetH =
     mode === 'percent' ? Math.max(1, Math.round((origDims.h * percent) / 100)) : height;
 
-  const handleResize = async () => {
-    if (!sourceFile) return;
+  const handleResize = () => {
     if (targetW > 8192 || targetH > 8192) {
       setError('Maximum supported dimension is 8192 px.');
       return;
     }
-    setError('');
-    setIsProcessing(true);
-    clearResult();
-    let tempUrl = '';
-    try {
-      const { img, url } = await loadImageElement(sourceFile);
-      tempUrl = url;
-      const canvas = document.createElement('canvas');
-      canvas.width = targetW;
-      canvas.height = targetH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D context unavailable.');
-
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      if (outputMime === 'image/jpeg') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, targetW, targetH);
-      }
-      ctx.drawImage(img, 0, 0, targetW, targetH);
-
-      const blob = await canvasToBlob(canvas, outputMime, 0.92);
-      setResultBlob(blob);
-      setResultUrl(URL.createObjectURL(blob));
-      setResultDims({ w: targetW, h: targetH });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Resize failed.');
-    } finally {
-      if (tempUrl) URL.revokeObjectURL(tempUrl);
-      setIsProcessing(false);
-    }
+    return exportImage(
+      outputMime,
+      0.92,
+      (img, { createCanvas }) => {
+        const { canvas, ctx } = createCanvas(targetW, targetH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        setResultDims({ w: targetW, h: targetH });
+        return canvas;
+      },
+      'Resize failed.'
+    );
   };
 
-  const handleReset = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setPreviewUrl('');
-    setSourceFile(null);
-    setOrigDims({ w: 0, h: 0 });
-    setError('');
-  };
+  const handleReset = () => reset();
 
   const ext = formatExtForMime(outputMime);
 
@@ -161,18 +111,11 @@ const ImageResizerTool = () => {
 
       {sourceFile && previewUrl && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(sourceFile.size)} · Original {origDims.w}×{origDims.h}
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)} · Original ${origDims.w}×${origDims.h}`}
+            onReset={handleReset}
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex rounded-md border border-border bg-background p-0.5">

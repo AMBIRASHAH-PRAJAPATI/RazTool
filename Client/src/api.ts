@@ -1,3 +1,5 @@
+import { triggerDownload } from './lib/utils';
+
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4000/api').replace(/\/$/, '');
 
 async function extractErrorMessage(res: Response, fallback: string): Promise<string> {
@@ -111,13 +113,7 @@ export async function downloadInstagramMedia({
     });
 
     const downloadUrl = `${API_URL}/instagram/download?${params.toString()}`;
-    
-    const link = document.createElement('a');
-    link.href = downloadUrl;
-    link.download = filename || `instagram_${Date.now()}.${type === 'video' ? 'mp4' : 'jpg'}`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    triggerDownload(downloadUrl, filename || `instagram_${Date.now()}.${type === 'video' ? 'mp4' : 'jpg'}`);
   } catch (error) {
     console.error('Error downloading media:', error);
     throw error;

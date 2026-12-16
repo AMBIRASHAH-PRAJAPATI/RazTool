@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { Download, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -163,12 +164,7 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
     if (!resultUrl || !meta) return;
     const base = meta.file.name.replace(/\.[^.]+$/, '');
     const outMeta = AUDIO_FORMAT_META[resultFormat];
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    a.download = `${base}_${outputSuffix}.${outMeta.ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(resultUrl, `${base}_${outputSuffix}.${outMeta.ext}`);
   };
 
   const handleReset = () => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { fetchFile } from '@ffmpeg/util';
 import { Download, RotateCcw, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -145,12 +146,7 @@ const AudioMetadataTool = () => {
     if (!resultUrl || !sourceFile) return;
     const ext = getFileExtension(sourceFile.name);
     const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    a.download = `${base}_tagged.${ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(resultUrl, `${base}_tagged.${ext}`);
   };
 
   const handleReset = () => {

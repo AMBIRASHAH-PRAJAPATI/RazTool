@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { Download, Film, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatTimeSeconds } from '@/lib/audioUtils';
@@ -106,12 +107,7 @@ const VideoToGifTool = () => {
   const handleDownload = () => {
     if (!resultUrl || !sourceFile) return;
     const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    a.download = `${base}.gif`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(resultUrl, `${base}.gif`);
   };
 
   const handleReset = () => {

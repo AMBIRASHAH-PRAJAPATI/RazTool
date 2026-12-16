@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { Download, Film, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MAX_MEDIA_FILE_BYTES } from '@/lib/audioUtils';
@@ -106,12 +107,7 @@ const GifToMp4Tool = () => {
   const handleDownload = () => {
     if (!resultUrl || !sourceFile) return;
     const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    a.download = `${base}.mp4`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(resultUrl, `${base}.mp4`);
   };
 
   const handleReset = () => {

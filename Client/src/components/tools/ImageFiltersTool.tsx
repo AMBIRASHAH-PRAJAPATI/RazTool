@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Download, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { useState } from 'react';
+import { Download, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  canvasToBlob,
   downloadBlob,
   formatExtForMime,
-  loadImageElement,
   stripExtension,
-  validateImageFile,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ToolErrorBanner,
   ToolResultHeader,
@@ -18,9 +17,19 @@ import {
 } from './ToolWorkspaceShell';
 
 const ImageFiltersTool = () => {
-  const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [dims, setDims] = useState({ w: 0, h: 0 });
+  const {
+    sourceFile,
+    previewUrl,
+    dims,
+    error,
+    setError,
+    isProcessing,
+    resultBlob,
+    resultUrl,
+    selectFile,
+    exportImage,
+    reset,
+  } = useImageWorkspace();
   const [grayscale, setGrayscale] = useState(0);
   const [sepia, setSepia] = useState(0);
   const [brightness, setBrightness] = useState(100);
@@ -29,24 +38,6 @@ const ImageFiltersTool = () => {
   const [blur, setBlur] = useState(0);
   const [pixelate, setPixelate] = useState(1);
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
-  const [error, setError] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
-
-  const [resultBlob, setResultBlob] = useState<Blob | null>(null);
-  const [resultUrl, setResultUrl] = useState('');
-
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [previewUrl, resultUrl]);
-
-  const clearResult = () => {
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setResultBlob(null);
-  };
 
   const applyPreset = (name: 'normal' | 'bw' | 'sepia' | 'blur' | 'pixelate') => {
     setGrayscale(name === 'bw' ? 100 : 0);
@@ -58,85 +49,41 @@ const ImageFiltersTool = () => {
     setPixelate(name === 'pixelate' ? 14 : 1);
   };
 
-  const handleFileSelected = async (file: File) => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setError('');
-    const err = validateImageFile(file);
-    if (err) {
-      setError(err);
-      return;
-    }
-    try {
-      const { img, url } = await loadImageElement(file);
-      setSourceFile(file);
-      setPreviewUrl(url);
-      setDims({ w: img.naturalWidth, h: img.naturalHeight });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load image.');
-    }
-  };
+  const handleFileSelected = (file: File) => selectFile(file);
 
   const filterCss = `grayscale(${grayscale}%) sepia(${sepia}%) brightness(${brightness}%) contrast(${contrast}%) saturate(${saturate}%) blur(${blur}px)`;
 
-  const handleApply = async () => {
-    if (!sourceFile) return;
-    setError('');
-    setIsProcessing(true);
-    clearResult();
-    let tempUrl = '';
-    try {
-      const { img, url } = await loadImageElement(sourceFile);
-      tempUrl = url;
-      const w = img.naturalWidth;
-      const h = img.naturalHeight;
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D context unavailable.');
+  const handleApply = () =>
+    exportImage(
+      outputMime,
+      0.92,
+      (img, { createCanvas }) => {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const { canvas, ctx } = createCanvas(w, h);
 
-      if (outputMime === 'image/jpeg') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, w, h);
-      }
+        if (pixelate > 1) {
+          const smallW = Math.max(1, Math.floor(w / pixelate));
+          const smallH = Math.max(1, Math.floor(h / pixelate));
+          const off = document.createElement('canvas');
+          off.width = smallW;
+          off.height = smallH;
+          const offCtx = off.getContext('2d');
+          if (!offCtx) throw new Error('Canvas 2D context unavailable.');
+          offCtx.filter = filterCss;
+          offCtx.drawImage(img, 0, 0, smallW, smallH);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(off, 0, 0, smallW, smallH, 0, 0, w, h);
+        } else {
+          ctx.filter = filterCss;
+          ctx.drawImage(img, 0, 0, w, h);
+        }
+        return canvas;
+      },
+      'Filter export failed.'
+    );
 
-      if (pixelate > 1) {
-        const smallW = Math.max(1, Math.floor(w / pixelate));
-        const smallH = Math.max(1, Math.floor(h / pixelate));
-        const off = document.createElement('canvas');
-        off.width = smallW;
-        off.height = smallH;
-        const offCtx = off.getContext('2d');
-        if (!offCtx) throw new Error('Canvas 2D context unavailable.');
-        offCtx.filter = filterCss;
-        offCtx.drawImage(img, 0, 0, smallW, smallH);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(off, 0, 0, smallW, smallH, 0, 0, w, h);
-      } else {
-        ctx.filter = filterCss;
-        ctx.drawImage(img, 0, 0, w, h);
-      }
-
-      const blob = await canvasToBlob(canvas, outputMime, 0.92);
-      setResultBlob(blob);
-      setResultUrl(URL.createObjectURL(blob));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Filter export failed.');
-    } finally {
-      if (tempUrl) URL.revokeObjectURL(tempUrl);
-      setIsProcessing(false);
-    }
-  };
-
-  const handleReset = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setPreviewUrl('');
-    setSourceFile(null);
-    applyPreset('normal');
-    setError('');
-  };
+  const handleReset = () => reset(() => applyPreset('normal'));
 
   const ext = formatExtForMime(outputMime);
 
@@ -157,18 +104,11 @@ const ImageFiltersTool = () => {
 
       {sourceFile && previewUrl && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(sourceFile.size)} · {dims.w}×{dims.h}
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
+            onReset={handleReset}
+          />
 
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img

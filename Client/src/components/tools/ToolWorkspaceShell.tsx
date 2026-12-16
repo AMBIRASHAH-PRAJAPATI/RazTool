@@ -175,3 +175,22 @@ export const ToolResultHeader: React.FC<ResultHeaderProps> = ({
     </Button>
   </div>
 );
+
+interface FileCardHeaderProps {
+  fileName: string;
+  metaText: string;
+  onReset: () => void;
+}
+
+export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({ fileName, metaText, onReset }) => (
+  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
+    <div>
+      <p className="text-sm font-mono font-semibold text-foreground">{fileName}</p>
+      <p className="text-xs text-muted-foreground">{metaText}</p>
+    </div>
+    <Button type="button" size="sm" variant="outline" onClick={onReset}>
+      <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+      Change file
+    </Button>
+  </div>
+);

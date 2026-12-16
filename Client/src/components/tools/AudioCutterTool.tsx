@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { Download, Pause, Play, RotateCcw, Scissors } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -221,12 +222,7 @@ const AudioCutterTool = () => {
   const handleDownload = () => {
     if (!resultUrl || !sourceFile) return;
     const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    a.download = `${base}_trimmed.${resultExt}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(resultUrl, `${base}_trimmed.${resultExt}`);
   };
 
   const handleResetAll = () => {

@@ -1,16 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, Copy, Download, RotateCcw, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  canvasToBlob,
   downloadBlob,
   extractExifSummary,
   formatExtForMime,
-  loadImageElement,
   stripExtension,
-  validateImageFile,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
   MediaDropzone,
   ToolErrorBanner,
@@ -34,55 +32,43 @@ function gcd(a: number, b: number): number {
 }
 
 const ImageMetadataTool = () => {
-  const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
+  const {
+    sourceFile,
+    error,
+    setError,
+    isProcessing,
+    resultBlob: cleanBlob,
+    selectFile,
+    exportImage,
+    reset,
+  } = useImageWorkspace();
   const [report, setReport] = useState<ImageMetadataReport | null>(null);
   const [copied, setCopied] = useState(false);
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/jpeg');
-  const [error, setError] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
-
-  const [cleanBlob, setCleanBlob] = useState<Blob | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    };
-  }, [previewUrl]);
 
   const handleFileSelected = async (file: File) => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setCleanBlob(null);
     setCopied(false);
-    setError('');
-    const err = validateImageFile(file);
-    if (err) {
-      setError(err);
-      return;
-    }
-    try {
-      const [{ img, url }, exif] = await Promise.all([loadImageElement(file), extractExifSummary(file)]);
-      const w = img.naturalWidth;
-      const h = img.naturalHeight;
-      const d = w > 0 && h > 0 ? gcd(w, h) : 1;
-      setSourceFile(file);
-      setPreviewUrl(url);
-      if (file.type === 'image/png') setOutputMime('image/png');
-      else if (file.type === 'image/webp') setOutputMime('image/webp');
-      else setOutputMime('image/jpeg');
-      setReport({
-        fileName: file.name,
-        mimeType: file.type || 'Unknown',
-        fileSizeBytes: file.size,
-        width: w,
-        height: h,
-        megapixels: ((w * h) / 1_000_000).toFixed(2),
-        aspectRatio: `${Math.round(w / d)}:${Math.round(h / d)}`,
-        exif,
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to inspect image metadata.');
-    }
+    await selectFile(file, async ({ width: w, height: h }) => {
+      try {
+        const exif = await extractExifSummary(file);
+        const d = w > 0 && h > 0 ? gcd(w, h) : 1;
+        if (file.type === 'image/png') setOutputMime('image/png');
+        else if (file.type === 'image/webp') setOutputMime('image/webp');
+        else setOutputMime('image/jpeg');
+        setReport({
+          fileName: file.name,
+          mimeType: file.type || 'Unknown',
+          fileSizeBytes: file.size,
+          width: w,
+          height: h,
+          megapixels: ((w * h) / 1_000_000).toFixed(2),
+          aspectRatio: `${Math.round(w / d)}:${Math.round(h / d)}`,
+          exif,
+        });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to inspect image metadata.');
+      }
+    });
   };
 
   const handleCopyJson = async () => {
@@ -92,42 +78,19 @@ const ImageMetadataTool = () => {
     setTimeout(() => setCopied(false), 1800);
   };
 
-  const handleStripExif = async () => {
-    if (!sourceFile) return;
-    setError('');
-    setIsProcessing(true);
-    let tempUrl = '';
-    try {
-      const { img, url } = await loadImageElement(sourceFile);
-      tempUrl = url;
-      const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D context unavailable.');
-      if (outputMime === 'image/jpeg') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-      }
-      ctx.drawImage(img, 0, 0);
-      const blob = await canvasToBlob(canvas, outputMime, 0.94);
-      setCleanBlob(blob);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to strip metadata.');
-    } finally {
-      if (tempUrl) URL.revokeObjectURL(tempUrl);
-      setIsProcessing(false);
-    }
-  };
+  const handleStripExif = () =>
+    exportImage(
+      outputMime,
+      0.94,
+      (img, { createCanvas }) => {
+        const { canvas, ctx } = createCanvas(img.naturalWidth, img.naturalHeight);
+        ctx.drawImage(img, 0, 0);
+        return canvas;
+      },
+      'Failed to strip metadata.'
+    );
 
-  const handleReset = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewUrl('');
-    setSourceFile(null);
-    setReport(null);
-    setCleanBlob(null);
-    setError('');
-  };
+  const handleReset = () => reset(() => setReport(null));
 
   const ext = formatExtForMime(outputMime);
   const exifEntries = report ? Object.entries(report.exif) : [];

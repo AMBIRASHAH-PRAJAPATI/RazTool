@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { Download, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatTimeSeconds } from '@/lib/audioUtils';
@@ -162,12 +163,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
     if (!resultUrl || !sourceFile) return;
     const base = sourceFile.name.replace(/\.[^.]+$/, '');
     const outMeta = VIDEO_FORMAT_META[resultFormat];
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    a.download = `${base}_${outputSuffix}.${outMeta.ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(resultUrl, `${base}_${outputSuffix}.${outMeta.ext}`);
   };
 
   const handleReset = () => {

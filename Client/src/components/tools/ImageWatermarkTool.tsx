@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
-import { Download, RotateCcw, Stamp } from 'lucide-react';
+import { useState } from 'react';
+import { Download, Stamp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  canvasToBlob,
   downloadBlob,
   formatExtForMime,
   loadImageElement,
   stripExtension,
-  validateImageFile,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ToolErrorBanner,
   ToolResultHeader,
@@ -28,9 +28,19 @@ const POSITIONS: { id: WatermarkPos; label: string }[] = [
 ];
 
 const ImageWatermarkTool = () => {
-  const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [dims, setDims] = useState({ w: 0, h: 0 });
+  const {
+    sourceFile,
+    previewUrl,
+    dims,
+    error,
+    setError,
+    isProcessing,
+    resultBlob,
+    resultUrl,
+    selectFile,
+    exportImage,
+    reset,
+  } = useImageWorkspace();
   const [mode, setMode] = useState<'text' | 'image'>('text');
   const [text, setText] = useState('© RazTool');
   const [textColor, setTextColor] = useState('#ffffff');
@@ -40,48 +50,13 @@ const ImageWatermarkTool = () => {
   const [opacity, setOpacity] = useState(0.65);
   const [position, setPosition] = useState<WatermarkPos>('bottom-right');
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
-  const [error, setError] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
 
-  const [resultBlob, setResultBlob] = useState<Blob | null>(null);
-  const [resultUrl, setResultUrl] = useState('');
+  const handleFileSelected = (file: File) =>
+    selectFile(file, ({ file: loaded }) => {
+      setOutputMime(loaded.type === 'image/jpeg' ? 'image/jpeg' : 'image/png');
+    });
 
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [previewUrl, resultUrl]);
-
-  const clearResult = () => {
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setResultBlob(null);
-  };
-
-  const handleFileSelected = async (file: File) => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setError('');
-    const err = validateImageFile(file);
-    if (err) {
-      setError(err);
-      return;
-    }
-    try {
-      const { img, url } = await loadImageElement(file);
-      setSourceFile(file);
-      setPreviewUrl(url);
-      setDims({ w: img.naturalWidth, h: img.naturalHeight });
-      if (file.type === 'image/jpeg') setOutputMime('image/jpeg');
-      else setOutputMime('image/png');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load image.');
-    }
-  };
-
-  const handleApply = async () => {
-    if (!sourceFile) return;
+  const handleApply = () => {
     if (mode === 'text' && !text.trim()) {
       setError('Enter watermark text first.');
       return;
@@ -90,97 +65,71 @@ const ImageWatermarkTool = () => {
       setError('Choose a watermark logo image first.');
       return;
     }
-    setError('');
-    setIsProcessing(true);
-    clearResult();
-    let baseUrl = '';
-    let logoUrl = '';
-    try {
-      const { img, url } = await loadImageElement(sourceFile);
-      baseUrl = url;
-      const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D context unavailable.');
+    return exportImage(
+      outputMime,
+      0.92,
+      async (img, { createCanvas }) => {
+        const { canvas, ctx } = createCanvas(img.naturalWidth, img.naturalHeight);
+        ctx.drawImage(img, 0, 0);
+        ctx.save();
+        ctx.globalAlpha = opacity;
 
-      if (outputMime === 'image/jpeg') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-      }
-      ctx.drawImage(img, 0, 0);
-      ctx.save();
-      ctx.globalAlpha = opacity;
+        const pad = Math.max(16, Math.round(Math.min(canvas.width, canvas.height) * 0.04));
 
-      const pad = Math.max(16, Math.round(Math.min(canvas.width, canvas.height) * 0.04));
+        if (mode === 'text') {
+          ctx.font = `bold ${fontSize}px sans-serif`;
+          ctx.fillStyle = textColor;
+          ctx.shadowColor = 'rgba(0,0,0,0.45)';
+          ctx.shadowBlur = 4;
+          const textW = ctx.measureText(text).width;
+          const textH = fontSize;
 
-      if (mode === 'text') {
-        ctx.font = `bold ${fontSize}px sans-serif`;
-        ctx.fillStyle = textColor;
-        ctx.shadowColor = 'rgba(0,0,0,0.45)';
-        ctx.shadowBlur = 4;
-        const metrics = ctx.measureText(text);
-        const textW = metrics.width;
-        const textH = fontSize;
+          let x = pad;
+          let y = pad + textH;
+          if (position === 'top-right') x = canvas.width - textW - pad;
+          else if (position === 'center') {
+            x = (canvas.width - textW) / 2;
+            y = (canvas.height + textH) / 2;
+          } else if (position === 'bottom-left') y = canvas.height - pad;
+          else if (position === 'bottom-right') {
+            x = canvas.width - textW - pad;
+            y = canvas.height - pad;
+          }
+          ctx.fillText(text, x, y);
+        } else if (logoFile) {
+          let logoUrl = '';
+          try {
+            const loadedLogo = await loadImageElement(logoFile);
+            logoUrl = loadedLogo.url;
+            const logoImg = loadedLogo.img;
+            const targetW = Math.max(16, Math.round((canvas.width * logoScale) / 100));
+            const targetH = Math.max(16, Math.round((targetW * logoImg.naturalHeight) / logoImg.naturalWidth));
 
-        let x = pad;
-        let y = pad + textH;
-        if (position === 'top-right') {
-          x = canvas.width - textW - pad;
-        } else if (position === 'center') {
-          x = (canvas.width - textW) / 2;
-          y = (canvas.height + textH) / 2;
-        } else if (position === 'bottom-left') {
-          y = canvas.height - pad;
-        } else if (position === 'bottom-right') {
-          x = canvas.width - textW - pad;
-          y = canvas.height - pad;
+            let x = pad;
+            let y = pad;
+            if (position === 'top-right') x = canvas.width - targetW - pad;
+            else if (position === 'center') {
+              x = (canvas.width - targetW) / 2;
+              y = (canvas.height - targetH) / 2;
+            } else if (position === 'bottom-left') y = canvas.height - targetH - pad;
+            else if (position === 'bottom-right') {
+              x = canvas.width - targetW - pad;
+              y = canvas.height - targetH - pad;
+            }
+            ctx.drawImage(logoImg, x, y, targetW, targetH);
+          } finally {
+            if (logoUrl) URL.revokeObjectURL(logoUrl);
+          }
         }
-        ctx.fillText(text, x, y);
-      } else if (logoFile) {
-        const loadedLogo = await loadImageElement(logoFile);
-        logoUrl = loadedLogo.url;
-        const logoImg = loadedLogo.img;
-        const targetW = Math.max(16, Math.round((canvas.width * logoScale) / 100));
-        const targetH = Math.max(16, Math.round((targetW * logoImg.naturalHeight) / logoImg.naturalWidth));
 
-        let x = pad;
-        let y = pad;
-        if (position === 'top-right') x = canvas.width - targetW - pad;
-        else if (position === 'center') {
-          x = (canvas.width - targetW) / 2;
-          y = (canvas.height - targetH) / 2;
-        } else if (position === 'bottom-left') {
-          y = canvas.height - targetH - pad;
-        } else if (position === 'bottom-right') {
-          x = canvas.width - targetW - pad;
-          y = canvas.height - targetH - pad;
-        }
-        ctx.drawImage(logoImg, x, y, targetW, targetH);
-      }
-
-      ctx.restore();
-      const blob = await canvasToBlob(canvas, outputMime, 0.92);
-      setResultBlob(blob);
-      setResultUrl(URL.createObjectURL(blob));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Watermark failed.');
-    } finally {
-      if (baseUrl) URL.revokeObjectURL(baseUrl);
-      if (logoUrl) URL.revokeObjectURL(logoUrl);
-      setIsProcessing(false);
-    }
+        ctx.restore();
+        return canvas;
+      },
+      'Watermark failed.'
+    );
   };
 
-  const handleReset = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setPreviewUrl('');
-    setSourceFile(null);
-    setLogoFile(null);
-    setDims({ w: 0, h: 0 });
-    setError('');
-  };
+  const handleReset = () => reset(() => setLogoFile(null));
 
   const ext = formatExtForMime(outputMime);
 
@@ -201,18 +150,11 @@ const ImageWatermarkTool = () => {
 
       {sourceFile && previewUrl && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(sourceFile.size)} · {dims.w}×{dims.h}
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
+            onReset={handleReset}
+          />
 
           <div className="inline-flex rounded-md border border-border bg-background p-0.5">
             {(['text', 'image'] as const).map((m) => (

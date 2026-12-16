@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { ArrowDown, ArrowUp, Download, Film, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MAX_MEDIA_FILE_BYTES } from '@/lib/audioUtils';
@@ -167,12 +168,7 @@ const VideoMergerTool = () => {
 
   const handleDownload = () => {
     if (!resultUrl) return;
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    a.download = 'merged_video.mp4';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(resultUrl, 'merged_video.mp4');
   };
 
   const handleReset = () => {

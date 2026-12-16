@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { Download, RotateCcw, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MAX_MEDIA_FILE_BYTES } from '@/lib/audioUtils';
@@ -97,12 +98,7 @@ const MuteVideoTool = () => {
   const handleDownload = () => {
     if (!resultUrl || !sourceFile) return;
     const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    a.download = `${base}_muted.${resultExt}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(resultUrl, `${base}_muted.${resultExt}`);
   };
 
   const handleReset = () => {

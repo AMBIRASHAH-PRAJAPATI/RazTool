@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { ArrowDown, ArrowUp, Download, ListMusic, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -148,12 +149,7 @@ const AudioMergerTool = () => {
   const handleDownload = () => {
     if (!resultUrl) return;
     const meta = AUDIO_FORMAT_META[resultFormat];
-    const a = document.createElement('a');
-    a.href = resultUrl;
-    a.download = `merged_audio.${meta.ext}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(resultUrl, `merged_audio.${meta.ext}`);
   };
 
   const handleReset = () => {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { triggerDownload } from '@/lib/utils';
 import { Camera, Download, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatTimeSeconds } from '@/lib/audioUtils';
@@ -97,12 +98,7 @@ const VideoThumbnailTool = () => {
   const handleDownload = () => {
     if (!captureUrl || !sourceFile) return;
     const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    const a = document.createElement('a');
-    a.href = captureUrl;
-    a.download = `${base}_frame.${captureExt}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    triggerDownload(captureUrl, `${base}_frame.${captureExt}`);
   };
 
   const handleReset = () => {

@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Crop, Download, RotateCcw } from 'lucide-react';
+import { useState } from 'react';
+import { Crop, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  canvasToBlob,
   downloadBlob,
   formatExtForMime,
-  loadImageElement,
   stripExtension,
-  validateImageFile,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ToolErrorBanner,
   ToolResultHeader,
@@ -28,30 +27,22 @@ const ASPECT_RATIOS: Record<AspectPreset, number | null> = {
 };
 
 const ImageCropperTool = () => {
-  const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [dims, setDims] = useState({ w: 0, h: 0 });
+  const {
+    sourceFile,
+    previewUrl,
+    dims,
+    error,
+    setError,
+    isProcessing,
+    resultBlob,
+    resultUrl,
+    selectFile,
+    exportImage,
+    reset,
+  } = useImageWorkspace();
   const [preset, setPreset] = useState<AspectPreset>('free');
   const [crop, setCrop] = useState({ x: 0, y: 0, w: 100, h: 100 });
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
-  const [error, setError] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
-
-  const [resultBlob, setResultBlob] = useState<Blob | null>(null);
-  const [resultUrl, setResultUrl] = useState('');
-
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [previewUrl, resultUrl]);
-
-  const clearResult = () => {
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setResultBlob(null);
-  };
 
   const applyPreset = (nextPreset: AspectPreset, imgW: number, imgH: number) => {
     setPreset(nextPreset);
@@ -79,29 +70,13 @@ const ImageCropperTool = () => {
     });
   };
 
-  const handleFileSelected = async (file: File) => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setError('');
-    const err = validateImageFile(file);
-    if (err) {
-      setError(err);
-      return;
-    }
-    try {
-      const { img, url } = await loadImageElement(file);
-      setSourceFile(file);
-      setPreviewUrl(url);
-      const imgDims = { w: img.naturalWidth, h: img.naturalHeight };
-      setDims(imgDims);
-      applyPreset('free', imgDims.w, imgDims.h);
-      if (file.type === 'image/jpeg') setOutputMime('image/jpeg');
-      else if (file.type === 'image/webp') setOutputMime('image/webp');
+  const handleFileSelected = (file: File) =>
+    selectFile(file, ({ file: loaded, width, height }) => {
+      applyPreset('free', width, height);
+      if (loaded.type === 'image/jpeg') setOutputMime('image/jpeg');
+      else if (loaded.type === 'image/webp') setOutputMime('image/webp');
       else setOutputMime('image/png');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load image.');
-    }
-  };
+    });
 
   const updateCropField = (field: 'x' | 'y' | 'w' | 'h', val: number) => {
     const clean = Math.max(field === 'w' || field === 'h' ? 1 : 0, Math.round(val || 0));
@@ -115,44 +90,19 @@ const ImageCropperTool = () => {
     });
   };
 
-  const handleCrop = async () => {
-    if (!sourceFile) return;
-    setError('');
-    setIsProcessing(true);
-    clearResult();
-    let tempUrl = '';
-    try {
-      const { img, url } = await loadImageElement(sourceFile);
-      tempUrl = url;
-      const canvas = document.createElement('canvas');
-      canvas.width = crop.w;
-      canvas.height = crop.h;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D context unavailable.');
-      if (outputMime === 'image/jpeg') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, crop.w, crop.h);
-      }
-      ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
-      const blob = await canvasToBlob(canvas, outputMime, 0.92);
-      setResultBlob(blob);
-      setResultUrl(URL.createObjectURL(blob));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Crop failed.');
-    } finally {
-      if (tempUrl) URL.revokeObjectURL(tempUrl);
-      setIsProcessing(false);
-    }
-  };
+  const handleCrop = () =>
+    exportImage(
+      outputMime,
+      0.92,
+      (img, { createCanvas }) => {
+        const { canvas, ctx } = createCanvas(crop.w, crop.h);
+        ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+        return canvas;
+      },
+      'Crop failed.'
+    );
 
-  const handleReset = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    clearResult();
-    setPreviewUrl('');
-    setSourceFile(null);
-    setDims({ w: 0, h: 0 });
-    setError('');
-  };
+  const handleReset = () => reset();
 
   const ext = formatExtForMime(outputMime);
 
@@ -173,18 +123,11 @@ const ImageCropperTool = () => {
 
       {sourceFile && previewUrl && dims.w > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(sourceFile.size)} · {dims.w}×{dims.h}
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
+            onReset={handleReset}
+          />
 
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <div className="relative inline-block overflow-hidden rounded border border-border">
