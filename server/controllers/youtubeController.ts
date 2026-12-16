@@ -7,13 +7,23 @@ import { Ytdl, parseVideoId, type VideoFormat, type VideoInfo } from '@distube/y
 import { Request, Response } from 'express';
 import ffmpegPath from 'ffmpeg-static';
 import { YoutubeHelper, type VideoOut } from '../helper/youtubeHelper';
+import { sanitizeFilename } from '../helper/sanitize';
 
 const ytdl = new Ytdl();
 
 const ffmpegBin: string = ffmpegPath && fs.existsSync(ffmpegPath) ? ffmpegPath : 'ffmpeg';
 
-function safeAttachmentName(raw: string): string {
-  return raw.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+function setDownloadHeaders(res: Response, filename: string, contentType: string): void {
+  res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(filename, 'download')}"`);
+  res.setHeader('Content-Type', contentType);
+}
+
+function failResponse(res: Response, status: number, message: string): void {
+  if (!res.headersSent) {
+    res.status(status).end(message);
+  } else if (!res.writableEnded) {
+    res.end();
+  }
 }
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -171,9 +181,8 @@ export class YoutubeController {
           return res.status(404).send('Format not found');
         }
 
-        const filename = safeAttachmentName(`${info.videoDetails.id}_${audioItag}.mp3`);
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        res.setHeader('Content-Type', 'audio/mpeg');
+        const filename = `${info.videoDetails.id}_${audioItag}.mp3`;
+        setDownloadHeaders(res, filename, 'audio/mpeg');
 
         const audioStream = ytdl.download(info, { format: audioFormat });
         const ffmpegProc = spawn(ffmpegBin, [
@@ -196,25 +205,20 @@ export class YoutubeController {
           ffmpegProc.stdin?.destroy();
           if (!ffmpegProc.killed) ffmpegProc.kill('SIGKILL');
         };
+        const abort = (label: string, err: Error) => {
+          console.error(`${label}:`, err);
+          cleanup();
+          failResponse(res, 500, 'Download failed.');
+        };
 
         res.on('close', () => {
           if (!res.writableFinished) cleanup();
         });
         ffmpegProc.stdin?.on('error', cleanup);
         ffmpegProc.stdout?.on('error', cleanup);
-        audioStream.on('error', (err) => {
-          console.error('Audio stream error:', err);
-          cleanup();
-          if (!res.writableEnded) res.status(500).end('Download failed.');
-        });
-        ffmpegProc.stderr?.on('data', (chunk) => {
-          console.error('FFmpeg stderr:', chunk.toString());
-        });
-        ffmpegProc.on('error', (err) => {
-          console.error('FFmpeg error:', err);
-          cleanup();
-          if (!res.writableEnded) res.status(500).end('Download failed.');
-        });
+        audioStream.on('error', (err) => abort('Audio stream error', err));
+        ffmpegProc.stderr?.on('data', (chunk) => console.error('FFmpeg stderr:', chunk.toString()));
+        ffmpegProc.on('error', (err) => abort('FFmpeg error', err));
 
         audioStream.pipe(ffmpegProc.stdin!);
         ffmpegProc.stdout?.pipe(res);
@@ -231,7 +235,7 @@ export class YoutubeController {
           return res.status(404).send('Format not found');
         }
 
-        const filename = safeAttachmentName(`${info.videoDetails.id}_${videoItag}.mp4`);
+        const filename = `${info.videoDetails.id}_${videoItag}.mp4`;
         const tmpFile = path.join(os.tmpdir(), `raztool_${Date.now()}_${Math.random().toString(36).slice(2)}.mp4`);
 
         const videoStream = ytdl.download(info, { format: videoFormat });
@@ -254,9 +258,7 @@ export class YoutubeController {
         const audioInput = ffmpegProc.stdio[4] as Writable;
 
         let cleanedUp = false;
-        const removeTmp = () => {
-          fs.promises.unlink(tmpFile).catch(() => { });
-        };
+        const removeTmp = () => fs.promises.unlink(tmpFile).catch(() => {});
         const cleanup = () => {
           if (cleanedUp) return;
           cleanedUp = true;
@@ -265,6 +267,12 @@ export class YoutubeController {
           videoInput.destroy();
           audioInput.destroy();
           if (!ffmpegProc.killed) ffmpegProc.kill('SIGKILL');
+        };
+        const abort = (label: string, err: Error) => {
+          console.error(`${label}:`, err);
+          cleanup();
+          removeTmp();
+          failResponse(res, 500, 'Download failed.');
         };
 
         res.on('close', () => {
@@ -275,36 +283,18 @@ export class YoutubeController {
         });
         videoInput.on('error', cleanup);
         audioInput.on('error', cleanup);
-        videoStream.on('error', (err) => {
-          console.error('Video stream error:', err);
-          cleanup();
-          removeTmp();
-          if (!res.headersSent) res.status(500).end('Download failed.');
-        });
-        audioStream.on('error', (err) => {
-          console.error('Audio stream error:', err);
-          cleanup();
-          removeTmp();
-          if (!res.headersSent) res.status(500).end('Download failed.');
-        });
-        ffmpegProc.stderr?.on('data', (chunk) => {
-          console.error('FFmpeg stderr:', chunk.toString());
-        });
-        ffmpegProc.on('error', (err) => {
-          console.error('FFmpeg error:', err);
-          cleanup();
-          removeTmp();
-          if (!res.headersSent) res.status(500).end('Download failed.');
-        });
+        videoStream.on('error', (err) => abort('Video stream error', err));
+        audioStream.on('error', (err) => abort('Audio stream error', err));
+        ffmpegProc.stderr?.on('data', (chunk) => console.error('FFmpeg stderr:', chunk.toString()));
+        ffmpegProc.on('error', (err) => abort('FFmpeg error', err));
         ffmpegProc.on('close', (code) => {
           if (cleanedUp) return;
           if (code !== 0) {
             removeTmp();
-            if (!res.headersSent) res.status(500).end('Download failed.');
+            failResponse(res, 500, 'Download failed.');
             return;
           }
-          res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-          res.setHeader('Content-Type', 'video/mp4');
+          setDownloadHeaders(res, filename, 'video/mp4');
           const fileStream = fs.createReadStream(tmpFile);
           fileStream.on('close', removeTmp);
           fileStream.on('error', (err) => {
@@ -326,21 +316,17 @@ export class YoutubeController {
         return res.status(404).send('Format not found');
       }
 
-      // Generate filename and contentType from format
       const ext = format.container || 'mp4';
-      const filename = safeAttachmentName(`${info.videoDetails.id}_${itag}.${ext}`);
+      const filename = `${info.videoDetails.id}_${itag}.${ext}`;
       const contentType = format.mimeType || (format.hasAudio && format.hasVideo
         ? `video/${ext}`
         : format.hasAudio
           ? `audio/${ext}`
           : `video/${ext}`);
 
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-      res.setHeader('Content-Type', contentType);
+      setDownloadHeaders(res, filename, contentType);
 
-      const downloadStream = ytdl.download(info, {
-        format,
-      });
+      const downloadStream = ytdl.download(info, { format });
 
       res.on('close', () => {
         if (!res.writableFinished) {
@@ -350,11 +336,7 @@ export class YoutubeController {
 
       downloadStream.on('error', (err) => {
         console.error('Download stream error:', err);
-        if (!res.headersSent) {
-          res.status(500).end('Download failed.');
-        } else if (!res.writableEnded) {
-          res.end();
-        }
+        failResponse(res, 500, 'Download failed.');
       });
 
       downloadStream.on('end', () => {

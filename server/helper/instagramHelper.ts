@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import puppeteer from 'puppeteer';
 import { Readable } from 'stream';
+import { sanitizeFilename } from './sanitize';
 
 export interface InstagramContent {
   id: string;
@@ -105,13 +106,17 @@ async function fetchFromGraphql(shortcode: string): Promise<InstagramContent | n
   return media ? mapGraphqlMedia(media, shortcode) : null;
 }
 
-async function fetchFromEmbed(shortcode: string): Promise<InstagramContent | null> {
-  const resp = await fetch(`https://www.instagram.com/p/${shortcode}/embed/captioned/`, {
+async function fetchText(url: string): Promise<string | null> {
+  const resp = await fetch(url, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
     signal: AbortSignal.timeout(10_000),
   });
-  if (!resp.ok) return null;
-  const html = await resp.text();
+  return resp.ok ? resp.text() : null;
+}
+
+async function fetchFromEmbed(shortcode: string): Promise<InstagramContent | null> {
+  const html = await fetchText(`https://www.instagram.com/p/${shortcode}/embed/captioned/`);
+  if (!html) return null;
 
   const videoMatch = html.match(/"video_url":"([^"]+)"/);
   const displayMatch = html.match(/"display_url":"([^"]+)"/);
@@ -143,12 +148,8 @@ async function fetchFromEmbed(shortcode: string): Promise<InstagramContent | nul
 }
 
 async function fetchFromMeta(shortcode: string): Promise<InstagramContent | null> {
-  const resp = await fetch(`https://www.instagram.com/reel/${shortcode}/`, {
-    headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!resp.ok) return null;
-  const html = await resp.text();
+  const html = await fetchText(`https://www.instagram.com/reel/${shortcode}/`);
+  if (!html) return null;
 
   const ogVideo = html.match(/<meta[^>]+property="og:video"[^>]+content="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
   const ogImage = html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&');
@@ -281,12 +282,6 @@ function isAllowedInstagramCdnUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
-}
-
-function sanitizeFilename(name: string | undefined, fallback: string): string {
-  if (!name) return fallback;
-  const cleaned = name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
-  return cleaned || fallback;
 }
 
 export async function downloadInstagramMedia(
