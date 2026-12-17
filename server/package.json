@@ -1,16 +1,17 @@
 {
-  "name": "yt-videos-backend",
+  "name": "raztool-server",
   "version": "1.0.0",
-  "description": "",
+  "description": "RazTool backend API",
   "main": "dist/server.js",
-  "scripts": {
-    "build": "tsc",
-    "dev": "ts-node server.ts",
-    "start": "node dist/server.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "engines": {
+    "node": "^22.22.2 || >=24.15.0"
   },
-  "keywords": [],
-  "author": "",
+  "scripts": {
+    "dev": "ts-node server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit"
+  },
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
