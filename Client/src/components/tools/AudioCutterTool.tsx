@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Download, Pause, Play, RotateCcw, Scissors } from 'lucide-react';
+import { Download, Pause, Play, Scissors } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  MAX_MEDIA_FILE_BYTES,
+  AUDIO_FORMAT_META,
   computeWaveformPeaks,
   encodeAudioBufferToWav,
   formatTimeSeconds,
+  getFileExtension,
+  validateAudioFile,
 } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
+import { useToolJob } from '@/lib/useToolJob';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -29,18 +34,19 @@ const AudioCutterTool = () => {
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [decoding, setDecoding] = useState(false);
-  const [processing, setProcessing] = useState(false);
-  const [statusText, setStatusText] = useState('');
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState('');
-
-  const [resultUrl, setResultUrl] = useState('');
-  const [resultSize, setResultSize] = useState(0);
-  const [resultExt, setResultExt] = useState<'mp3' | 'wav'>('mp3');
+  const job = useToolJob<{ format: 'mp3' | 'wav' }>();
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const sourceNodeRef = useRef<AudioBufferSourceNode | null>(null);
+
+  const settingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${startTime.toFixed(1)}:${endTime.toFixed(1)}:${fadeInSec}:${fadeOutSec}:${outputFormat}`
+    : '';
+
+  useEffect(() => {
+    job.syncSettingsKey(settingsKey);
+  }, [job.syncSettingsKey, settingsKey]);
 
   const stopPreview = () => {
     try {
@@ -52,19 +58,12 @@ const AudioCutterTool = () => {
     setIsPlaying(false);
   };
 
-  const clearResult = () => {
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setResultSize(0);
-  };
-
   useEffect(() => {
     return () => {
       stopPreview();
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
       audioCtxRef.current?.close().catch(() => {});
     };
-  }, [resultUrl]);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -92,30 +91,21 @@ const AudioCutterTool = () => {
   }, [peaks, startTime, endTime, audioBuffer]);
 
   const handleFileSelected = async (file: File) => {
+    const err = validateAudioFile(file);
+    if (err) {
+      job.setError(`"${file.name}": ${err}`);
+      return;
+    }
+
     stopPreview();
-    clearResult();
-    setError('');
-
-    const allowedExt = /\.(mp3|wav|aac|m4a|ogg|flac)$/i.test(file.name);
-    if (!file.type.startsWith('audio/') && !allowedExt) {
-      setError('Unsupported file type. Select an MP3, WAV, AAC, M4A, or OGG audio file.');
-      return;
-    }
-    if (file.size === 0) {
-      setError('Selected file is empty (0 bytes).');
-      return;
-    }
-    if (file.size > MAX_MEDIA_FILE_BYTES) {
-      setError('File exceeds the 250 MB browser limit.');
-      return;
-    }
-
     setDecoding(true);
+    job.setError('');
     try {
       const ctx = audioCtxRef.current ?? new AudioContext();
       audioCtxRef.current = ctx;
       const arrayBuf = await file.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arrayBuf);
+      job.clearResult();
       setSourceFile(file);
       setAudioBuffer(decoded);
       setPeaks(computeWaveformPeaks(decoded));
@@ -124,9 +114,7 @@ const AudioCutterTool = () => {
       setFadeInSec(0);
       setFadeOutSec(0);
     } catch {
-      setError('Your browser could not decode this audio file. Try MP3, WAV, or AAC.');
-      setSourceFile(null);
-      setAudioBuffer(null);
+      job.setError(`"${file.name}" could not be decoded in your browser. Try MP3, WAV, M4A, or OGG.`);
     } finally {
       setDecoding(false);
     }
@@ -155,83 +143,73 @@ const AudioCutterTool = () => {
   const handleExport = async () => {
     if (!sourceFile || !audioBuffer) return;
     stopPreview();
-    clearResult();
-    setError('');
 
     const duration = Math.max(0.2, endTime - startTime);
+    const outMeta = AUDIO_FORMAT_META[outputFormat];
+    const base = sourceFile.name.replace(/\.[^.]+$/, '');
 
-    // Fast path: WAV with no fade uses lossless PCM slicing directly via Web Audio
-    if (outputFormat === 'wav' && fadeInSec === 0 && fadeOutSec === 0) {
-      const wavBlob = encodeAudioBufferToWav(audioBuffer, startTime, endTime);
-      setResultUrl(URL.createObjectURL(wavBlob));
-      setResultSize(wavBlob.size);
-      setResultExt('wav');
-      return;
-    }
+    await job.runJob({
+      settingsKey,
+      ext: outMeta.ext,
+      formatLabel: outMeta.label,
+      filename: `${base}_trimmed.${outMeta.ext}`,
+      verifyKind: 'audio',
+      meta: { format: outputFormat },
+      execute: async ({ setStatus, setProgress }) => {
+        if (outputFormat === 'wav' && fadeInSec === 0 && fadeOutSec === 0) {
+          setStatus('Slicing lossless WAV...');
+          return encodeAudioBufferToWav(audioBuffer, startTime, endTime);
+        }
 
-    setProcessing(true);
-    setProgress(null);
-    setStatusText('Initializing FFmpeg.wasm...');
+        const inputExt = getFileExtension(sourceFile.name);
+        const inputName = `input_${Date.now()}.${inputExt}`;
+        const outputName = `trimmed_${Date.now()}.${outMeta.ext}`;
 
-    try {
-      const extMatch = sourceFile.name.match(/\.([a-zA-Z0-9]+)$/);
-      const inputExt = extMatch ? extMatch[1].toLowerCase() : 'mp3';
-      const inputName = `input_${Date.now()}.${inputExt}`;
-      const outputName = `trimmed_${Date.now()}.${outputFormat}`;
+        const filters: string[] = [];
+        if (fadeInSec > 0 && fadeInSec < duration) {
+          filters.push(`afade=t=in:st=0:d=${fadeInSec}`);
+        }
+        if (fadeOutSec > 0 && fadeOutSec < duration) {
+          const fadeOutStart = Math.max(0, duration - fadeOutSec).toFixed(2);
+          filters.push(`afade=t=out:st=${fadeOutStart}:d=${fadeOutSec}`);
+        }
 
-      const filters: string[] = [];
-      if (fadeInSec > 0 && fadeInSec < duration) {
-        filters.push(`afade=t=in:st=0:d=${fadeInSec}`);
-      }
-      if (fadeOutSec > 0 && fadeOutSec < duration) {
-        const fadeOutStart = Math.max(0, duration - fadeOutSec).toFixed(2);
-        filters.push(`afade=t=out:st=${fadeOutStart}:d=${fadeOutSec}`);
-      }
+        const args = [
+          '-ss', startTime.toFixed(2),
+          '-t', duration.toFixed(2),
+          '-i', inputName,
+          ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
+          ...(outputFormat === 'mp3'
+            ? ['-c:a', 'libmp3lame', '-b:a', '192k']
+            : ['-c:a', 'pcm_s16le']),
+          outputName,
+        ];
 
-      const args = [
-        '-ss', startTime.toFixed(2),
-        '-t', duration.toFixed(2),
-        '-i', inputName,
-        ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
-        ...(outputFormat === 'mp3'
-          ? ['-c:a', 'libmp3lame', '-b:a', '192k']
-          : ['-c:a', 'pcm_s16le']),
-        outputName,
-      ];
-
-      const blob = await runFFmpegJob({
-        inputFile: sourceFile,
-        inputName,
-        outputName,
-        outputMime: outputFormat === 'mp3' ? 'audio/mpeg' : 'audio/wav',
-        args,
-        onProgress: setProgress,
-        onStatus: setStatusText,
-      });
-
-      setResultUrl(URL.createObjectURL(blob));
-      setResultSize(blob.size);
-      setResultExt(outputFormat);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Trimming failed.');
-    } finally {
-      setProcessing(false);
-    }
+        return runFFmpegJob({
+          inputFile: sourceFile,
+          inputName,
+          outputName,
+          outputMime: outMeta.mime,
+          args,
+          onProgress: setProgress,
+          onStatus: setStatus,
+        });
+      },
+    });
   };
 
   const handleDownload = () => {
-    if (!resultUrl || !sourceFile) return;
-    const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    triggerDownload(resultUrl, `${base}_trimmed.${resultExt}`);
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
   };
 
   const handleResetAll = () => {
     stopPreview();
-    clearResult();
+    job.clearResult();
+    job.setError('');
     setSourceFile(null);
     setAudioBuffer(null);
     setPeaks([]);
-    setError('');
   };
 
   return (
@@ -241,28 +219,23 @@ const AudioCutterTool = () => {
           kind="audio"
           accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg"
           title="Drop an audio track here to start trimming"
-          formatsLabel="MP3, WAV, AAC, M4A, OGG"
+          formatsLabel="MP3, WAV, M4A (AAC), OGG"
           onFileSelected={handleFileSelected}
         />
       )}
 
       {decoding && <ProcessingStatusBar status="Decoding audio waveform..." progress={null} />}
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && audioBuffer && (
         <div className="space-y-5 border border-border rounded-lg bg-card p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(sourceFile.size)} · {formatTimeSeconds(audioBuffer.duration)} · {audioBuffer.sampleRate} Hz
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleResetAll} disabled={processing}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)} · ${formatTimeSeconds(audioBuffer.duration)} · ${audioBuffer.sampleRate} Hz`}
+            onReset={handleResetAll}
+            accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg"
+            onFileSelected={handleFileSelected}
+          />
 
           <div className="bg-background border border-border rounded-md p-4">
             <canvas ref={canvasRef} width={760} height={116} className="w-full h-28" />
@@ -281,7 +254,7 @@ const AudioCutterTool = () => {
                 max={Math.max(0, Number((endTime - 0.2).toFixed(1)))}
                 step={0.1}
                 value={startTime}
-                disabled={processing}
+                disabled={job.processing}
                 onChange={(e) => {
                   stopPreview();
                   setStartTime(parseFloat(e.target.value));
@@ -301,7 +274,7 @@ const AudioCutterTool = () => {
                 max={audioBuffer.duration}
                 step={0.1}
                 value={endTime}
-                disabled={processing}
+                disabled={job.processing}
                 onChange={(e) => {
                   stopPreview();
                   setEndTime(parseFloat(e.target.value));
@@ -314,14 +287,15 @@ const AudioCutterTool = () => {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
             <label className="text-xs space-y-1">
               <span className="font-mono text-muted-foreground block">Output format</span>
-              <div className="inline-flex w-full rounded-md border border-border bg-background p-0.5">
+              <div className="grid grid-cols-2 gap-1 w-full rounded-md border border-border bg-background p-1">
                 {(['mp3', 'wav'] as const).map((fmt) => (
                   <button
                     key={fmt}
                     type="button"
-                    disabled={processing}
+                    aria-pressed={outputFormat === fmt}
+                    disabled={job.processing}
                     onClick={() => setOutputFormat(fmt)}
-                    className={`flex-1 py-1.5 text-xs font-mono uppercase rounded-sm transition-colors ${
+                    className={`min-h-[38px] text-xs font-mono uppercase rounded-sm transition-colors ${
                       outputFormat === fmt
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
@@ -337,9 +311,9 @@ const AudioCutterTool = () => {
               <span className="font-mono text-muted-foreground block">Fade in (sec)</span>
               <select
                 value={fadeInSec}
-                disabled={processing}
+                disabled={job.processing}
                 onChange={(e) => setFadeInSec(Number(e.target.value))}
-                className="w-full h-9 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
+                className="w-full h-11 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
               >
                 <option value={0}>None (0s)</option>
                 <option value={0.5}>0.5s</option>
@@ -352,9 +326,9 @@ const AudioCutterTool = () => {
               <span className="font-mono text-muted-foreground block">Fade out (sec)</span>
               <select
                 value={fadeOutSec}
-                disabled={processing}
+                disabled={job.processing}
                 onChange={(e) => setFadeOutSec(Number(e.target.value))}
-                className="w-full h-9 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
+                className="w-full h-11 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
               >
                 <option value={0}>None (0s)</option>
                 <option value={0.5}>0.5s</option>
@@ -364,58 +338,56 @@ const AudioCutterTool = () => {
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border">
             <span className="text-xs font-mono text-muted-foreground">
               Selection: <strong className="text-foreground">{formatTimeSeconds(endTime - startTime)}</strong>
             </span>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={togglePreview} disabled={processing}>
-                {isPlaying ? <Pause className="w-4 h-4 mr-1.5" /> : <Play className="w-4 h-4 mr-1.5" />}
-                {isPlaying ? 'Stop preview' : 'Preview selection'}
+            <div className="grid grid-cols-2 sm:flex gap-2">
+              <Button type="button" variant="outline" onClick={togglePreview} disabled={job.processing} className="min-h-[44px]">
+                {isPlaying ? <Pause className="w-4 h-4 mr-1.5 shrink-0" /> : <Play className="w-4 h-4 mr-1.5 shrink-0" />}
+                <span>{isPlaying ? 'Stop' : 'Preview'}</span>
               </Button>
               <Button
                 type="button"
                 onClick={handleExport}
-                disabled={processing}
-                className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+                disabled={job.processing}
+                className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
               >
-                <Scissors className="w-4 h-4 mr-1.5" />
-                {processing ? 'Exporting...' : `Export ${outputFormat.toUpperCase()}`}
+                <Scissors className="w-4 h-4 mr-1.5 shrink-0" />
+                <span>{job.processing ? 'Exporting...' : `Export ${outputFormat.toUpperCase()}`}</span>
               </Button>
             </div>
           </div>
         </div>
       )}
 
-      {processing && (
+      {job.processing && (
         <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            resetFFmpeg();
-            setProcessing(false);
-            setError('Processing cancelled.');
-          }}
+          status={job.statusText}
+          progress={job.progress}
+          onCancel={() => job.cancel(resetFFmpeg)}
         />
       )}
 
-      {resultUrl && (
+      {job.snapshot && job.isStale && <StaleResultNotice />}
+
+      {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <ToolResultHeader
-            formatLabel={resultExt.toUpperCase()}
-            sizeBytes={resultSize}
-            durationLabel={formatTimeSeconds(endTime - startTime)}
+            formatLabel={job.snapshot.formatLabel}
+            sizeBytes={job.snapshot.size}
+            durationLabel={job.snapshot.durationSec ? formatTimeSeconds(job.snapshot.durationSec) : undefined}
             onReset={handleResetAll}
           />
-          <audio controls src={resultUrl} className="w-full" />
+          <audio controls src={job.snapshot.url} className="w-full" />
           <div className="flex justify-end">
             <Button
               type="button"
               onClick={handleDownload}
-              className="bg-foreground text-background hover:opacity-90"
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
             >
               <Download className="w-4 h-4 mr-1.5" />
-              Download {resultExt.toUpperCase()}
+              Download {job.snapshot.formatLabel}
             </Button>
           </div>
         </div>
