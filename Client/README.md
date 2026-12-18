@@ -4,8 +4,8 @@ A React 19 + TypeScript + Vite web application featuring an **Editorial Utility 
 
 ## 🚀 Overview
 
-RazTool Client is a single-page application (SPA) built with React 19, TypeScript, TailwindCSS v4, and Radix UI. It combines:
-- **Client-side Audio & Video Studio (`/tools`, `/tools/:slug`)** where files stay on the user's device and are processed locally via Web Audio API and single-thread `FFmpeg.wasm`.
+RazTool Client is built with React 19, React Router v7 (SSG prerendering, 37 routes), TypeScript, TailwindCSS v4, and Radix UI. It combines:
+- **Client-side Audio, Video, Image & PDF Studio (`/tools`, `/tools/:slug`)** where files stay on the user's device and are processed locally via Web Audio API, HTML5 Canvas, and single-thread `FFmpeg.wasm`.
 - **Platform URL Utilities (`/youtube`, `/instagram`)** backed by the RazTool Express API.
 
 ## 🔧 Technologies Used
@@ -17,65 +17,93 @@ RazTool Client is a single-page application (SPA) built with React 19, TypeScrip
 - **Styling**: TailwindCSS 4.1.12, `tw-animate-css`, CSS design tokens (`#F7F6F2` warm off-white, `#141413` ink, `#84CC16` lime accent, dark mode toggle)
 - **Typography**: `Space Grotesk`, `Inter`, `JetBrains Mono`
 - **UI Components**: Radix UI (Accordion, Avatar, Separator, Slot, Tabs), Lucide React, Class Variance Authority
-- **Routing**: React Router DOM 7
+- **Routing**: React Router v7 (`^7.18.7`, framework mode prerendering)
 
 ## 📁 Project Structure
 
 ```text
 Client/
-├── public/
-│   └── ffmpeg/
-│       ├── ffmpeg-core.js         # Single-thread FFmpeg.wasm JS loader
-│       └── ffmpeg-core.wasm       # Single-thread FFmpeg.wasm binary (~31 MB)
 ├── src/
 │   ├── components/
+│   │   ├── home/                  # HomeHero, HomeToolsOverview, HomeWorkflowAndFaq
 │   │   ├── layout/
 │   │   │   └── downloaderLayout.tsx
-│   │   ├── tools/                 # Phase 1 & 2 browser media tool workspaces
+│   │   ├── tools/                 # 30 browser media tool workspaces + shared shell
 │   │   │   ├── AudioConverterTool.tsx
 │   │   │   ├── AudioCutterTool.tsx
 │   │   │   ├── AudioExtractorTool.tsx
 │   │   │   ├── AudioFadeTool.tsx
 │   │   │   ├── AudioMergerTool.tsx
+│   │   │   ├── AudioMetadataTool.tsx
 │   │   │   ├── AudioSpeedTool.tsx
 │   │   │   ├── AudioVolumeTool.tsx
+│   │   │   ├── GifToMp4Tool.tsx
+│   │   │   ├── ImageCombineSplitTool.tsx
+│   │   │   ├── ImageCompressorTool.tsx
+│   │   │   ├── ImageConverterTool.tsx
+│   │   │   ├── ImageCropperTool.tsx
+│   │   │   ├── ImageFiltersTool.tsx
+│   │   │   ├── ImageMetadataTool.tsx
+│   │   │   ├── ImageResizerTool.tsx
+│   │   │   ├── ImageToPdfTool.tsx
+│   │   │   ├── ImageTransformTool.tsx
+│   │   │   ├── ImageWatermarkTool.tsx
 │   │   │   ├── MuteVideoTool.tsx
 │   │   │   ├── SilenceSectionsTool.tsx
 │   │   │   ├── SingleAudioFilterWorkspace.tsx
-│   │   │   └── ToolWorkspaceShell.tsx
+│   │   │   ├── SingleVideoWorkspace.tsx
+│   │   │   ├── ToolWorkspaceShell.tsx
+│   │   │   ├── VideoCompressorTool.tsx
+│   │   │   ├── VideoConverterTool.tsx
+│   │   │   ├── VideoCropperTool.tsx
+│   │   │   ├── VideoCutterTool.tsx
+│   │   │   ├── VideoMergerTool.tsx
+│   │   │   ├── VideoMetadataTool.tsx
+│   │   │   ├── VideoResizerTool.tsx
+│   │   │   ├── VideoThumbnailTool.tsx
+│   │   │   └── VideoToGifTool.tsx
 │   │   ├── ui/                    # Radix / shadcn primitives
 │   │   ├── FAQSection.tsx
 │   │   ├── FeatureTile.tsx
 │   │   ├── FeaturesSection.tsx
 │   │   ├── Footer.tsx
-│   │   ├── FormatTable.tsx
+│   │   ├── FormatTable.tsx        # Stacked mobile cards + desktop table
 │   │   ├── HeroWaveformDemo.tsx   # Interactive Web Audio hero workspace
 │   │   ├── InstaVideoDownload.tsx
 │   │   ├── InstaVideoResult.tsx
-│   │   ├── SearchModal.tsx        # Cmd+K / Ctrl+K tool search dialog
+│   │   ├── SearchModal.tsx        # Keyboard-accessible combobox/listbox search dialog
 │   │   ├── YoutTubeVideoResult.tsx
 │   │   ├── navbar.tsx
 │   │   └── youtubevideodownloader.tsx
 │   ├── data/
-│   │   └── toolsCatalog.ts        # Central catalog for YouTube cards & Media Tools
+│   │   ├── homeData.json
+│   │   └── toolsCatalog.ts        # Single registry for local tools & platform metadata
 │   ├── lib/
-│   │   ├── audioUtils.ts          # Waveform peaks, WAV encoder, codec args, validators
-│   │   ├── ffmpegClient.ts        # Shared FFmpeg.wasm runner + VFS cleanup
-│   │   └── utils.ts
+│   │   ├── audioUtils.ts          # Waveform peaks, WAV encoder, M4A/Vorbis codec args
+│   │   ├── ffmpegClient.ts        # Shared FFmpeg.wasm loader (CDN + fallback) + VFS cleanup
+│   │   ├── imageUtils.ts          # Canvas helpers, EXIF parser, download helper
+│   │   ├── pdfBuilder.ts          # Local Canvas -> PDF builder
+│   │   ├── seo.ts                 # Route meta & canonical generator
+│   │   ├── useImageWorkspace.ts   # Single-image safe replace, snapshot & stale lifecycle
+│   │   ├── useObjectUrl.ts        # Automatic Blob URL revocation hook
+│   │   ├── useToolJob.ts          # Shared run/cancel/snapshot/validation/stale hook
+│   │   ├── utils.ts
+│   │   └── videoUtils.ts          # Video validation & codec helpers
 │   ├── page/
 │   │   ├── extension.tsx          # /extension
 │   │   ├── home.tsx               # /
 │   │   ├── instagram.tsx          # /instagram
-│   │   ├── legal.tsx              # /legal (#about, #privacy, #terms, #copyright, #contact)
+│   │   ├── legal.tsx              # /legal (#about, #privacy, #tools-list, #terms, #copyright, #contact)
+│   │   ├── notFound.tsx           # /404
 │   │   ├── toolDetail.tsx         # /tools/:slug
 │   │   ├── tools.tsx              # /tools directory
 │   │   └── youtube.tsx            # /youtube
-│   ├── App.tsx                    # Route definitions
+│   ├── root.tsx                   # Document layout & theme
+│   ├── routes.ts                  # Route definitions
 │   ├── api.ts                     # Backend REST helpers (uses VITE_API_URL)
 │   ├── index.css                  # Design tokens & reduced-motion rules
-│   ├── main.tsx
 │   └── utils.ts
-├── index.html
+├── react-router.config.ts
 ├── package.json
 ├── tsconfig.json
 └── vite.config.ts
@@ -100,13 +128,21 @@ npm install
 Create `Client/.env`:
 ```env
 VITE_API_URL=http://localhost:4000/api
+VITE_SITE_URL=https://raztool.pages.dev
+# Optional: self-hosted base URL containing ffmpeg-core.js & ffmpeg-core.wasm
+VITE_FFMPEG_BASE_URL=
 ```
 
-> **Note:** `src/api.ts` reads `import.meta.env.VITE_API_URL` (including `/api`), e.g. `http://localhost:4000/api` in development or `https://api.yourdomain.com/api` in production.
+> **Note:** `src/api.ts` reads `import.meta.env.VITE_API_URL` (including `/api`), e.g. `http://localhost:4000/api` in development or `https://raztool.duckdns.org/api` in production.
 
-### FFmpeg.wasm Static Core Files
+### FFmpeg.wasm Core Loading
 
-`Client/public/ffmpeg/` holds `ffmpeg-core.js` and `ffmpeg-core.wasm` (copied from `node_modules/@ffmpeg/core/dist/esm/`). If `/ffmpeg/` is unavailable (for example, on static hosts with a 25 MiB per-file asset cap like Cloudflare Pages Free), `src/lib/ffmpegClient.ts` automatically falls back to `unpkg.com/@ffmpeg/core@0.12.10/dist/esm`.
+`src/lib/ffmpegClient.ts` loads the single-thread `@ffmpeg/core@0.12.10` engine without COOP/COEP headers, trying:
+1. Optional `VITE_FFMPEG_BASE_URL` (if configured)
+2. `https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm`
+3. `https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm` fallback
+
+This stays within Cloudflare Pages Free's 25 MiB per-file limit while keeping user media 100% local in browser memory.
 
 ### Start Development Server
 
@@ -138,8 +174,8 @@ npm run preview
 | `/legal` | About, Privacy Policy & Retention, Terms of Use, Copyright/Reporting, Contact |
 
 ### Live In-Browser Media Tools (Phases 1–6A)
-- **Phase 1:** `mp3-cutter` (MP3/WAV + fades), `audio-extractor` (MP3/WAV/AAC from local video), `mute-video` (`-c:v copy -an` stream copy)
-- **Phase 2:** `audio-converter` (MP3/WAV/AAC/OGG/FLAC), `audio-merger` (multi-track normalization & concat), `audio-speed` (`atempo` 0.5x–2.0x), `audio-volume` (-15 dB to +15 dB), `audio-fade`, `silence-sections` (mute or remove ranges)
+- **Phase 1:** `mp3-cutter` (MP3/WAV + fades), `audio-extractor` (MP3/WAV/M4A from local video), `mute-video` (`-c:v copy -an` stream copy)
+- **Phase 2:** `audio-converter` (MP3/WAV/M4A/OGG VBR/FLAC), `audio-merger` (multi-track normalization & concat), `audio-speed` (`atempo` 0.5x–2.0x), `audio-volume` (-15 dB to +15 dB), `audio-fade`, `silence-sections` (mute or remove ranges with `0.25s` guard)
 - **Phase 3:** `video-cutter` (timeline trim + playhead snap), `video-converter` (MP4/WebM/MOV), `video-resizer` (presets + aspect lock), `video-cropper` (live overlay + presets)
 - **Phase 4:** `video-compressor` (CRF & 720p presets), `video-merger` (multi-clip pad & concat), `video-to-gif` (palettegen/paletteuse), `gif-to-mp4` (H.264 faststart)
 - **Phase 5:** `video-thumbnail` (PNG/JPG frame extractor), `image-to-pdf` (Canvas + local PDF builder), `video-metadata` (stream & container inspector + JSON), `audio-metadata` (`ffmetadata` read + `-c copy` tag write)
@@ -149,10 +185,11 @@ npm run preview
 ## 🚦 Development Scripts
 
 ```bash
-npm run dev      # Start Vite dev server
-npm run build    # TypeScript check (tsc -b) + Vite production build
-npm run lint     # Run ESLint
-npm run preview  # Preview dist/ build locally
+npm run dev        # Start React Router / Vite dev server
+npm run typecheck  # Run react-router typegen && tsc -b
+npm run build      # Build static prerendered output into build/client/
+npm run lint       # Run ESLint
+npm run preview    # Serve build/client/ locally via npx serve
 ```
 
 ## 🐛 Troubleshooting
@@ -164,8 +201,7 @@ npm run preview  # Preview dist/ build locally
 
 ## 🚀 Deployment
 
-- **Cloudflare Pages Free (Recommended):** Build command `npm run build`, output directory `dist`, env `VITE_API_URL=https://api.yourdomain.com/api`. (Because Cloudflare Pages caps individual files at 25 MiB, remove `dist/ffmpeg/ffmpeg-core.wasm` before uploading if deploying to Pages Free—`ffmpegClient.ts` will fall back to CDN automatically.)
-- **Oracle VM (Nginx):** Serves `dist/` directly including `/ffmpeg/ffmpeg-core.wasm`.
+- **Cloudflare Pages Free (Live — `https://raztool.pages.dev`):** Root directory `Client`, build command `npm run build`, output directory `build/client`, env `VITE_API_URL=https://raztool.duckdns.org/api` and `VITE_SITE_URL=https://raztool.pages.dev`.
 
 ## 📖 For More Details
-See [Server Documentation](../server/README.md), [Scope & Roadmap](../scope.md), and [Technical Documentation](../TECH_DOC.md).
+See [Server Documentation](../server/README.md) and [Extension Documentation](../extension/README.md).

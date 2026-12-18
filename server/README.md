@@ -8,14 +8,14 @@ The RazTool server powers the `/youtube` and `/instagram` URL utilities in the w
 
 ## 🔧 Technologies Used
 
-- **Runtime**: Node.js (v22+ recommended; tested on v24.4.0)
+- **Runtime**: Node.js (`^22.22.2 || >=24.15.0`)
 - **Framework**: Express.js (`^5.1.0`)
 - **Language**: TypeScript (`^5.9.2`)
 - **Media Processing**:
-  - `@distube/ytdl-core` (`^5.2.1`) — YouTube `Ytdl` client & stream downloader
+  - `@distube/ytdl-core` (`^5.2.3`) — YouTube `Ytdl` client & stream downloader
   - `ffmpeg-static` (`^5.3.0`) — Native FFmpeg binary for H.264 + AAC MP4 muxing and 192kbps MP3 transcoding
   - `puppeteer` (`^24.17.1`) — Headless Chromium fallback for Instagram embed/post extraction
-- **Security & Rate Limiting**: `cors`, `express-rate-limit` (`^8.0.1`) with `trust proxy = 1`
+- **Security & Rate Limiting**: `cors` allowlist, `express-rate-limit` (`^8.0.1`) with `trust proxy = 1`, SSRF guard on Instagram media proxy
 - **Development**: `ts-node`, `dotenv`
 
 ## 📁 Project Structure
@@ -59,25 +59,26 @@ Create `server/.env`:
 
 ```env
 PORT=4000
-ALLOWED_ORIGIN=http://localhost:5173,chrome-extension://your-extension-id
 NODE_ENV=development
-# Optional: Cookie header string from a secondary Instagram session if unauthenticated GraphQL is blocked
-INSTAGRAM_COOKIE=
+ALLOWED_ORIGIN=http://localhost:5173
 ```
 
 **Environment Variables Explained:**
 - `PORT`: Server port (default: `4000`)
-- `ALLOWED_ORIGIN`: Comma-separated list of allowed frontend/extension origins for production CORS allowlisting
+- `ALLOWED_ORIGIN`: Comma-separated list of allowed frontend/extension origins for production CORS allowlisting (unknown origins receive `403 CORS_FORBIDDEN`)
 - `NODE_ENV`: Environment mode (`development` / `production`)
-- `INSTAGRAM_COOKIE`: Optional `Cookie` header (e.g., `sessionid=...; csrftoken=...`) for authenticated Instagram GraphQL requests
 
 ### Start the Server
 
 ```bash
-npm start
+# Development (TypeScript via ts-node)
+npm run dev
+
+# Production (compile then run dist/server.js)
+npm run typecheck && npm run build && npm start
 ```
 
-Runs `ts-node server.ts` and listens on `http://localhost:4000`:
+Listens on `http://localhost:4000`:
 ```text
 Backend server listening at http://localhost:4000
 ```
@@ -85,16 +86,18 @@ Backend server listening at http://localhost:4000
 ## 📚 API Endpoints
 
 ### Base URL
-`http://localhost:4000`
+- Local: `http://localhost:4000`
+- Production (AWS EC2 + Nginx + Let's Encrypt): `https://raztool.duckdns.org`
 
-### Root Endpoint
+### Health Endpoint
 ```http
-GET /
+GET /health
 ```
 Returns:
 ```json
 {
-  "message": "Welcome to RazTube"
+  "status": "ok",
+  "uptime": 123.45
 }
 ```
 
@@ -140,7 +143,7 @@ Content-Type: application/json
 **Supported URL paths:** `/p/`, `/reel/`, `/reels/`, `/tv/`.
 
 **Extraction pipeline (`server/helper/instagramHelper.ts`):**
-1. Instagram `/graphql/query` (uses `INSTAGRAM_COOKIE` + `X-CSRFToken` if configured)
+1. Instagram `/graphql/query`
 2. Embed HTML fallback (`/p/<shortcode>/embed/captioned/`)
 3. OpenGraph `<meta property="og:video|og:image">` fallback
 4. Headless Chromium (`puppeteer`) fallback intercepting GraphQL or DOM `<video>`/`<img>`
@@ -166,10 +169,10 @@ Configured in [server/validator/validate.ts](./validator/validate.ts) and [serve
 
 ```bash
 # Typecheck server TypeScript
-./node_modules/.bin/tsc -p tsconfig.json --noEmit
+npm run typecheck
 
 # Health check
-curl http://localhost:4000/
+curl http://localhost:4000/health
 
 # Test YouTube video info
 curl -X POST http://localhost:4000/api/youtube/video-info \
@@ -186,9 +189,9 @@ curl -G http://localhost:4000/api/youtube/download \
 ## 🐛 Troubleshooting
 
 1. **Port Already in Use (`EADDRINUSE :::4000`)**: Change `PORT` in `server/.env` or stop the process using port `4000`.
-2. **YouTube `Could not fetch video info`**: Ensure the server has outbound network access and `@distube/ytdl-core` is up to date (`^5.2.1` or newer).
-3. **Instagram `401` / `403` / `login required`**: Instagram aggressively gates unauthenticated IPs; set a secondary `INSTAGRAM_COOKIE` in `server/.env` if needed.
-4. **ARM64 Deployment (Oracle Cloud Always Free)**: Verify the `ffmpeg-static` binary matches `linux/arm64` (or install system `ffmpeg` via `apt` on Ubuntu ARM64).
+2. **YouTube `BOT_CHECK` / `Could not fetch video info`**: Ensure the server has outbound network access and `@distube/ytdl-core` is up to date (`^5.2.3` or newer). Note that cloud datacenter IPs may receive `BOT_CHECK` (`503`) upstream from YouTube.
+3. **Instagram `401` / `403` / `login required`**: Instagram aggressively gates unauthenticated IPs and private/login-only posts; only public links are supported.
+4. **Linux / Puppeteer Chromium Dependencies**: Install Chromium system deps using `sudo npx puppeteer browsers install chrome --install-deps` on Ubuntu EC2 instances.
 
 ## ⚠️ Important Notes
 
