@@ -26,6 +26,40 @@ function failResponse(res: Response, status: number, message: string): void {
   }
 }
 
+const YTDL_ERROR_RESPONSES: Record<string, { status: number; message: string }> = {
+  INVALID_URL: { status: 400, message: 'Please enter a valid YouTube video or Shorts URL.' },
+  NOT_FOUND: { status: 404, message: 'Video not found or has been removed.' },
+  PRIVATE: { status: 403, message: 'This video is private and cannot be accessed.' },
+  AGE_RESTRICTED: { status: 403, message: 'This video is age-restricted and requires sign-in on YouTube.' },
+  MEMBERS_ONLY: { status: 403, message: 'This video is restricted to channel members.' },
+  PREMIUM_ONLY: { status: 403, message: 'This video requires YouTube Premium or rental.' },
+  REGION_BLOCKED: { status: 403, message: 'This video is unavailable in the server region.' },
+  NOT_STARTED: { status: 400, message: 'This live stream or premiere has not started yet.' },
+  BOT_CHECK: {
+    status: 503,
+    message: 'YouTube temporarily blocked automated lookups from this server IP. Please try again later or use official YouTube download options.',
+  },
+  RATE_LIMITED: {
+    status: 503,
+    message: 'YouTube temporarily rate-limited this server IP. Please try again later.',
+  },
+};
+
+function mapYoutubeError(err: unknown): { status: number; message: string } {
+  const ytdlErr = err as { code?: string; attempts?: Array<{ code?: string }> } | undefined;
+  const code = ytdlErr?.code;
+  if (code && YTDL_ERROR_RESPONSES[code]) {
+    return YTDL_ERROR_RESPONSES[code];
+  }
+  if (ytdlErr?.attempts?.some((a) => a.code === 'BOT_CHECK')) {
+    return YTDL_ERROR_RESPONSES.BOT_CHECK;
+  }
+  if (ytdlErr?.attempts?.some((a) => a.code === 'RATE_LIMITED')) {
+    return YTDL_ERROR_RESPONSES.RATE_LIMITED;
+  }
+  return { status: 500, message: 'Could not fetch video info' };
+}
+
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 100;
 const infoCache = new Map<string, { info: VideoInfo; expiresAt: number }>();
@@ -156,7 +190,8 @@ export class YoutubeController {
       });
     } catch (err) {
       console.error('Error fetching video info:', err);
-      return res.status(500).json({ error: 'Could not fetch video info' });
+      const { status, message } = mapYoutubeError(err);
+      return res.status(status).json({ error: message });
     }
   };
   /**
@@ -348,7 +383,9 @@ export class YoutubeController {
       downloadStream.pipe(res);
 
     } catch (err) {
-      return res.status(500).send('Server error');
+      console.error('Error downloading video:', err);
+      const { status, message } = mapYoutubeError(err);
+      return res.status(status).send(message);
     }
   };
 }
