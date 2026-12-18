@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, CloudCog, Cpu, Puzzle, ShieldCheck } from 'lucide-react';
 import FAQSection from '@/components/FAQSection';
-import { ROADMAP_PHASES } from '@/data/toolsCatalog';
+import { ROADMAP_PHASES, getRegistrySummary } from '@/data/toolsCatalog';
 import homeData from '@/data/homeData.json';
 
 export default function HomeWorkflowAndFaq() {
+  const { localCount, platformCount } = getRegistrySummary();
   return (
     <>
       <section className="border-y border-border bg-secondary/45 py-16 lg:py-20">
@@ -47,17 +48,17 @@ export default function HomeWorkflowAndFaq() {
               <div className="p-4 rounded-md bg-accent/55 border border-foreground/15 space-y-1">
                 <div className="flex items-center gap-2 text-sm font-semibold text-accent-foreground">
                   <Cpu className="w-4 h-4" />
-                  <span>Processed on your device</span>
+                  <span>{localCount} tools processed on your device</span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Audio cutting, video audio extraction, and video muting execute locally via Web Audio API and FFmpeg.wasm. Files stay in browser memory.
+                  All {localCount} audio, video, image, PDF, and metadata tools under /tools run locally via Web Audio API, HTML5 Canvas, and FFmpeg.wasm. Files stay in browser memory.
                 </p>
               </div>
 
               <div className="p-4 rounded-md bg-secondary border border-border space-y-1">
                 <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   <CloudCog className="w-4 h-4" />
-                  <span>Server-assisted URL utilities</span>
+                  <span>{platformCount} server-assisted URL utilities</span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   YouTube and Instagram URL lookups relay metadata through our stateless API, and temporary muxed files are deleted immediately after streaming.
@@ -91,13 +92,13 @@ export default function HomeWorkflowAndFaq() {
           </div>
           <div className="divide-y divide-border">
             {ROADMAP_PHASES.map((row) => (
-              <div key={row.phase} className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="text-sm">
+              <div key={row.phase} className="px-4 sm:px-6 py-3.5 grid grid-cols-[minmax(0,1fr)_auto] items-start sm:items-center gap-3">
+                <div className="text-sm min-w-0">
                   <span className="font-mono font-semibold text-foreground">{row.phase}: </span>
                   <span className="text-muted-foreground">{row.deliverables}</span>
                 </div>
                 <span
-                  className={`text-xs font-mono px-2.5 py-0.5 rounded border w-fit ${
+                  className={`text-xs font-mono px-2.5 py-0.5 rounded border shrink-0 whitespace-nowrap ${
                     row.status === 'Live'
                       ? 'bg-accent text-accent-foreground border-foreground/15'
                       : 'bg-secondary text-muted-foreground border-border'

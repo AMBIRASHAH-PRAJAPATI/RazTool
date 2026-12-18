@@ -116,7 +116,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     ],
     steps: [
       'Select or drop an audio file into the workspace.',
-      'Drag or slide the Start and End handles along the waveform.',
+      'Use the Start and End range sliders to select your cut range.',
       'Click Preview Selection to verify your cut and optional fade-in/out.',
       'Choose MP3 or WAV and export directly to your device.',
     ],
@@ -144,14 +144,14 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 1,
     phaseLabel: 'Available',
     inputs: ['MP4', 'WebM', 'MOV', 'MKV'],
-    outputs: ['MP3', 'WAV', 'AAC'],
+    outputs: ['MP3', 'WAV', 'M4A'],
     limitations: [
       'Max recommended file size: 250 MB.',
       'Videos that contain no audio stream will report an extraction error.',
     ],
     steps: [
       'Select or drop your local video file.',
-      'Choose your output audio format (MP3, WAV, or AAC).',
+      'Choose your output audio format (MP3, WAV, or M4A/AAC).',
       'Click Extract Audio and watch real-time FFmpeg progress.',
       'Preview the extracted audio and download it.',
     ],
@@ -205,18 +205,18 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     slug: 'audio-converter',
     name: 'Audio Converter',
     category: 'audio',
-    description: 'Convert between MP3, WAV, AAC, OGG, and FLAC with selectable bitrate presets.',
+    description: 'Convert between MP3, WAV, M4A (AAC), OGG, and FLAC with selectable bitrate presets.',
     engine: 'FFmpeg.wasm',
     processingMode: 'browser',
     status: 'available',
     phase: 2,
     phaseLabel: 'Available',
     inputs: ['MP3', 'WAV', 'AAC', 'M4A', 'OGG', 'FLAC'],
-    outputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
+    outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Max recommended file size: 250 MB in browser memory.'],
     steps: [
       'Drop or choose an input audio file.',
-      'Select target format (MP3, WAV, AAC, OGG, or FLAC) and bitrate.',
+      'Select target format (MP3, WAV, M4A/AAC, OGG, or FLAC) and bitrate.',
       'Click Convert and watch real-time FFmpeg.wasm progress.',
       'Preview and download the converted file.',
     ],
@@ -552,7 +552,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     outputs: ['PNG', 'JPG'],
     limitations: [
       'Browser must support decoding the source video codec (H.264/VP8/VP9/AV1).',
-      'JPG quality is configurable; PNG exports lossless.',
+      'JPG exports high-quality compressed stills; PNG exports lossless.',
     ],
     steps: [
       'Load a local video file.',
@@ -763,7 +763,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phaseLabel: 'Available',
     inputs: ['PNG', 'JPG', 'WebP', 'GIF', 'BMP'],
     outputs: ['PNG', 'JPG', 'WEBP'],
-    limitations: ['Real-time preview renders CSS filters; export bakes pixels into the downloaded file.'],
+    limitations: ['Preview and export both render pixelation and filter effects locally via HTML5 Canvas.'],
     steps: [
       'Drop an image.',
       'Toggle quick presets (B&W, Pixelate, Blur) or tune sliders.',
@@ -846,3 +846,71 @@ export const ROADMAP_PHASES = [
   { phase: '6B — Image Studio (WASM/JS)', deliverables: 'PDF to JPG/PNG, HEIC to JPG/PNG, Image OCR, Background Removal', status: 'Next' },
   { phase: '7 — Extension', deliverables: 'Manifest V3 Popup, Local File Integration, Settings', status: 'Planned' },
 ];
+
+export const TOOL_CATEGORY_LABELS: Record<ToolCategory, string> = {
+  audio: 'Audio',
+  video: 'Video',
+  'image-pdf': 'Image & PDF',
+  utilities: 'Utilities',
+};
+
+export const EXECUTION_LABELS = {
+  browser: 'In browser',
+  server: 'Server-assisted',
+} as const;
+
+export interface PlatformToolRegistryEntry {
+  id: 'youtube' | 'instagram';
+  name: string;
+  path: '/youtube' | '/instagram';
+  processingMode: 'server';
+  executionLabel: typeof EXECUTION_LABELS.server;
+  description: string;
+  retentionNote: string;
+}
+
+export const PLATFORM_TOOLS: PlatformToolRegistryEntry[] = [
+  {
+    id: 'youtube',
+    name: 'YouTube Video & Audio Downloader',
+    path: '/youtube',
+    processingMode: 'server',
+    executionLabel: EXECUTION_LABELS.server,
+    description: 'Resolves public stream metadata and proxies/muxes selected formats via the stateless RazTool API.',
+    retentionNote: 'Temporary muxing files in os.tmpdir() are deleted immediately after streaming completes or aborts.',
+  },
+  {
+    id: 'instagram',
+    name: 'Instagram Reels, Videos & Posts Downloader',
+    path: '/instagram',
+    processingMode: 'server',
+    executionLabel: EXECUTION_LABELS.server,
+    description: 'Fetches public Instagram media metadata and streams authorized media through the stateless RazTool API.',
+    retentionNote: 'No submitted links or media files are stored permanently on the server.',
+  },
+];
+
+export function getExecutionLabel(mode: 'browser' | 'server'): string {
+  return EXECUTION_LABELS[mode];
+}
+
+export function getCategoryLabel(category: ToolCategory): string {
+  return TOOL_CATEGORY_LABELS[category];
+}
+
+export function getRegistrySummary() {
+  const localTools = MEDIA_TOOLS.filter((t) => t.processingMode === 'browser');
+  const byCategory: Record<ToolCategory, MediaToolItem[]> = {
+    audio: localTools.filter((t) => t.category === 'audio'),
+    video: localTools.filter((t) => t.category === 'video'),
+    'image-pdf': localTools.filter((t) => t.category === 'image-pdf'),
+    utilities: localTools.filter((t) => t.category === 'utilities'),
+  };
+  return {
+    localCount: localTools.length,
+    platformCount: PLATFORM_TOOLS.length,
+    localTools,
+    byCategory,
+    platformTools: PLATFORM_TOOLS,
+  };
+}
