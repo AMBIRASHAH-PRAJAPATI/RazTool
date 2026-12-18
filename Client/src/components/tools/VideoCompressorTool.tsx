@@ -36,6 +36,7 @@ const VideoCompressorTool = () => {
       actionIcon={<Minimize2 className="w-4 h-4 mr-1.5" />}
       outputSuffix="compressed"
       formats={['mp4', 'webm']}
+      settingsKey={presetId}
       buildFFmpegArgs={({ inputName, outputName, outputFormat, meta }) => {
         const videoKbps = computeTargetVideoKbps(meta, activePreset);
         const maxRate = Math.round(videoKbps * 1.25);

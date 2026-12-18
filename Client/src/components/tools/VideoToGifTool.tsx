@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Download, Film, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Download, Film } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
+import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useToolJob } from '@/lib/useToolJob';
 import { getVideoExtension, validateVideoFile } from '@/lib/videoUtils';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -15,48 +19,34 @@ import {
 
 const VideoToGifTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
+  const previewUrl = useObjectUrl();
   const [duration, setDuration] = useState(0);
   const [startSec, setStartSec] = useState(0);
   const [clipLength, setClipLength] = useState(5);
   const [fps, setFps] = useState(12);
   const [width, setWidth] = useState(480);
-
-  const [processing, setProcessing] = useState(false);
-  const [statusText, setStatusText] = useState('');
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState('');
-
-  const [resultUrl, setResultUrl] = useState('');
-  const [resultSize, setResultSize] = useState(0);
-
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  const clearUrls = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setPreviewUrl('');
-    setResultUrl('');
-    setResultSize(0);
-  };
+  const job = useToolJob<{ fps: number; width: number }>();
+
+  const settingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${startSec.toFixed(1)}:${clipLength.toFixed(1)}:${fps}:${width}`
+    : '';
 
   useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [previewUrl, resultUrl]);
+    job.syncSettingsKey(settingsKey);
+  }, [job.syncSettingsKey, settingsKey]);
 
   const handleFileSelected = (file: File) => {
-    clearUrls();
-    setError('');
     const err = validateVideoFile(file);
     if (err) {
-      setError(err);
+      job.setError(`"${file.name}": ${err}`);
       return;
     }
+    job.clearResult();
+    job.setError('');
     setSourceFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
+    previewUrl.setFromBlob(file);
   };
 
   const handleMetadata = () => {
@@ -70,52 +60,47 @@ const VideoToGifTool = () => {
 
   const handleConvert = async () => {
     if (!sourceFile) return;
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setError('');
-    setProcessing(true);
-    setProgress(null);
-    setStatusText('Loading FFmpeg.wasm engine...');
+    const ts = Date.now();
+    const inputName = `gif_src_${ts}.${getVideoExtension(sourceFile.name)}`;
+    const outputName = `out_${ts}.gif`;
+    const base = sourceFile.name.replace(/\.[^.]+$/, '');
+    const safeDur = Math.max(0.5, Math.min(15, clipLength));
+    const filter = `fps=${fps},scale=${width}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`;
 
-    try {
-      const ts = Date.now();
-      const inputName = `gif_src_${ts}.${getVideoExtension(sourceFile.name)}`;
-      const outputName = `out_${ts}.gif`;
-
-      const safeDur = Math.max(0.5, Math.min(15, clipLength));
-      const filter = `fps=${fps},scale=${width}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`;
-
-      const blob = await runFFmpegJob({
-        inputFile: sourceFile,
-        inputName,
-        outputName,
-        outputMime: 'image/gif',
-        args: ['-ss', startSec.toFixed(2), '-t', safeDur.toFixed(2), '-i', inputName, '-vf', filter, outputName],
-        onProgress: setProgress,
-        onStatus: setStatusText,
-      });
-
-      setResultUrl(URL.createObjectURL(blob));
-      setResultSize(blob.size);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'GIF creation failed.');
-    } finally {
-      setProcessing(false);
-    }
+    await job.runJob({
+      settingsKey,
+      ext: 'gif',
+      formatLabel: `GIF · ${fps} FPS · ${width}px`,
+      filename: `${base}.gif`,
+      verifyKind: 'gif',
+      meta: { fps, width },
+      execute: ({ setStatus, setProgress }) =>
+        runFFmpegJob({
+          inputFile: sourceFile,
+          inputName,
+          outputName,
+          outputMime: 'image/gif',
+          args: ['-ss', startSec.toFixed(2), '-t', safeDur.toFixed(2), '-i', inputName, '-vf', filter, outputName],
+          onProgress: setProgress,
+          onStatus: setStatus,
+        }),
+    });
   };
 
   const handleDownload = () => {
-    if (!resultUrl || !sourceFile) return;
-    const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    triggerDownload(resultUrl, `${base}.gif`);
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
   };
 
   const handleReset = () => {
-    clearUrls();
+    job.clearResult();
+    job.setError('');
+    previewUrl.clear();
     setSourceFile(null);
     setDuration(0);
-    setError('');
   };
+
+  const outputIsLarger = Boolean(job.snapshot && sourceFile && job.snapshot.size > sourceFile.size * 1.05);
 
   return (
     <div className="space-y-5">
@@ -129,23 +114,17 @@ const VideoToGifTool = () => {
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
-      {sourceFile && previewUrl && (
+      {sourceFile && previewUrl.url && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(sourceFile.size)}
-                {duration > 0 ? ` · ${formatTimeSeconds(duration)}` : ''}
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset} disabled={processing}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)}${duration > 0 ? ` · ${formatTimeSeconds(duration)}` : ''}`}
+            onReset={handleReset}
+            accept="video/*,.mp4,.webm,.mov,.mkv"
+            onFileSelected={handleFileSelected}
+          />
 
           <div className="flex justify-center bg-black rounded-md overflow-hidden">
             <video
@@ -153,7 +132,7 @@ const VideoToGifTool = () => {
               controls
               playsInline
               preload="metadata"
-              src={previewUrl}
+              src={previewUrl.url}
               onLoadedMetadata={handleMetadata}
               className="w-auto max-w-full max-h-[300px]"
             />
@@ -171,7 +150,7 @@ const VideoToGifTool = () => {
                 max={Math.max(0, Number((duration - 0.5).toFixed(1)))}
                 step={0.1}
                 value={startSec}
-                disabled={processing}
+                disabled={job.processing}
                 onChange={(e) => setStartSec(parseFloat(e.target.value))}
                 className="w-full accent-lime-600"
               />
@@ -188,7 +167,7 @@ const VideoToGifTool = () => {
                 max={Math.min(15, Math.max(1, Number((duration - startSec).toFixed(1))))}
                 step={0.5}
                 value={clipLength}
-                disabled={processing}
+                disabled={job.processing}
                 onChange={(e) => setClipLength(parseFloat(e.target.value))}
                 className="w-full accent-lime-600"
               />
@@ -198,9 +177,9 @@ const VideoToGifTool = () => {
               <span className="text-muted-foreground block">Frame rate (FPS)</span>
               <select
                 value={fps}
-                disabled={processing}
+                disabled={job.processing}
                 onChange={(e) => setFps(Number(e.target.value))}
-                className="w-full h-9 px-2.5 rounded-md border border-border bg-card text-xs font-mono"
+                className="w-full h-11 px-2.5 rounded-md border border-border bg-card text-xs font-mono"
               >
                 <option value={8}>8 FPS (Smallest)</option>
                 <option value={10}>10 FPS</option>
@@ -213,9 +192,9 @@ const VideoToGifTool = () => {
               <span className="text-muted-foreground block">Width</span>
               <select
                 value={width}
-                disabled={processing}
+                disabled={job.processing}
                 onChange={(e) => setWidth(Number(e.target.value))}
-                className="w-full h-9 px-2.5 rounded-md border border-border bg-card text-xs font-mono"
+                className="w-full h-11 px-2.5 rounded-md border border-border bg-card text-xs font-mono"
               >
                 <option value={320}>320 px</option>
                 <option value={480}>480 px (Recommended)</option>
@@ -224,40 +203,51 @@ const VideoToGifTool = () => {
             </label>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+            <span>Approx. {Math.round(Math.max(0.5, clipLength) * fps)} frames · GIF files are often larger than H.264 MP4.</span>
             <Button
               type="button"
               onClick={handleConvert}
-              disabled={processing}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              disabled={job.processing}
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <Film className="w-4 h-4 mr-1.5" />
-              {processing ? 'Generating GIF...' : 'Convert to GIF'}
+              {job.processing ? 'Generating GIF...' : 'Convert to GIF'}
             </Button>
           </div>
         </div>
       )}
 
-      {processing && (
+      {job.processing && (
         <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            resetFFmpeg();
-            setProcessing(false);
-            setError('GIF generation cancelled.');
-          }}
+          status={job.statusText}
+          progress={job.progress}
+          onCancel={() => job.cancel(resetFFmpeg)}
         />
       )}
 
-      {resultUrl && (
+      {job.snapshot && job.isStale && <StaleResultNotice />}
+
+      {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader formatLabel="GIF" sizeBytes={resultSize} onReset={handleReset} />
+          <ToolResultHeader formatLabel={job.snapshot.formatLabel} sizeBytes={job.snapshot.size} onReset={handleReset} />
+          {outputIsLarger && sourceFile && (
+            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                GIF ({formatBytes(job.snapshot.size)}) is larger than the source video ({formatBytes(sourceFile.size)}). Lower FPS, width, or clip length to shrink it.
+              </span>
+            </div>
+          )}
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img src={resultUrl} alt="Generated GIF" className="max-h-[320px] w-auto rounded" />
+            <img src={job.snapshot.url} alt="Generated GIF" className="max-h-[320px] w-auto rounded" />
           </div>
           <div className="flex justify-end">
-            <Button type="button" onClick={handleDownload} className="bg-foreground text-background hover:opacity-90">
+            <Button
+              type="button"
+              onClick={handleDownload}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
+            >
               <Download className="w-4 h-4 mr-1.5" />
               Download GIF
             </Button>

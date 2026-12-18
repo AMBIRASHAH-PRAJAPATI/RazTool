@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Download, Film, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Download, Film } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { MAX_MEDIA_FILE_BYTES } from '@/lib/audioUtils';
+import { MAX_MEDIA_FILE_BYTES, formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
+import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useToolJob } from '@/lib/useToolJob';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
   ToolErrorBanner,
@@ -14,107 +17,88 @@ import {
 
 const GifToMp4Tool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [processing, setProcessing] = useState(false);
-  const [statusText, setStatusText] = useState('');
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState('');
+  const previewUrl = useObjectUrl();
+  const job = useToolJob<{ ext: string }>();
 
-  const [resultUrl, setResultUrl] = useState('');
-  const [resultSize, setResultSize] = useState(0);
-
-  const clearUrls = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setPreviewUrl('');
-    setResultUrl('');
-    setResultSize(0);
-  };
+  const settingsKey = sourceFile ? `${sourceFile.name}:${sourceFile.size}:${sourceFile.lastModified}` : '';
 
   useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [previewUrl, resultUrl]);
+    job.syncSettingsKey(settingsKey);
+  }, [job.syncSettingsKey, settingsKey]);
 
   const handleFileSelected = (file: File) => {
-    clearUrls();
-    setError('');
     if (file.type !== 'image/gif' && !/\.gif$/i.test(file.name)) {
-      setError('Please select a valid animated GIF (.gif) file.');
+      job.setError(`"${file.name}": Please select a valid animated GIF (.gif) file.`);
       return;
     }
     if (file.size === 0) {
-      setError('Selected file is empty (0 bytes).');
+      job.setError(`"${file.name}": Selected file is empty (0 bytes).`);
       return;
     }
     if (file.size > MAX_MEDIA_FILE_BYTES) {
-      setError('File exceeds the 250 MB browser limit.');
+      job.setError(`"${file.name}": File exceeds the 250 MB browser limit.`);
       return;
     }
+    job.clearResult();
+    job.setError('');
     setSourceFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
+    previewUrl.setFromBlob(file);
   };
 
   const handleConvert = async () => {
     if (!sourceFile) return;
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setError('');
-    setProcessing(true);
-    setProgress(null);
-    setStatusText('Loading FFmpeg.wasm engine...');
+    const ts = Date.now();
+    const inputName = `in_${ts}.gif`;
+    const outputName = `out_${ts}.mp4`;
+    const base = sourceFile.name.replace(/\.[^.]+$/, '');
 
-    try {
-      const ts = Date.now();
-      const inputName = `in_${ts}.gif`;
-      const outputName = `out_${ts}.mp4`;
-
-      const blob = await runFFmpegJob({
-        inputFile: sourceFile,
-        inputName,
-        outputName,
-        outputMime: 'video/mp4',
-        args: [
-          '-i',
+    await job.runJob({
+      settingsKey,
+      ext: 'mp4',
+      formatLabel: 'MP4',
+      filename: `${base}.mp4`,
+      verifyKind: 'video',
+      meta: { ext: 'mp4' },
+      execute: ({ setStatus, setProgress }) =>
+        runFFmpegJob({
+          inputFile: sourceFile,
           inputName,
-          '-movflags',
-          '+faststart',
-          '-c:v',
-          'libx264',
-          '-preset',
-          'ultrafast',
-          '-pix_fmt',
-          'yuv420p',
-          '-vf',
-          'scale=trunc(iw/2)*2:trunc(ih/2)*2',
           outputName,
-        ],
-        onProgress: setProgress,
-        onStatus: setStatusText,
-      });
-
-      setResultUrl(URL.createObjectURL(blob));
-      setResultSize(blob.size);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'GIF to MP4 conversion failed.');
-    } finally {
-      setProcessing(false);
-    }
+          outputMime: 'video/mp4',
+          args: [
+            '-i',
+            inputName,
+            '-movflags',
+            '+faststart',
+            '-c:v',
+            'libx264',
+            '-preset',
+            'ultrafast',
+            '-pix_fmt',
+            'yuv420p',
+            '-vf',
+            'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+            outputName,
+          ],
+          onProgress: setProgress,
+          onStatus: setStatus,
+        }),
+    });
   };
 
   const handleDownload = () => {
-    if (!resultUrl || !sourceFile) return;
-    const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    triggerDownload(resultUrl, `${base}.mp4`);
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
   };
 
   const handleReset = () => {
-    clearUrls();
+    job.clearResult();
+    job.setError('');
+    previewUrl.clear();
     setSourceFile(null);
-    setError('');
   };
+
+  const outputIsLarger = Boolean(job.snapshot && sourceFile && job.snapshot.size > sourceFile.size * 1.05);
 
   return (
     <div className="space-y-5">
@@ -128,59 +112,69 @@ const GifToMp4Tool = () => {
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
-      {sourceFile && previewUrl && (
+      {sourceFile && previewUrl.url && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">{formatBytes(sourceFile.size)}</p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset} disabled={processing}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={formatBytes(sourceFile.size)}
+            onReset={handleReset}
+            accept="image/gif,.gif"
+            onFileSelected={handleFileSelected}
+          />
 
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img src={previewUrl} alt="Source GIF" className="max-h-[280px] w-auto rounded" />
+            <img src={previewUrl.url} alt="Source GIF" className="max-h-[280px] w-auto rounded" />
           </div>
 
           <div className="flex justify-end">
             <Button
               type="button"
               onClick={handleConvert}
-              disabled={processing}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              disabled={job.processing}
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <Film className="w-4 h-4 mr-1.5" />
-              {processing ? 'Converting...' : 'Convert to MP4'}
+              {job.processing ? 'Converting...' : 'Convert to MP4'}
             </Button>
           </div>
         </div>
       )}
 
-      {processing && (
+      {job.processing && (
         <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            resetFFmpeg();
-            setProcessing(false);
-            setError('Conversion cancelled.');
-          }}
+          status={job.statusText}
+          progress={job.progress}
+          onCancel={() => job.cancel(resetFFmpeg)}
         />
       )}
 
-      {resultUrl && (
+      {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader formatLabel="MP4" sizeBytes={resultSize} onReset={handleReset} />
+          <ToolResultHeader
+            formatLabel={job.snapshot.formatLabel}
+            sizeBytes={job.snapshot.size}
+            durationLabel={job.snapshot.durationSec ? formatTimeSeconds(job.snapshot.durationSec) : undefined}
+            onReset={handleReset}
+          />
+          {outputIsLarger && sourceFile && (
+            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                MP4 output ({formatBytes(job.snapshot.size)}) is larger than the original GIF ({formatBytes(sourceFile.size)}) with fast ultrafast encoding.
+              </span>
+            </div>
+          )}
           <div className="flex justify-center bg-black rounded-md overflow-hidden">
-            <video controls loop autoPlay muted playsInline src={resultUrl} className="w-auto max-w-full max-h-[320px]" />
+            <video controls loop autoPlay muted playsInline src={job.snapshot.url} className="w-auto max-w-full max-h-[320px]" />
           </div>
           <div className="flex justify-end">
-            <Button type="button" onClick={handleDownload} className="bg-foreground text-background hover:opacity-90">
+            <Button
+              type="button"
+              onClick={handleDownload}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
+            >
               <Download className="w-4 h-4 mr-1.5" />
               Download MP4
             </Button>
