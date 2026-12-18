@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight, Check, Puzzle, ShieldCheck } from 'lucide-react';
 import { buildRouteMeta } from '@/lib/seo';
+import { getRegistrySummary } from '@/data/toolsCatalog';
 
 export function meta() {
   return buildRouteMeta({
@@ -12,17 +13,18 @@ export function meta() {
 }
 
 function ExtensionPage() {
+  const { localCount } = getRegistrySummary();
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-12 space-y-12">
-      <header className="space-y-4 border-b border-border pb-8">
+      <header className="space-y-4 border-b border-border pb-8 text-center sm:text-left">
         <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded bg-accent text-accent-foreground border border-foreground/15 text-xs font-mono font-semibold">
-          <Puzzle className="w-3.5 h-3.5" />
+          <Puzzle className="w-3.5 h-3.5 shrink-0" />
           <span>Chrome Manifest V3 · Coming Soon</span>
         </div>
-        <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-foreground">
+        <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-foreground text-balance">
           RazTool Browser Extension
         </h1>
-        <p className="text-base text-muted-foreground max-w-2xl leading-relaxed">
+        <p className="text-base text-muted-foreground max-w-2xl mx-auto sm:mx-0 leading-relaxed text-pretty">
           A lightweight companion extension for launching RazTool audio, video, and local-file workflows right from your browser toolbar. Currently in development and will be available shortly.
         </p>
       </header>
@@ -86,7 +88,7 @@ function ExtensionPage() {
             <div className="pt-2 border-t border-border text-xs text-muted-foreground space-y-1.5">
               <p className="font-semibold text-foreground">Availability</p>
               <p>
-                The browser extension is an upcoming release and will be available shortly. All core audio, video, and image utilities work directly in your browser today.
+                The browser extension is an upcoming release and will be available shortly. All {localCount} local audio, video, image, and PDF utilities work directly in your browser today.
               </p>
             </div>
           </div>

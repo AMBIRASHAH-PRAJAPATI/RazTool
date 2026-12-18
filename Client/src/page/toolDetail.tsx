@@ -1,7 +1,11 @@
 import { lazy, Suspense, type ComponentType } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowRight, ChevronRight, Clock, ShieldCheck } from 'lucide-react';
-import { MEDIA_TOOLS } from '@/data/toolsCatalog';
+import {
+  MEDIA_TOOLS,
+  getCategoryLabel,
+  getExecutionLabel,
+} from '@/data/toolsCatalog';
 import { buildRouteMeta, SITE_URL } from '@/lib/seo';
 import FAQSection from '@/components/FAQSection';
 
@@ -125,33 +129,33 @@ function ToolDetailPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
       {/* 1. Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-mono text-muted-foreground flex-wrap">
+      <nav aria-label="Breadcrumb" className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-mono text-muted-foreground flex-wrap">
         <Link to="/" className="hover:text-foreground">Home</Link>
-        <ChevronRight className="w-3.5 h-3.5" />
+        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
         <Link to="/tools" className="hover:text-foreground">Tools</Link>
-        <ChevronRight className="w-3.5 h-3.5" />
-        <Link to={`/tools?category=${tool.category}`} className="hover:text-foreground capitalize">
-          {tool.category}
+        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+        <Link to={`/tools?category=${tool.category}`} className="hover:text-foreground">
+          {getCategoryLabel(tool.category)}
         </Link>
-        <ChevronRight className="w-3.5 h-3.5" />
-        <span className="text-foreground font-semibold">{tool.name}</span>
+        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+        <span className="text-foreground font-semibold truncate max-w-[200px] sm:max-w-none">{tool.name}</span>
       </nav>
 
       {/* 2. Title + 3. Processing label */}
-      <header className="space-y-3 border-b border-border pb-6">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded bg-accent text-accent-foreground border border-foreground/15">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            {tool.processingMode === 'browser' ? 'Runs in your browser' : 'Requires upload'}
+      <header className="space-y-3 border-b border-border pb-6 text-center sm:text-left">
+        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 min-h-[28px]">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded bg-accent text-accent-foreground border border-foreground/15 whitespace-nowrap">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            {getExecutionLabel(tool.processingMode)}
           </span>
-          <span className="px-2.5 py-1 text-xs font-mono rounded bg-secondary text-secondary-foreground border border-border">
-            Engine: {tool.engine}
+          <span className="px-2.5 py-1 text-xs font-mono rounded bg-secondary text-secondary-foreground border border-border whitespace-nowrap">
+            {tool.engine}
           </span>
         </div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground">
+        <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground text-balance">
           {tool.name}
         </h1>
-        <p className="text-base text-muted-foreground max-w-2xl">{tool.description}</p>
+        <p className="text-base text-muted-foreground max-w-2xl mx-auto sm:mx-0 text-pretty">{tool.description}</p>
       </header>
 
       {/* 4. Main Workspace */}
@@ -166,7 +170,7 @@ function ToolDetailPage() {
             </div>
             <h2 className="font-display text-xl font-bold text-foreground">Coming soon in {tool.phaseLabel}</h2>
             <p className="text-sm text-muted-foreground max-w-xl leading-relaxed">
-              This tool is part of our phased roadmap in scope.md and is not yet active in the workspace. Try one of the live Phase 1 browser tools below in the meantime.
+              This tool is planned for a future release and is not yet active in the workspace. Try one of the live browser tools below in the meantime.
             </p>
             <div className="flex flex-wrap gap-2 pt-2">
               {MEDIA_TOOLS.filter((t) => t.status === 'available').map((live) => (
@@ -235,7 +239,9 @@ function ToolDetailPage() {
                   <div className="text-sm font-display font-bold text-foreground">{rel.name}</div>
                   <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{rel.description}</p>
                 </div>
-                <span className="text-[11px] font-mono text-muted-foreground">{rel.phaseLabel}</span>
+                <span className="text-[11px] font-mono text-muted-foreground">
+                  {rel.status === 'available' ? getExecutionLabel(rel.processingMode) : 'Upcoming'}
+                </span>
               </Link>
             ))}
           </div>

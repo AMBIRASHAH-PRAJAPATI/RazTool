@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, AudioLines, ChevronDown, FileImage, Film, Search, Star, Wrench } from 'lucide-react';
-import { MEDIA_TOOLS, type ToolCategory } from '@/data/toolsCatalog';
+import {
+  MEDIA_TOOLS,
+  getCategoryLabel,
+  getRegistrySummary,
+  type ToolCategory,
+} from '@/data/toolsCatalog';
 import { buildRouteMeta } from '@/lib/seo';
 
 export function meta() {
@@ -21,7 +26,7 @@ const CATEGORY_TABS: { id: 'all' | ToolCategory; label: string }[] = [
   { id: 'utilities', label: 'Utilities' },
 ];
 
-const FORMAT_OPTIONS = ['ALL', 'MP3', 'WAV', 'AAC', 'MP4', 'WEBM', 'GIF', 'PNG', 'PDF'];
+const FORMAT_OPTIONS = ['ALL', 'MP3', 'WAV', 'M4A', 'MP4', 'WEBM', 'GIF', 'PNG', 'PDF'];
 
 function categoryIcon(cat: ToolCategory) {
   switch (cat) {
@@ -104,29 +109,30 @@ function MediaToolsPage() {
     return MEDIA_TOOLS.filter((t) => favorites.includes(t.id));
   }, [favorites]);
   const visibleFavoriteTools = favoriteTools.slice(0, 4);
+  const { localCount } = getRegistrySummary();
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10 space-y-12">
       {/* Header */}
-      <div className="space-y-3 border-b border-border pb-8">
+      <div className="space-y-3 border-b border-border pb-8 text-center sm:text-left">
         <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
           Directory · Browser Media Studio
         </span>
-        <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-foreground">
+        <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-foreground text-balance">
           All Media Tools
         </h1>
-        <p className="text-muted-foreground max-w-2xl text-base">
-          Filter by category or format. All {MEDIA_TOOLS.length} tools run inside your browser via Web Audio API, Canvas, and FFmpeg.wasm with zero server uploads.
+        <p className="text-muted-foreground max-w-2xl mx-auto sm:mx-0 text-base text-pretty">
+          Filter by category or format. All {localCount} tools run inside your browser via Web Audio API, Canvas, and FFmpeg.wasm with zero server uploads.
         </p>
       </div>
 
       {/* Favorites Strip — only rendered when user has favorites, capped at 4 */}
-      {favoriteTools.length > 0 && (
+      {favoriteTools.length > 0 && !onlyFavorites && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold text-foreground inline-flex items-center gap-2">
               <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
-              Favorite Tools
+              Favorites ({favoriteTools.length})
             </h2>
 
             {favoriteTools.length > 4 && (
@@ -136,9 +142,9 @@ function MediaToolsPage() {
                   setOnlyFavorites(true);
                   document.getElementById('directory-search')?.scrollIntoView({ behavior: 'smooth' });
                 }}
-                className="cursor-pointer inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-foreground hover:underline px-2.5 py-1 rounded-md border border-border bg-card hover:border-foreground/40 transition-colors"
+                className="cursor-pointer inline-flex items-center gap-1.5 min-h-[40px] text-xs font-mono font-semibold text-foreground hover:underline px-3 py-1 rounded-md border border-border bg-card hover:border-foreground/40 transition-colors"
               >
-                <span>Show more ({favoriteTools.length})</span>
+                <span>View all {favoriteTools.length} (+{favoriteTools.length - 4} more)</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}
@@ -148,40 +154,40 @@ function MediaToolsPage() {
             {visibleFavoriteTools.map((tool) => {
               const Icon = categoryIcon(tool.category);
               return (
-                <Link
+                <article
                   key={tool.id}
-                  to={`/tools/${tool.slug}`}
-                  className="group cursor-pointer bg-card border border-foreground/20 hover:border-foreground rounded-lg p-5 transition-all hover:-translate-y-0.5 flex flex-col justify-between gap-4"
+                  className="relative group bg-card border border-foreground/20 hover:border-foreground rounded-lg p-4 sm:p-5 transition-all hover:-translate-y-0.5 flex flex-col justify-between gap-3"
                 >
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <Icon className="w-5 h-5 text-lime-700 dark:text-lime-400" />
                       <button
                         type="button"
                         aria-label={`Remove ${tool.name} from favorites`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          toggleFavorite(tool.id);
-                        }}
-                        className="cursor-pointer p-1 rounded hover:bg-secondary text-muted-foreground"
+                        onClick={() => toggleFavorite(tool.id)}
+                        className="relative z-10 cursor-pointer w-11 h-11 -mr-2 -mt-2 inline-flex items-center justify-center rounded-md hover:bg-secondary text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
                       </button>
                     </div>
                     <h3 className="font-display text-base font-bold text-foreground group-hover:underline">
-                      {tool.name}
+                      <Link
+                        to={`/tools/${tool.slug}`}
+                        className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                      >
+                        {tool.name}
+                      </Link>
                     </h3>
                     <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">{tool.description}</p>
                   </div>
-                  <div className="flex items-center justify-between text-xs font-mono text-foreground pt-2 border-t border-border">
-                    <span>{tool.outputs.join(' / ')}</span>
-                    <span className="inline-flex items-center gap-1 font-semibold">
+                  <div className="flex items-center justify-between gap-2 text-xs font-mono text-foreground pt-2 border-t border-border">
+                    <span className="truncate min-w-0">{tool.outputs.join(' / ')}</span>
+                    <span className="inline-flex items-center gap-1 font-semibold shrink-0">
                       <span>Open</span>
                       <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                     </span>
                   </div>
-                </Link>
+                </article>
               );
             })}
           </div>
@@ -202,13 +208,13 @@ function MediaToolsPage() {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative inline-flex items-center">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+            <div className="relative inline-flex items-center w-full sm:w-auto">
               <select
                 aria-label="Filter by format"
                 value={formatFilter}
                 onChange={(e) => setFormatFilter(e.target.value)}
-                className="cursor-pointer appearance-none h-10 pl-3.5 pr-9 text-xs font-mono bg-background border border-border rounded-md outline-none focus:border-foreground"
+                className="cursor-pointer appearance-none w-full sm:w-auto h-11 pl-3.5 pr-9 text-xs font-mono bg-background border border-border rounded-md outline-none focus:border-foreground"
               >
                 {FORMAT_OPTIONS.map((fmt) => (
                   <option key={fmt} value={fmt}>
@@ -221,35 +227,42 @@ function MediaToolsPage() {
 
             <button
               type="button"
+              aria-pressed={onlyFavorites}
               onClick={() => setOnlyFavorites((prev) => !prev)}
-              className={`cursor-pointer h-10 px-3 text-xs font-mono rounded-md border inline-flex items-center gap-1.5 transition-colors ${
+              className={`cursor-pointer h-11 px-3 text-xs font-mono rounded-md border inline-flex items-center justify-center gap-1.5 transition-colors ${
                 onlyFavorites
                   ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
                   : 'bg-background text-muted-foreground border-border hover:text-foreground'
               }`}
             >
-              <Star className={`w-3.5 h-3.5 ${onlyFavorites ? 'fill-current' : ''}`} />
+              <Star className={`w-3.5 h-3.5 shrink-0 ${onlyFavorites ? 'fill-current' : ''}`} />
               <span>Favorites ({favorites.length})</span>
             </button>
           </div>
         </div>
 
-        {/* Category Tabs */}
-        <div className="flex flex-wrap gap-2">
-          {CATEGORY_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => handleCategoryChange(tab.id)}
-              className={`cursor-pointer px-3.5 py-1.5 text-xs font-mono rounded-md border transition-colors ${
-                category === tab.id
-                  ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                  : 'bg-card text-muted-foreground border-border hover:text-foreground'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        {/* Category Tabs + Result Count */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            {CATEGORY_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={category === tab.id}
+                onClick={() => handleCategoryChange(tab.id)}
+                className={`cursor-pointer min-h-[40px] px-3.5 py-1.5 text-xs font-mono rounded-md border transition-colors ${
+                  category === tab.id
+                    ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
+                    : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs font-mono text-muted-foreground shrink-0">
+            Showing {filteredTools.length} of {MEDIA_TOOLS.length}
+          </span>
         </div>
 
         {/* Directory Results */}
@@ -279,27 +292,23 @@ function MediaToolsPage() {
               const isFav = favorites.includes(tool.id);
               const isLive = tool.status === 'available';
               return (
-                <Link
+                <article
                   key={tool.id}
-                  to={`/tools/${tool.slug}`}
-                  className="group cursor-pointer bg-card border border-border rounded-lg p-5 flex flex-col justify-between gap-4 hover:border-foreground/40 hover:-translate-y-0.5 transition-all"
+                  className="relative group bg-card border border-border rounded-lg p-4 sm:p-5 flex flex-col justify-between gap-3 hover:border-foreground/40 hover:-translate-y-0.5 transition-all"
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground">
-                        <Icon className="w-4 h-4 text-foreground" />
-                        {tool.category}
+                      <span className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground min-w-0">
+                        <Icon className="w-4 h-4 text-foreground shrink-0" />
+                        <span className="truncate">{getCategoryLabel(tool.category)}</span>
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           aria-label={isFav ? `Remove ${tool.name} from favorites` : `Favorite ${tool.name}`}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            toggleFavorite(tool.id);
-                          }}
-                          className="cursor-pointer p-1 rounded hover:bg-secondary text-muted-foreground"
+                          aria-pressed={isFav}
+                          onClick={() => toggleFavorite(tool.id)}
+                          className="relative z-10 cursor-pointer w-11 h-11 -mr-2 -my-2 inline-flex items-center justify-center rounded-md hover:bg-secondary text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Star className={`w-4 h-4 ${isFav ? 'fill-amber-400 text-amber-500' : ''}`} />
                         </button>
@@ -313,24 +322,29 @@ function MediaToolsPage() {
 
                     <div>
                       <h3 className="font-display text-base font-bold text-foreground group-hover:underline">
-                        {tool.name}
+                        <Link
+                          to={`/tools/${tool.slug}`}
+                          className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                        >
+                          {tool.name}
+                        </Link>
                       </h3>
-                      <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                      <p className="text-xs text-muted-foreground mt-1 leading-relaxed line-clamp-2">
                         {tool.description}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-3 border-t border-border/70 text-xs font-mono">
-                    <span className="text-muted-foreground">
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-border/70 text-xs font-mono">
+                    <span className="text-muted-foreground truncate min-w-0">
                       {tool.inputs.slice(0, 3).join('/')} → {tool.outputs.join('/')}
                     </span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+                    <span className="inline-flex items-center gap-1 font-semibold text-foreground shrink-0">
                       <span>{isLive ? 'Open' : 'Details'}</span>
                       <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                     </span>
                   </div>
-                </Link>
+                </article>
               );
             })}
           </div>
