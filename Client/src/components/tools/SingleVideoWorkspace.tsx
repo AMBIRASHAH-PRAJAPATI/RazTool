@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Download, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
+import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useToolJob } from '@/lib/useToolJob';
 import {
   VIDEO_FORMAT_META,
   type VideoOutputFormat,
@@ -11,8 +13,10 @@ import {
   validateVideoFile,
 } from '@/lib/videoUtils';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -32,6 +36,10 @@ interface SingleVideoWorkspaceProps {
   outputSuffix: string;
   formats?: VideoOutputFormat[];
   defaultFormat?: VideoOutputFormat;
+  /** Extra serialized settings from child tool so changing any control invalidates old results. */
+  settingsKey?: string;
+  /** Return an error string to block processing before starting FFmpeg. */
+  validateBeforeProcess?: (meta: LoadedVideoMeta) => string | null;
   onVideoLoaded?: (meta: LoadedVideoMeta) => void;
   buildFFmpegArgs: (params: {
     inputName: string;
@@ -57,62 +65,48 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
   outputSuffix,
   formats = DEFAULT_VIDEO_FORMATS,
   defaultFormat = formats[0],
+  settingsKey: childSettingsKey = '',
+  validateBeforeProcess,
   onVideoLoaded,
   buildFFmpegArgs,
   renderPreviewOverlay,
   renderControls,
 }) => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
+  const previewUrlMgr = useObjectUrl();
   const [meta, setMeta] = useState<LoadedVideoMeta | null>(null);
   const [outputFormat, setOutputFormat] = useState<VideoOutputFormat>(defaultFormat);
-
-  const [processing, setProcessing] = useState(false);
-  const [statusText, setStatusText] = useState('');
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState('');
-
-  const [resultUrl, setResultUrl] = useState('');
-  const [resultSize, setResultSize] = useState(0);
-  const [resultFormat, setResultFormat] = useState<VideoOutputFormat>(defaultFormat);
-
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  const clearUrls = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setPreviewUrl('');
-    setResultUrl('');
-    setResultSize(0);
-  };
+  const job = useToolJob<{ format: VideoOutputFormat }>();
+
+  const fullSettingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${sourceFile.lastModified}:${outputFormat}:${childSettingsKey}`
+    : '';
 
   useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [previewUrl, resultUrl]);
+    job.syncSettingsKey(fullSettingsKey);
+  }, [fullSettingsKey, job.syncSettingsKey]);
 
   const handleFileSelected = (file: File) => {
-    clearUrls();
-    setError('');
     const err = validateVideoFile(file);
     if (err) {
-      setError(err);
+      job.setError(`"${file.name}": ${err}`);
       return;
     }
-    const url = URL.createObjectURL(file);
+    job.clearResult();
+    job.setError('');
+    previewUrlMgr.setFromBlob(file);
     setSourceFile(file);
-    setPreviewUrl(url);
     setMeta(null);
   };
 
   const handleMetadata = () => {
     const el = videoRef.current;
-    if (!el || !sourceFile || !previewUrl) return;
+    if (!el || !sourceFile || !previewUrlMgr.url) return;
     const loaded: LoadedVideoMeta = {
       file: sourceFile,
-      previewUrl,
+      previewUrl: previewUrlMgr.url,
       duration: Number.isFinite(el.duration) ? el.duration : 0,
       width: el.videoWidth || 640,
       height: el.videoHeight || 360,
@@ -123,55 +117,55 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
 
   const handleProcess = async () => {
     if (!meta) return;
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setError('');
-    setProcessing(true);
-    setProgress(null);
-    setStatusText('Loading FFmpeg.wasm engine...');
-
-    try {
-      const ts = Date.now();
-      const inputExt = getVideoExtension(meta.file.name);
-      const outMeta = VIDEO_FORMAT_META[outputFormat];
-      const inputName = `vid_in_${ts}.${inputExt}`;
-      const outputName = `vid_out_${ts}.${outMeta.ext}`;
-
-      const args = buildFFmpegArgs({ inputName, outputName, outputFormat, meta });
-
-      const blob = await runFFmpegJob({
-        inputFile: meta.file,
-        inputName,
-        outputName,
-        outputMime: outMeta.mime,
-        args,
-        onProgress: setProgress,
-        onStatus: setStatusText,
-      });
-
-      setResultUrl(URL.createObjectURL(blob));
-      setResultSize(blob.size);
-      setResultFormat(outputFormat);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Video processing failed.');
-    } finally {
-      setProcessing(false);
+    const guardErr = validateBeforeProcess?.(meta);
+    if (guardErr) {
+      job.setError(guardErr);
+      return;
     }
+
+    const ts = Date.now();
+    const inputExt = getVideoExtension(meta.file.name);
+    const outMeta = VIDEO_FORMAT_META[outputFormat];
+    const base = meta.file.name.replace(/\.[^.]+$/, '');
+    const inputName = `vid_in_${ts}.${inputExt}`;
+    const outputName = `vid_out_${ts}.${outMeta.ext}`;
+
+    const args = buildFFmpegArgs({ inputName, outputName, outputFormat, meta });
+
+    await job.runJob({
+      settingsKey: fullSettingsKey,
+      ext: outMeta.ext,
+      formatLabel: outMeta.label,
+      filename: `${base}_${outputSuffix}.${outMeta.ext}`,
+      verifyKind: 'video',
+      meta: { format: outputFormat },
+      execute: ({ setStatus, setProgress }) =>
+        runFFmpegJob({
+          inputFile: meta.file,
+          inputName,
+          outputName,
+          outputMime: outMeta.mime,
+          args,
+          onProgress: setProgress,
+          onStatus: setStatus,
+        }),
+    });
   };
 
   const handleDownload = () => {
-    if (!resultUrl || !sourceFile) return;
-    const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    const outMeta = VIDEO_FORMAT_META[resultFormat];
-    triggerDownload(resultUrl, `${base}_${outputSuffix}.${outMeta.ext}`);
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
   };
 
   const handleReset = () => {
-    clearUrls();
+    job.clearResult();
+    job.setError('');
+    previewUrlMgr.clear();
     setSourceFile(null);
     setMeta(null);
-    setError('');
   };
+
+  const outputIsLarger = Boolean(job.snapshot && sourceFile && job.snapshot.size > sourceFile.size * 1.05);
 
   return (
     <div className="space-y-5">
@@ -185,23 +179,19 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
-      {sourceFile && previewUrl && (
+      {sourceFile && previewUrlMgr.url && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(sourceFile.size)}
-                {meta ? ` · ${meta.width}×${meta.height} · ${formatTimeSeconds(meta.duration)}` : ' · Reading metadata...'}
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset} disabled={processing}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)}${
+              meta ? ` · ${meta.width}×${meta.height} · ${formatTimeSeconds(meta.duration)}` : ' · Reading metadata...'
+            }`}
+            onReset={handleReset}
+            accept="video/*,.mp4,.webm,.mov,.mkv"
+            onFileSelected={handleFileSelected}
+          />
 
           <div className="flex justify-center bg-black rounded-md overflow-hidden">
             <div className="relative inline-flex max-w-full">
@@ -210,7 +200,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
                 controls={!renderPreviewOverlay}
                 playsInline
                 preload="metadata"
-                src={previewUrl}
+                src={previewUrlMgr.url}
                 onLoadedMetadata={handleMetadata}
                 className="w-auto max-w-full max-h-[360px] block"
               />
@@ -218,20 +208,21 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
             </div>
           </div>
 
-          {meta && renderControls({ meta, videoRef, outputFormat, setOutputFormat, processing })}
+          {meta && renderControls({ meta, videoRef, outputFormat, setOutputFormat, processing: job.processing })}
 
           {meta && (
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-3 border-t border-border">
               <div className="space-y-1.5">
                 <span className="text-xs font-mono text-muted-foreground block">Output format</span>
-                <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+                <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
                   {formats.map((fmt) => (
                     <button
                       key={fmt}
                       type="button"
-                      disabled={processing}
+                      aria-pressed={outputFormat === fmt}
+                      disabled={job.processing}
                       onClick={() => setOutputFormat(fmt)}
-                      className={`px-3.5 py-1.5 text-xs font-mono uppercase rounded-sm transition-colors ${
+                      className={`min-h-[40px] px-3.5 text-xs font-mono uppercase rounded-sm transition-colors ${
                         outputFormat === fmt
                           ? 'bg-primary text-primary-foreground font-semibold'
                           : 'text-muted-foreground hover:text-foreground'
@@ -246,43 +237,62 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
               <Button
                 type="button"
                 onClick={handleProcess}
-                disabled={processing}
-                className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+                disabled={job.processing}
+                className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
               >
                 {actionIcon}
-                {processing ? 'Processing...' : actionLabel}
+                {job.processing ? 'Processing...' : actionLabel}
               </Button>
             </div>
           )}
         </div>
       )}
 
-      {processing && (
+      {job.processing && (
         <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            resetFFmpeg();
-            setProcessing(false);
-            setError('Video processing cancelled.');
-          }}
+          status={job.statusText}
+          progress={job.progress}
+          onCancel={() => job.cancel(resetFFmpeg)}
         />
       )}
 
-      {resultUrl && (
+      {job.snapshot && job.isStale && <StaleResultNotice />}
+
+      {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <ToolResultHeader
-            formatLabel={VIDEO_FORMAT_META[resultFormat].label}
-            sizeBytes={resultSize}
+            formatLabel={job.snapshot.formatLabel}
+            sizeBytes={job.snapshot.size}
+            durationLabel={
+              job.snapshot.width && job.snapshot.height
+                ? `${job.snapshot.width}×${job.snapshot.height}${
+                    job.snapshot.durationSec ? ` · ${formatTimeSeconds(job.snapshot.durationSec)}` : ''
+                  }`
+                : job.snapshot.durationSec
+                  ? formatTimeSeconds(job.snapshot.durationSec)
+                  : undefined
+            }
             onReset={handleReset}
           />
+          {outputIsLarger && sourceFile && (
+            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Output ({formatBytes(job.snapshot.size)}) is larger than your original ({formatBytes(sourceFile.size)}) due to container/re-encoding settings.
+              </span>
+            </div>
+          )}
           <div className="flex justify-center bg-black rounded-md overflow-hidden">
-            <video controls playsInline src={resultUrl} className="w-auto max-w-full max-h-[340px]" />
+            <video controls playsInline src={job.snapshot.url} className="w-auto max-w-full max-h-[340px]" />
           </div>
           <div className="flex justify-end">
-            <Button type="button" onClick={handleDownload} className="bg-foreground text-background hover:opacity-90">
+            <Button
+              type="button"
+              onClick={handleDownload}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
+            >
               <Download className="w-4 h-4 mr-1.5" />
-              Download {VIDEO_FORMAT_META[resultFormat].label}
+              Download {job.snapshot.formatLabel}
             </Button>
           </div>
         </div>
