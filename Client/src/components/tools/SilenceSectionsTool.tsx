@@ -3,6 +3,8 @@ import { VolumeX } from 'lucide-react';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 import SingleAudioFilterWorkspace, { type LoadedAudioMeta } from './SingleAudioFilterWorkspace';
 
+const MIN_REMAINING_SEC = 0.25;
+
 const SilenceSectionsTool = () => {
   const [loadedMeta, setLoadedMeta] = useState<LoadedAudioMeta | null>(null);
   const [startSec, setStartSec] = useState(0);
@@ -40,6 +42,16 @@ const SilenceSectionsTool = () => {
       actionLabel={mode === 'mute' ? 'Mute Selected Range' : 'Remove Selected Range'}
       actionIcon={<VolumeX className="w-4 h-4 mr-1.5" />}
       outputSuffix={mode === 'mute' ? 'silenced' : 'cut_range'}
+      settingsKey={`${mode}:${startSec.toFixed(2)}:${endSec.toFixed(2)}`}
+      validateBeforeProcess={(meta) => {
+        if (mode === 'remove') {
+          const remaining = meta.duration - Math.max(0, endSec - startSec);
+          if (remaining < MIN_REMAINING_SEC) {
+            return `Cannot remove the entire track. Leave at least ${MIN_REMAINING_SEC.toFixed(2)}s of audio, or switch to Mute section.`;
+          }
+        }
+        return null;
+      }}
       onAudioLoaded={(meta) => {
         setLoadedMeta(meta);
         setStartSec(Number((meta.duration * 0.2).toFixed(1)));
@@ -115,8 +127,7 @@ const SilenceSectionsTool = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-mono text-muted-foreground mr-1">Behavior:</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {([
               { id: 'mute', label: 'Mute section (keep timing)' },
               { id: 'remove', label: 'Remove section (shorten track)' },
@@ -124,9 +135,10 @@ const SilenceSectionsTool = () => {
               <button
                 key={opt.id}
                 type="button"
+                aria-pressed={mode === opt.id}
                 disabled={processing}
                 onClick={() => setMode(opt.id)}
-                className={`px-3 py-1.5 text-xs font-mono rounded border transition-colors ${
+                className={`min-h-[44px] px-3 py-2 text-xs font-mono rounded border transition-colors ${
                   mode === opt.id
                     ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
                     : 'bg-card text-muted-foreground border-border hover:text-foreground'
@@ -136,6 +148,11 @@ const SilenceSectionsTool = () => {
               </button>
             ))}
           </div>
+          {mode === 'remove' && meta.duration - Math.max(0, endSec - startSec) < MIN_REMAINING_SEC && (
+            <p className="text-xs font-medium text-destructive">
+              Selected range removes nearly the entire track (under {MIN_REMAINING_SEC.toFixed(2)}s left). Shorten the range or use Mute section instead.
+            </p>
+          )}
         </div>
       )}
     />

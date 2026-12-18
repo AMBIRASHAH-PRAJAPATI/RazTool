@@ -8,9 +8,15 @@ export const AUDIO_FORMAT_META: Record<
 > = {
   mp3: { label: 'MP3', ext: 'mp3', mime: 'audio/mpeg', lossy: true },
   wav: { label: 'WAV', ext: 'wav', mime: 'audio/wav', lossy: false },
-  aac: { label: 'AAC', ext: 'aac', mime: 'audio/aac', lossy: true },
+  aac: { label: 'M4A (AAC)', ext: 'm4a', mime: 'audio/mp4', lossy: true },
   ogg: { label: 'OGG', ext: 'ogg', mime: 'audio/ogg', lossy: true },
   flac: { label: 'FLAC', ext: 'flac', mime: 'audio/flac', lossy: false },
+};
+
+const OGG_QUALITY_MAP: Record<string, string> = {
+  '128k': '4',
+  '192k': '6',
+  '320k': '9',
 };
 
 export function getAudioCodecArgs(format: AudioOutputFormat, bitrate = '192k'): string[] {
@@ -20,9 +26,11 @@ export function getAudioCodecArgs(format: AudioOutputFormat, bitrate = '192k'): 
     case 'wav':
       return ['-c:a', 'pcm_s16le'];
     case 'aac':
-      return ['-c:a', 'aac', '-b:a', bitrate];
+      // Package AAC inside an indexed M4A/MP4 container so browsers read exact duration & bitrate
+      return ['-c:a', 'aac', '-b:a', bitrate, '-movflags', '+faststart'];
     case 'ogg':
-      return ['-c:a', 'libvorbis', '-b:a', bitrate];
+      // Use Vorbis VBR quality mode so mono and stereo inputs both succeed without encoder rejections
+      return ['-c:a', 'libvorbis', '-q:a', OGG_QUALITY_MAP[bitrate] ?? '6'];
     case 'flac':
       return ['-c:a', 'flac'];
   }

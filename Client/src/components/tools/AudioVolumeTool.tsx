@@ -12,6 +12,7 @@ const AudioVolumeTool = () => {
       actionLabel={`Export (${gainDb >= 0 ? `+${gainDb}` : gainDb} dB)`}
       actionIcon={<Volume2 className="w-4 h-4 mr-1.5" />}
       outputSuffix={`vol_${gainDb >= 0 ? `plus${gainDb}` : `minus${Math.abs(gainDb)}`}db`}
+      settingsKey={String(gainDb)}
       buildFFmpegArgs={({ inputName }) => [
         '-i',
         inputName,
