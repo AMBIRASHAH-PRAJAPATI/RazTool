@@ -1,0 +1,248 @@
+import { useCallback, useRef, useState } from 'react';
+import { useObjectUrl } from './useObjectUrl';
+
+export interface ToolOutputSnapshot<TMeta = Record<string, unknown>> {
+  blob: Blob;
+  url: string;
+  size: number;
+  mime: string;
+  ext: string;
+  filename: string;
+  formatLabel: string;
+  settingsKey: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  meta?: TMeta;
+}
+
+export type JobStatus = 'idle' | 'processing' | 'ready' | 'stale' | 'error';
+
+export function formatFriendlyProcessingError(raw: unknown, fallback = 'Processing failed. Please try again.'): string {
+  const msg = raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : '';
+  if (!msg) return fallback;
+  if (/ffmpeg exited with code/i.test(msg)) {
+    return 'The media engine could not encode this file with the selected settings. Try a lower bitrate or another output format.';
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+    return 'Could not download the local media engine (FFmpeg.wasm). Check your connection and try again.';
+  }
+  if (/out of memory|memory access out of bounds/i.test(msg)) {
+    return 'Browser memory ran out while processing this file. Try a smaller file or lower output resolution.';
+  }
+  return msg;
+}
+
+export async function verifyMediaBlob(
+  blob: Blob,
+  kind: 'audio' | 'video' | 'image' | 'pdf' | 'gif' | 'any'
+): Promise<{ durationSec?: number; width?: number; height?: number }> {
+  if (!blob || blob.size === 0) {
+    throw new Error('The exported file is empty (0 bytes). Please adjust settings and try again.');
+  }
+  if (kind === 'pdf') {
+    if (blob.size < 100) {
+      throw new Error('Generated PDF looks incomplete. Please try again.');
+    }
+    return {};
+  }
+  if (kind === 'any') {
+    return {};
+  }
+
+  const probeUrl = URL.createObjectURL(blob);
+  try {
+    if (kind === 'image' || kind === 'gif') {
+      const dims = await new Promise<{ width: number; height: number }>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            resolve({ width: img.naturalWidth, height: img.naturalHeight });
+          } else {
+            reject(new Error('Generated image has invalid dimensions.'));
+          }
+        };
+        img.onerror = () => reject(new Error('Generated image could not be decoded.'));
+        img.src = probeUrl;
+      });
+      return dims;
+    }
+
+    const mediaDims = await new Promise<{ durationSec: number; width?: number; height?: number }>((resolve, reject) => {
+      const el = document.createElement(kind === 'audio' ? 'audio' : 'video');
+      el.preload = 'metadata';
+      const timer = window.setTimeout(() => {
+        resolve({ durationSec: Number.isFinite(el.duration) ? el.duration : 0 });
+      }, 4000);
+      el.onloadedmetadata = () => {
+        window.clearTimeout(timer);
+        const dur = Number.isFinite(el.duration) ? el.duration : 0;
+        if (dur <= 0.01) {
+          reject(new Error(`Generated ${kind} file is empty or unplayable.`));
+          return;
+        }
+        if (kind === 'video') {
+          const v = el as HTMLVideoElement;
+          resolve({ durationSec: dur, width: v.videoWidth || undefined, height: v.videoHeight || undefined });
+        } else {
+          resolve({ durationSec: dur });
+        }
+      };
+      el.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error(`Generated ${kind} file could not be decoded or played.`));
+      };
+      el.src = probeUrl;
+    });
+    return mediaDims;
+  } finally {
+    URL.revokeObjectURL(probeUrl);
+  }
+}
+
+export interface RunJobParams<TMeta = Record<string, unknown>> {
+  settingsKey: string;
+  ext: string;
+  formatLabel: string;
+  filename: string;
+  verifyKind?: 'audio' | 'video' | 'image' | 'pdf' | 'gif' | 'any';
+  meta?: TMeta;
+  execute: (helpers: {
+    setStatus: (text: string) => void;
+    setProgress: (pct: number | null) => void;
+    isCancelled: () => boolean;
+  }) => Promise<Blob>;
+}
+
+/**
+ * Shared processing lifecycle hook enforcing:
+ * - run-ID race/cancel safety
+ * - immutable output metadata snapshot bound to the produced blob
+ * - output validation before marking Ready
+ * - automatic stale marking when current settingsKey diverges from snapshot
+ * - automatic object URL cleanup via useObjectUrl
+ */
+export function useToolJob<TMeta = Record<string, unknown>>() {
+  const resultUrlMgr = useObjectUrl();
+  const [processing, setProcessing] = useState(false);
+  const [statusText, setStatusText] = useState('');
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const [snapshot, setSnapshot] = useState<ToolOutputSnapshot<TMeta> | null>(null);
+  const [currentKey, setCurrentKey] = useState<string>('');
+  const runIdRef = useRef(0);
+
+  const clearResult = useCallback(() => {
+    runIdRef.current += 1;
+    resultUrlMgr.clear();
+    setSnapshot(null);
+    setProcessing(false);
+    setProgress(null);
+    setStatusText('');
+  }, [resultUrlMgr]);
+
+  const invalidate = useCallback(() => {
+    resultUrlMgr.clear();
+    setSnapshot(null);
+  }, [resultUrlMgr]);
+
+  const cancel = useCallback((onTerminate?: () => void) => {
+    runIdRef.current += 1;
+    onTerminate?.();
+    setProcessing(false);
+    setProgress(null);
+    setStatusText('');
+    setError('Processing cancelled.');
+  }, []);
+
+  const syncSettingsKey = useCallback((nextKey: string) => {
+    setCurrentKey(nextKey);
+  }, []);
+
+  const isStale = Boolean(snapshot && currentKey && snapshot.settingsKey !== currentKey);
+
+  const runJob = useCallback(
+    async ({
+      settingsKey,
+      ext,
+      formatLabel,
+      filename,
+      verifyKind = 'any',
+      meta,
+      execute,
+    }: RunJobParams<TMeta>) => {
+      const thisRun = ++runIdRef.current;
+      const isCancelled = () => runIdRef.current !== thisRun;
+
+      setError('');
+      setProcessing(true);
+      setProgress(null);
+      setCurrentKey(settingsKey);
+      resultUrlMgr.clear();
+      setSnapshot(null);
+
+      try {
+        const blob = await execute({
+          setStatus: (text) => {
+            if (!isCancelled()) setStatusText(text);
+          },
+          setProgress: (pct) => {
+            if (!isCancelled()) setProgress(pct);
+          },
+          isCancelled,
+        });
+
+        if (isCancelled()) return null;
+
+        setStatusText('Verifying output file...');
+        const verified = await verifyMediaBlob(blob, verifyKind);
+        if (isCancelled()) return null;
+
+        const url = resultUrlMgr.setFromBlob(blob);
+        const snap: ToolOutputSnapshot<TMeta> = {
+          blob,
+          url,
+          size: blob.size,
+          mime: blob.type,
+          ext,
+          filename,
+          formatLabel,
+          settingsKey,
+          durationSec: verified.durationSec,
+          width: verified.width,
+          height: verified.height,
+          meta,
+        };
+        setSnapshot(snap);
+        return snap;
+      } catch (err) {
+        if (!isCancelled()) {
+          setError(formatFriendlyProcessingError(err));
+        }
+        return null;
+      } finally {
+        if (!isCancelled()) {
+          setProcessing(false);
+          setProgress(null);
+          setStatusText('');
+        }
+      }
+    },
+    [resultUrlMgr]
+  );
+
+  return {
+    processing,
+    statusText,
+    progress,
+    error,
+    setError,
+    snapshot,
+    isStale,
+    syncSettingsKey,
+    runJob,
+    cancel,
+    invalidate,
+    clearResult,
+  };
+}

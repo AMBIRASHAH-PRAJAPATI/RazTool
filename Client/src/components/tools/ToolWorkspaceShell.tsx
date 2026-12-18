@@ -1,5 +1,15 @@
-import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, FileAudio, FileImage, FileVideo, RotateCcw, Upload, XCircle } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  FileAudio,
+  FileImage,
+  FileVideo,
+  RotateCcw,
+  Upload,
+  XCircle,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export function formatBytes(bytes: number): string {
@@ -29,8 +39,13 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
   onFileSelected,
 }) => {
   const [dragActive, setDragActive] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleDrop = (e: React.DragEvent<HTMLLabelElement>) => {
+  const openPicker = () => {
+    if (!disabled) inputRef.current?.click();
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragActive(false);
     if (disabled) return;
@@ -39,14 +54,26 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
   };
 
   return (
-    <label
+    <div
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled}
+      aria-label={`${title}. Press Enter or Space to choose a file, or drag and drop (${formatsLabel}).`}
+      onClick={openPicker}
+      onKeyDown={(e) => {
+        if (disabled) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openPicker();
+        }
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         if (!disabled) setDragActive(true);
       }}
       onDragLeave={() => setDragActive(false)}
       onDrop={handleDrop}
-      className={`flex flex-col items-center justify-center border-2 border-dashed rounded-lg p-7 text-center transition-colors ${
+      className={`flex flex-col items-center justify-center border-2 border-dashed rounded-lg p-7 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
         disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
       } ${
         dragActive
@@ -71,17 +98,21 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
         {maxSizeLabel} · Processed locally on your device
       </p>
       <input
+        ref={inputRef}
         type="file"
         accept={accept}
         disabled={disabled}
+        tabIndex={-1}
+        aria-hidden="true"
+        onClick={(e) => e.stopPropagation()}
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) onFileSelected(file);
           e.target.value = '';
         }}
-        className="hidden"
+        className="sr-only"
       />
-    </label>
+    </div>
   );
 };
 
@@ -95,12 +126,12 @@ export const ProcessingStatusBar: React.FC<ProcessingBarProps> = ({ status, prog
   const isDeterminate = typeof progress === 'number' && progress > 0;
   return (
     <div className="p-4 rounded-lg border border-border bg-secondary/50 space-y-3" role="status" aria-live="polite">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <Upload className="w-4 h-4 animate-pulse text-lime-700 dark:text-lime-400" />
-          <span>{status}</span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 text-sm font-medium text-foreground min-w-0">
+          <Upload className="w-4 h-4 shrink-0 animate-pulse text-lime-700 dark:text-lime-400" />
+          <span className="truncate">{status}</span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <span className="text-xs font-mono text-muted-foreground">
             {isDeterminate ? `${progress}%` : 'Working...'}
           </span>
@@ -108,9 +139,9 @@ export const ProcessingStatusBar: React.FC<ProcessingBarProps> = ({ status, prog
             <button
               type="button"
               onClick={onCancel}
-              className="inline-flex items-center gap-1 text-xs font-medium text-destructive hover:underline"
+              className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3 rounded-md border border-destructive/30 text-xs font-semibold text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <XCircle className="w-3.5 h-3.5" />
+              <XCircle className="w-3.5 h-3.5 shrink-0" />
               Cancel
             </button>
           )}
@@ -130,20 +161,41 @@ export const ProcessingStatusBar: React.FC<ProcessingBarProps> = ({ status, prog
 interface ErrorBannerProps {
   message: string;
   onRetry?: () => void;
+  retryLabel?: string;
 }
 
-export const ToolErrorBanner: React.FC<ErrorBannerProps> = ({ message, onRetry }) => (
-  <div className="p-4 rounded-lg border border-destructive/40 bg-destructive/10 flex flex-wrap items-center justify-between gap-3" role="alert">
-    <div className="flex items-center gap-2 text-sm text-destructive font-medium">
-      <AlertCircle className="w-4 h-4 shrink-0" />
-      <span>{message}</span>
+export const ToolErrorBanner: React.FC<ErrorBannerProps> = ({
+  message,
+  onRetry,
+  retryLabel = 'Try again',
+}) => (
+  <div
+    className="p-4 rounded-lg border border-destructive/40 bg-destructive/10 flex flex-wrap items-center justify-between gap-3"
+    role="alert"
+  >
+    <div className="flex items-start gap-2 text-sm text-destructive font-medium min-w-0 flex-1">
+      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+      <span className="break-words min-w-0">{message}</span>
     </div>
     {onRetry && (
-      <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+      <Button type="button" size="sm" variant="outline" onClick={onRetry} className="min-h-[44px] shrink-0">
         <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-        Try again
+        {retryLabel}
       </Button>
     )}
+  </div>
+);
+
+export const StaleResultNotice: React.FC<{ message?: string }> = ({
+  message = 'Settings changed — process again to generate an updated file.',
+}) => (
+  <div
+    className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200"
+    role="status"
+    aria-live="polite"
+  >
+    <AlertTriangle className="w-4 h-4 shrink-0" />
+    <span>{message}</span>
   </div>
 );
 
@@ -152,6 +204,7 @@ interface ResultHeaderProps {
   sizeBytes: number;
   durationLabel?: string;
   onReset: () => void;
+  resetLabel?: string;
 }
 
 export const ToolResultHeader: React.FC<ResultHeaderProps> = ({
@@ -159,19 +212,20 @@ export const ToolResultHeader: React.FC<ResultHeaderProps> = ({
   sizeBytes,
   durationLabel,
   onReset,
+  resetLabel = 'Process another file',
 }) => (
   <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
-    <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-      <CheckCircle2 className="w-4 h-4 text-lime-700 dark:text-lime-400" />
+    <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground min-w-0">
+      <CheckCircle2 className="w-4 h-4 shrink-0 text-lime-700 dark:text-lime-400" />
       <span>Ready to export</span>
       <span className="font-mono text-xs px-2 py-0.5 rounded bg-accent text-accent-foreground border border-foreground/15">
         {formatLabel} · {formatBytes(sizeBytes)}
         {durationLabel ? ` · ${durationLabel}` : ''}
       </span>
     </div>
-    <Button type="button" size="sm" variant="outline" onClick={onReset}>
+    <Button type="button" size="sm" variant="outline" onClick={onReset} className="min-h-[44px] shrink-0">
       <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-      Process another file
+      {resetLabel}
     </Button>
   </div>
 );
@@ -180,17 +234,60 @@ interface FileCardHeaderProps {
   fileName: string;
   metaText: string;
   onReset: () => void;
+  /** Optional safe replacement handler: opens file picker without wiping workspace first. */
+  accept?: string;
+  onFileSelected?: (file: File) => void;
 }
 
-export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({ fileName, metaText, onReset }) => (
-  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-    <div>
-      <p className="text-sm font-mono font-semibold text-foreground">{fileName}</p>
-      <p className="text-xs text-muted-foreground">{metaText}</p>
+export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({
+  fileName,
+  metaText,
+  onReset,
+  accept,
+  onFileSelected,
+}) => {
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 pb-3 border-b border-border">
+      <div className="min-w-0">
+        <p className="text-sm font-mono font-semibold text-foreground line-clamp-2 break-all" title={fileName}>
+          {fileName}
+        </p>
+        <p className="text-xs text-muted-foreground mt-0.5">{metaText}</p>
+      </div>
+      {onFileSelected && accept ? (
+        <div className="shrink-0">
+          <input
+            ref={replaceInputRef}
+            type="file"
+            accept={accept}
+            tabIndex={-1}
+            aria-hidden="true"
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onFileSelected(file);
+              e.target.value = '';
+            }}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => replaceInputRef.current?.click()}
+            className="min-h-[44px]"
+          >
+            <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+            Change file
+          </Button>
+        </div>
+      ) : (
+        <Button type="button" size="sm" variant="outline" onClick={onReset} className="min-h-[44px] shrink-0">
+          <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+          Change file
+        </Button>
+      )}
     </div>
-    <Button type="button" size="sm" variant="outline" onClick={onReset}>
-      <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-      Change file
-    </Button>
-  </div>
-);
+  );
+};
