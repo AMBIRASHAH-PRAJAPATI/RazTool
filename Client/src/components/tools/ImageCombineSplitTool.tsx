@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Columns2, Download, Grid2x2, RotateCcw, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Columns2, Download, Grid2x2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   canvasToBlob,
@@ -11,6 +11,7 @@ import {
   type ImageOutputMime,
 } from '@/lib/imageUtils';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ToolErrorBanner,
   ToolResultHeader,
@@ -36,6 +37,8 @@ const ImageCombineSplitTool = () => {
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
   const [combinedBlob, setCombinedBlob] = useState<Blob | null>(null);
   const [combinedUrl, setCombinedUrl] = useState('');
+  const [combinedExt, setCombinedExt] = useState('png');
+  const addInputRef = useRef<HTMLInputElement | null>(null);
 
   // Split state
   const [splitFile, setSplitFile] = useState<File | null>(null);
@@ -85,6 +88,7 @@ const ImageCombineSplitTool = () => {
     const target = idx + delta;
     if (target < 0 || target >= next.length) return;
     [next[idx], next[target]] = [next[target], next[idx]];
+    clearCombineResult();
     setFiles(next);
   };
 
@@ -132,6 +136,7 @@ const ImageCombineSplitTool = () => {
 
       const blob = await canvasToBlob(canvas, outputMime, 0.92);
       setCombinedBlob(blob);
+      setCombinedExt(formatExtForMime(outputMime));
       setCombinedUrl(URL.createObjectURL(blob));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Combine failed.');
@@ -195,7 +200,7 @@ const ImageCombineSplitTool = () => {
     }
   };
 
-  const ext = formatExtForMime(outputMime);
+  const totalTiles = rows * cols;
 
   return (
     <div className="space-y-5">
@@ -238,19 +243,26 @@ const ImageCombineSplitTool = () => {
                 <p className="text-sm font-semibold text-foreground">Select 2 or more images to stitch together</p>
                 <p className="text-xs text-muted-foreground">PNG, JPG, WebP, GIF · Processed locally</p>
               </div>
-              <label className="cursor-pointer px-3.5 py-2 text-xs font-semibold rounded-md bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95">
+              <Button
+                type="button"
+                onClick={() => addInputRef.current?.click()}
+                className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              >
                 Add Images
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
-                  onChange={(e) => {
-                    handleAddCombineFiles(e.target.files);
-                    e.target.value = '';
-                  }}
-                  className="hidden"
-                />
-              </label>
+              </Button>
+              <input
+                ref={addInputRef}
+                type="file"
+                multiple
+                tabIndex={-1}
+                aria-hidden="true"
+                accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
+                onChange={(e) => {
+                  handleAddCombineFiles(e.target.files);
+                  e.target.value = '';
+                }}
+                className="sr-only"
+              />
             </div>
 
             {files.length > 0 && (
@@ -260,19 +272,23 @@ const ImageCombineSplitTool = () => {
                     <span className="truncate text-foreground">
                       {i + 1}. {f.name} ({formatBytes(f.size)})
                     </span>
-                    <div className="flex items-center gap-1">
-                      <button type="button" onClick={() => moveFile(i, -1)} disabled={i === 0} className="p-1 rounded hover:bg-secondary disabled:opacity-30">
-                        <ArrowUp className="w-3.5 h-3.5" />
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button type="button" aria-label={`Move ${f.name} up`} onClick={() => moveFile(i, -1)} disabled={i === 0} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
+                        <ArrowUp className="w-4 h-4" />
                       </button>
-                      <button type="button" onClick={() => moveFile(i, 1)} disabled={i === files.length - 1} className="p-1 rounded hover:bg-secondary disabled:opacity-30">
-                        <ArrowDown className="w-3.5 h-3.5" />
+                      <button type="button" aria-label={`Move ${f.name} down`} onClick={() => moveFile(i, 1)} disabled={i === files.length - 1} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
+                        <ArrowDown className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
-                        className="p-1 rounded hover:bg-secondary text-destructive"
+                        aria-label={`Remove ${f.name}`}
+                        onClick={() => {
+                          clearCombineResult();
+                          setFiles((prev) => prev.filter((_, idx) => idx !== i));
+                        }}
+                        className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary text-destructive"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -286,8 +302,12 @@ const ImageCombineSplitTool = () => {
                   <button
                     key={d}
                     type="button"
-                    onClick={() => setDirection(d)}
-                    className={`px-3 py-1.5 text-xs font-mono rounded-sm capitalize ${
+                    aria-pressed={direction === d}
+                    onClick={() => {
+                      clearCombineResult();
+                      setDirection(d);
+                    }}
+                    className={`min-h-[40px] px-3 text-xs font-mono rounded-sm capitalize ${
                       direction === d ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground'
                     }`}
                   >
@@ -297,16 +317,38 @@ const ImageCombineSplitTool = () => {
               </div>
 
               <div className="flex items-center gap-2 text-xs font-mono">
-                <span className="text-muted-foreground">Gap: {gap}px</span>
-                <input type="range" min={0} max={40} value={gap} onChange={(e) => setGap(parseInt(e.target.value, 10))} className="accent-lime-600 cursor-pointer" />
+                <span className="text-muted-foreground shrink-0">Gap: {gap}px</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={40}
+                  value={gap}
+                  onChange={(e) => {
+                    clearCombineResult();
+                    setGap(parseInt(e.target.value, 10));
+                  }}
+                  className="w-full accent-lime-600 cursor-pointer"
+                />
               </div>
 
-              <div className="flex items-center justify-end gap-2">
-                <input type="color" value={bgColor} onChange={(e) => setBgColor(e.target.value)} className="h-9 w-10 border border-border rounded cursor-pointer" />
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <input
+                  type="color"
+                  aria-label="Background fill color"
+                  value={bgColor}
+                  onChange={(e) => {
+                    clearCombineResult();
+                    setBgColor(e.target.value);
+                  }}
+                  className="h-10 w-10 border border-border rounded cursor-pointer"
+                />
                 <select
                   value={outputMime}
-                  onChange={(e) => setOutputMime(e.target.value as ImageOutputMime)}
-                  className="h-9 px-2.5 text-xs font-mono bg-background border border-border rounded-md cursor-pointer"
+                  onChange={(e) => {
+                    clearCombineResult();
+                    setOutputMime(e.target.value as ImageOutputMime);
+                  }}
+                  className="h-10 px-2.5 text-xs font-mono bg-background border border-border rounded-md cursor-pointer"
                 >
                   <option value="image/png">PNG</option>
                   <option value="image/jpeg">JPG</option>
@@ -316,7 +358,7 @@ const ImageCombineSplitTool = () => {
                   type="button"
                   disabled={isProcessing || files.length < 2}
                   onClick={handleCombine}
-                  className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+                  className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
                 >
                   {isProcessing ? 'Combining...' : 'Combine Images'}
                 </Button>
@@ -327,7 +369,7 @@ const ImageCombineSplitTool = () => {
           {combinedBlob && combinedUrl && (
             <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
               <ToolResultHeader
-                formatLabel={ext.toUpperCase()}
+                formatLabel={combinedExt.toUpperCase()}
                 sizeBytes={combinedBlob.size}
                 onReset={() => {
                   clearCombineResult();
@@ -340,11 +382,11 @@ const ImageCombineSplitTool = () => {
               <div className="flex justify-end">
                 <Button
                   type="button"
-                  onClick={() => downloadBlob(combinedBlob, `combined_${files.length}.${ext}`)}
-                  className="bg-foreground text-background hover:opacity-90"
+                  onClick={() => downloadBlob(combinedBlob, `combined_${files.length}.${combinedExt}`)}
+                  className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
                 >
                   <Download className="w-4 h-4 mr-1.5" />
-                  Download {ext.toUpperCase()}
+                  Download {combinedExt.toUpperCase()}
                 </Button>
               </div>
             </div>
@@ -363,28 +405,18 @@ const ImageCombineSplitTool = () => {
             />
           ) : (
             <div className="border border-border rounded-lg bg-card p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-                <div>
-                  <p className="text-sm font-mono font-semibold text-foreground">{splitFile.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatBytes(splitFile.size)} · {splitDims.w}×{splitDims.h}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    if (splitPreviewUrl) URL.revokeObjectURL(splitPreviewUrl);
-                    clearSplitTiles();
-                    setSplitPreviewUrl('');
-                    setSplitFile(null);
-                  }}
-                >
-                  <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-                  Change file
-                </Button>
-              </div>
+              <ImageFileHeader
+                fileName={splitFile.name}
+                metaText={`${formatBytes(splitFile.size)} · ${splitDims.w}×${splitDims.h}`}
+                onReset={() => {
+                  if (splitPreviewUrl) URL.revokeObjectURL(splitPreviewUrl);
+                  clearSplitTiles();
+                  setSplitPreviewUrl('');
+                  setSplitFile(null);
+                }}
+                accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
+                onFileSelected={handleSplitFileSelected}
+              />
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
                 <div className="space-y-1">
@@ -394,8 +426,11 @@ const ImageCombineSplitTool = () => {
                     min={1}
                     max={6}
                     value={rows}
-                    onChange={(e) => setRows(Math.max(1, Math.min(6, parseInt(e.target.value, 10) || 1)))}
-                    className="w-full h-9 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
+                    onChange={(e) => {
+                      clearSplitTiles();
+                      setRows(Math.max(1, Math.min(6, parseInt(e.target.value, 10) || 1)));
+                    }}
+                    className="w-full h-11 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
                   />
                 </div>
                 <div className="space-y-1">
@@ -405,17 +440,20 @@ const ImageCombineSplitTool = () => {
                     min={1}
                     max={6}
                     value={cols}
-                    onChange={(e) => setCols(Math.max(1, Math.min(6, parseInt(e.target.value, 10) || 1)))}
-                    className="w-full h-9 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
+                    onChange={(e) => {
+                      clearSplitTiles();
+                      setCols(Math.max(1, Math.min(6, parseInt(e.target.value, 10) || 1)));
+                    }}
+                    className="w-full h-11 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
                   />
                 </div>
                 <Button
                   type="button"
                   disabled={isProcessing}
                   onClick={handleSplit}
-                  className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+                  className="col-span-2 sm:col-span-1 min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
                 >
-                  {isProcessing ? 'Splitting...' : `Split into ${rows * cols} Tiles`}
+                  {isProcessing ? 'Splitting...' : `Split into ${totalTiles} ${totalTiles === 1 ? 'Tile' : 'Tiles'}`}
                 </Button>
               </div>
 
