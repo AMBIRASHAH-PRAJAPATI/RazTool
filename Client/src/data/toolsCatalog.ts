@@ -552,7 +552,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     outputs: ['PNG', 'JPG'],
     limitations: [
       'Browser must support decoding the source video codec (H.264/VP8/VP9/AV1).',
-      'JPG exports high-quality compressed stills; PNG exports lossless.',
+      'JPG quality is configurable (50%–100%); PNG exports lossless.',
     ],
     steps: [
       'Load a local video file.',

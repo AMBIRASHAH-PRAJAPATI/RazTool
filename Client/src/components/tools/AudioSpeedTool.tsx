@@ -42,14 +42,15 @@ const AudioSpeedTool = () => {
             onChange={(e) => setSpeed(parseFloat(e.target.value))}
             className="w-full accent-lime-600"
           />
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
             {PRESETS.map((preset) => (
               <button
                 key={preset}
                 type="button"
+                aria-pressed={Math.abs(speed - preset) < 0.01}
                 disabled={processing}
                 onClick={() => setSpeed(preset)}
-                className={`px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
+                className={`min-h-[40px] px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
                   Math.abs(speed - preset) < 0.01
                     ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
                     : 'bg-card text-muted-foreground border-border hover:text-foreground'
