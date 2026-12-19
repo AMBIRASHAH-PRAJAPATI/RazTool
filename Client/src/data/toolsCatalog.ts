@@ -552,7 +552,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     outputs: ['PNG', 'JPG'],
     limitations: [
       'Browser must support decoding the source video codec (H.264/VP8/VP9/AV1).',
-      'JPG exports high-quality compressed stills; PNG exports lossless.',
+      'JPG quality is configurable (50%–100%); PNG exports lossless.',
     ],
     steps: [
       'Load a local video file.',
@@ -832,6 +832,36 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Copy the JSON report or click Strip EXIF & Export Clean Copy.',
     ],
     faqs: [{ question: 'Does stripping EXIF remove GPS location?', answer: 'Yes, re-encoding through Canvas removes all camera, software, and GPS tags.' }],
+  },
+  {
+    id: 'image-frames',
+    slug: 'image-frames',
+    name: 'Image Frames',
+    category: 'image-pdf',
+    description: 'Wrap photos in Polaroid, gallery mat, drop shadow, double line, or film strip frames locally.',
+    engine: 'HTML5 Canvas',
+    processingMode: 'browser',
+    status: 'available',
+    phase: 6,
+    phaseLabel: 'Available',
+    inputs: ['PNG', 'JPG', 'WebP', 'GIF', 'BMP'],
+    outputs: ['PNG', 'JPG', 'WebP'],
+    limitations: [
+      'Drop shadow transparency is preserved on PNG and WebP; JPG fills the backdrop color.',
+      'Very large images may take a moment to render on lower-power devices.',
+    ],
+    steps: [
+      'Drop a local photo onto the workspace.',
+      'Pick a frame style (Clean Mat, Polaroid, Gallery Frame, Drop Shadow, Double Line, or Film Strip).',
+      'Adjust frame size, rounded inner corners, colors, and optional caption.',
+      'Export the framed image as PNG, JPG, or WebP.',
+    ],
+    faqs: [
+      {
+        question: 'Does the preview match the downloaded frame?',
+        answer: 'Yes, both the live preview and full-resolution export share the exact same Canvas frame renderer.',
+      },
+    ],
   },
 ];
 

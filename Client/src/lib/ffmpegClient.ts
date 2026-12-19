@@ -9,34 +9,98 @@ const FFMPEG_CDN_BASES = [
   'https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm',
 ];
 
-async function createAndLoadFFmpeg(): Promise<FFmpeg> {
+async function fetchToBlobUrlWithProgress(
+  url: string,
+  mimeType: string,
+  onPercent?: (percent: number) => void
+): Promise<string> {
+  if (!onPercent) {
+    return toBlobURL(url, mimeType);
+  }
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} fetching ${url}`);
+  }
+  const contentLength = Number(response.headers.get('content-length') || 0);
+  if (!response.body || !Number.isFinite(contentLength) || contentLength <= 0) {
+    const buffer = await response.arrayBuffer();
+    return URL.createObjectURL(new Blob([buffer], { type: mimeType }));
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let loaded = 0;
+  let lastReported = -1;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(new Uint8Array(value));
+      loaded += value.byteLength;
+      const pct = Math.min(99, Math.round((loaded / contentLength) * 100));
+      if (pct !== lastReported) {
+        lastReported = pct;
+        onPercent(pct);
+      }
+    }
+  }
+
+  onPercent(100);
+  return URL.createObjectURL(new Blob(chunks, { type: mimeType }));
+}
+
+async function createAndLoadFFmpeg(onStatus?: (message: string) => void): Promise<FFmpeg> {
   const ffmpeg = new FFmpeg();
   const customBase = (import.meta.env.VITE_FFMPEG_BASE_URL || '').trim().replace(/\/$/, '');
   const bases = customBase ? [customBase, ...FFMPEG_CDN_BASES] : FFMPEG_CDN_BASES;
 
   let lastError: unknown;
-  for (const base of bases) {
+  for (let i = 0; i < bases.length; i++) {
+    const base = bases[i];
+    let coreURL = '';
+    let wasmURL = '';
     try {
-      const coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
-      const wasmURL = await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm');
+      const sourceLabel =
+        i === 0
+          ? 'Downloading FFmpeg.wasm engine'
+          : `Primary engine source unavailable — trying fallback (${i + 1}/${bases.length})`;
+      onStatus?.(`${sourceLabel} (first use only, cached by browser)...`);
+      coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
+      wasmURL = await fetchToBlobUrlWithProgress(
+        `${base}/ffmpeg-core.wasm`,
+        'application/wasm',
+        onStatus
+          ? (pct) => {
+              onStatus(`${sourceLabel} (${pct}%) — cached after first download`);
+            }
+          : undefined
+      );
+      onStatus?.('Initializing local media engine...');
       await ffmpeg.load({ coreURL, wasmURL });
       ffmpegInstance = ffmpeg;
       return ffmpeg;
     } catch (err) {
+      if (coreURL.startsWith('blob:')) URL.revokeObjectURL(coreURL);
+      if (wasmURL.startsWith('blob:')) URL.revokeObjectURL(wasmURL);
       lastError = err;
     }
   }
 
-  throw lastError instanceof Error ? lastError : new Error('Failed to load FFmpeg core');
+  throw lastError instanceof Error
+    ? new Error(`Could not load FFmpeg.wasm from any source (${lastError.message}). Check your connection and retry.`)
+    : new Error('Could not load FFmpeg.wasm from any source. Check your connection and retry.');
 }
 
-export async function getFFmpeg(): Promise<FFmpeg> {
+export async function getFFmpeg(onStatus?: (message: string) => void): Promise<FFmpeg> {
   if (ffmpegInstance?.loaded) return ffmpegInstance;
   if (!loadPromise) {
-    loadPromise = createAndLoadFFmpeg().catch((err) => {
+    loadPromise = createAndLoadFFmpeg(onStatus).catch((err) => {
       loadPromise = null;
       throw err;
     });
+  } else {
+    onStatus?.('Waiting for FFmpeg.wasm engine...');
   }
   return loadPromise;
 }
@@ -90,8 +154,7 @@ export async function runFFmpegJob({
     throw new Error('No input file provided.');
   }
 
-  onStatus?.('Loading FFmpeg.wasm engine...');
-  const ffmpeg = await getFFmpeg();
+  const ffmpeg = await getFFmpeg(onStatus);
 
   const progressHandler = ({ progress }: { progress: number }) => {
     if (Number.isFinite(progress)) {

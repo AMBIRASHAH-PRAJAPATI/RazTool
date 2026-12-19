@@ -13,7 +13,8 @@ import Navbar from './components/navbar';
 import Footer from './components/Footer';
 
 export const links: LinksFunction = () => [
-  { rel: 'icon', type: 'image/svg+xml', href: '/vite.svg' },
+  { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
+  { rel: 'manifest', href: '/manifest.webmanifest' },
   { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
   { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
   {
@@ -29,6 +30,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="theme-color" content="#f7f6f2" media="(prefers-color-scheme: light)" />
+        <meta name="theme-color" content="#111210" media="(prefers-color-scheme: dark)" />
         <Meta />
         <Links />
       </head>

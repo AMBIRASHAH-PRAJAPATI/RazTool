@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Download, Stamp } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { Download, Move, RotateCw, Stamp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
@@ -17,15 +17,29 @@ import {
   formatBytes,
 } from './ToolWorkspaceShell';
 
-type WatermarkPos = 'top-left' | 'top-right' | 'center' | 'bottom-left' | 'bottom-right';
+type WatermarkPos = 'top-left' | 'top-right' | 'center' | 'bottom-left' | 'bottom-right' | 'custom';
 
-const POSITIONS: { id: WatermarkPos; label: string }[] = [
-  { id: 'top-left', label: 'Top Left' },
-  { id: 'top-right', label: 'Top Right' },
-  { id: 'center', label: 'Center' },
-  { id: 'bottom-left', label: 'Bottom Left' },
-  { id: 'bottom-right', label: 'Bottom Right' },
-];
+const PRESET_COORDS: Record<Exclude<WatermarkPos, 'custom'>, { x: number; y: number; label: string }> = {
+  'top-left': { x: 0.16, y: 0.12, label: 'Top Left' },
+  'top-right': { x: 0.84, y: 0.12, label: 'Top Right' },
+  center: { x: 0.5, y: 0.5, label: 'Center' },
+  'bottom-left': { x: 0.16, y: 0.88, label: 'Bottom Left' },
+  'bottom-right': { x: 0.84, y: 0.88, label: 'Bottom Right' },
+};
+
+const POSITIONS = Object.entries(PRESET_COORDS) as [
+  Exclude<WatermarkPos, 'custom'>,
+  { x: number; y: number; label: string },
+][];
+
+const clampCoord = (v: number) => Math.max(0.04, Math.min(0.96, v));
+
+const normalizeAngle = (deg: number) => {
+  let a = Math.round(deg);
+  while (a > 180) a -= 360;
+  while (a < -180) a += 360;
+  return a;
+};
 
 const ImageWatermarkTool = () => {
   const {
@@ -44,6 +58,7 @@ const ImageWatermarkTool = () => {
     exportImage,
     reset,
   } = useImageWorkspace();
+
   const [mode, setMode] = useState<'text' | 'image'>('text');
   const [text, setText] = useState('Sample Watermark');
   const [textColor, setTextColor] = useState('#ffffff');
@@ -53,7 +68,15 @@ const ImageWatermarkTool = () => {
   const [logoScale, setLogoScale] = useState(20);
   const [opacity, setOpacity] = useState(0.65);
   const [position, setPosition] = useState<WatermarkPos>('bottom-right');
+  const [posX, setPosX] = useState(PRESET_COORDS['bottom-right'].x);
+  const [posY, setPosY] = useState(PRESET_COORDS['bottom-right'].y);
+  const [rotation, setRotation] = useState(0);
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
+  const [previewWidth, setPreviewWidth] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isRotating, setIsRotating] = useState(false);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!logoFile) {
@@ -65,8 +88,19 @@ const ImageWatermarkTool = () => {
     return () => URL.revokeObjectURL(url);
   }, [logoFile]);
 
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const updateWidth = () => setPreviewWidth(el.getBoundingClientRect().width);
+    updateWidth();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [previewUrl]);
+
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${mode}:${text}:${textColor}:${fontSize}:${logoFile?.name ?? ''}:${logoScale}:${opacity}:${position}:${outputMime}`
+    ? `${sourceFile.name}:${sourceFile.size}:${mode}:${text}:${textColor}:${fontSize}:${logoFile?.name ?? ''}:${logoScale}:${opacity}:${posX.toFixed(3)}:${posY.toFixed(3)}:${rotation}:${outputMime}`
     : '';
 
   useEffect(() => {
@@ -77,6 +111,95 @@ const ImageWatermarkTool = () => {
     selectFile(file, ({ file: loaded }) => {
       setOutputMime(loaded.type === 'image/jpeg' ? 'image/jpeg' : 'image/png');
     });
+
+  const handlePresetClick = (preset: Exclude<WatermarkPos, 'custom'>) => {
+    setPosition(preset);
+    setPosX(PRESET_COORDS[preset].x);
+    setPosY(PRESET_COORDS[preset].y);
+  };
+
+  const updatePosFromPointer = (clientX: number, clientY: number) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nextX = clampCoord((clientX - rect.left) / rect.width);
+    const nextY = clampCoord((clientY - rect.top) / rect.height);
+    setPosX(nextX);
+    setPosY(nextY);
+    setPosition('custom');
+  };
+
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDragging(true);
+    updatePosFromPointer(e.clientX, e.clientY);
+  };
+
+  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (!isDragging) return;
+    updatePosFromPointer(e.clientX, e.clientY);
+  };
+
+  const handlePointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setIsDragging(false);
+  };
+
+  const updateRotationFromPointer = (clientX: number, clientY: number) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    const cx = rect.left + posX * rect.width;
+    const cy = rect.top + posY * rect.height;
+    const angle = (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI + 90;
+    setRotation(normalizeAngle(angle));
+  };
+
+  const handleRotatePointerDown = (e: PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsRotating(true);
+    updateRotationFromPointer(e.clientX, e.clientY);
+  };
+
+  const handleRotatePointerMove = (e: PointerEvent<HTMLButtonElement>) => {
+    if (!isRotating) return;
+    e.stopPropagation();
+    updateRotationFromPointer(e.clientX, e.clientY);
+  };
+
+  const handleRotatePointerUp = (e: PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setIsRotating(false);
+  };
+
+  const handleOverlayKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === '[' || e.key === ']') {
+      e.preventDefault();
+      const delta = (e.key === '[' ? -1 : 1) * (e.shiftKey ? 5 : 1);
+      setRotation((prev) => normalizeAngle(prev + delta));
+      return;
+    }
+    const step = e.shiftKey ? 0.05 : 0.01;
+    let dx = 0;
+    let dy = 0;
+    if (e.key === 'ArrowLeft') dx = -step;
+    else if (e.key === 'ArrowRight') dx = step;
+    else if (e.key === 'ArrowUp') dy = -step;
+    else if (e.key === 'ArrowDown') dy = step;
+    else return;
+    e.preventDefault();
+    setPosX((prev) => clampCoord(prev + dx));
+    setPosY((prev) => clampCoord(prev + dy));
+    setPosition('custom');
+  };
 
   const handleApply = () => {
     if (mode === 'text' && !text.trim()) {
@@ -96,28 +219,19 @@ const ImageWatermarkTool = () => {
         ctx.save();
         ctx.globalAlpha = opacity;
 
-        const pad = Math.max(16, Math.round(Math.min(canvas.width, canvas.height) * 0.04));
+        const centerX = posX * canvas.width;
+        const centerY = posY * canvas.height;
+        ctx.translate(centerX, centerY);
+        ctx.rotate((rotation * Math.PI) / 180);
 
         if (mode === 'text') {
           ctx.font = `bold ${fontSize}px sans-serif`;
           ctx.fillStyle = textColor;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
           ctx.shadowColor = 'rgba(0,0,0,0.45)';
           ctx.shadowBlur = 4;
-          const textW = ctx.measureText(text).width;
-          const textH = fontSize;
-
-          let x = pad;
-          let y = pad + textH;
-          if (position === 'top-right') x = canvas.width - textW - pad;
-          else if (position === 'center') {
-            x = (canvas.width - textW) / 2;
-            y = (canvas.height + textH) / 2;
-          } else if (position === 'bottom-left') y = canvas.height - pad;
-          else if (position === 'bottom-right') {
-            x = canvas.width - textW - pad;
-            y = canvas.height - pad;
-          }
-          ctx.fillText(text, x, y);
+          ctx.fillText(text, 0, 0);
         } else if (logoFile) {
           let logoUrl = '';
           try {
@@ -126,19 +240,7 @@ const ImageWatermarkTool = () => {
             const logoImg = loadedLogo.img;
             const targetW = Math.max(16, Math.round((canvas.width * logoScale) / 100));
             const targetH = Math.max(16, Math.round((targetW * logoImg.naturalHeight) / logoImg.naturalWidth));
-
-            let x = pad;
-            let y = pad;
-            if (position === 'top-right') x = canvas.width - targetW - pad;
-            else if (position === 'center') {
-              x = (canvas.width - targetW) / 2;
-              y = (canvas.height - targetH) / 2;
-            } else if (position === 'bottom-left') y = canvas.height - targetH - pad;
-            else if (position === 'bottom-right') {
-              x = canvas.width - targetW - pad;
-              y = canvas.height - targetH - pad;
-            }
-            ctx.drawImage(logoImg, x, y, targetW, targetH);
+            ctx.drawImage(logoImg, -targetW / 2, -targetH / 2, targetW, targetH);
           } finally {
             if (logoUrl) URL.revokeObjectURL(logoUrl);
           }
@@ -152,18 +254,18 @@ const ImageWatermarkTool = () => {
     );
   };
 
-  const handleReset = () => reset(() => setLogoFile(null));
+  const handleReset = () =>
+    reset(() => {
+      setLogoFile(null);
+      setRotation(0);
+    });
 
-  const overlayPosClass =
-    position === 'top-left'
-      ? 'top-3 left-3'
-      : position === 'top-right'
-        ? 'top-3 right-3'
-        : position === 'center'
-          ? 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2'
-          : position === 'bottom-left'
-            ? 'bottom-3 left-3'
-            : 'bottom-3 right-3';
+  const hasVisibleWatermark = (mode === 'text' && Boolean(text.trim())) || (mode === 'image' && Boolean(logoPreviewUrl));
+
+  const previewFontSize =
+    dims.w > 0 && previewWidth > 0
+      ? Math.max(8, (fontSize * previewWidth) / dims.w)
+      : Math.max(12, Math.round(fontSize * 0.45));
 
   return (
     <div className="space-y-5">
@@ -190,30 +292,92 @@ const ImageWatermarkTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <div className="relative inline-block overflow-hidden rounded border border-border">
-              <img src={previewUrl} alt="Watermark live preview" className="max-h-[280px] w-auto block" />
-              {mode === 'text' && text.trim() && (
-                <span
-                  style={{
-                    color: textColor,
-                    opacity,
-                    fontSize: `${Math.max(12, Math.round(fontSize * 0.45))}px`,
-                    textShadow: '0 1px 4px rgba(0,0,0,0.5)',
-                  }}
-                  className={`absolute font-bold pointer-events-none whitespace-nowrap ${overlayPosClass}`}
-                >
-                  {text}
-                </span>
-              )}
-              {mode === 'image' && logoPreviewUrl && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <Move className="w-3.5 h-3.5" />
+                Drag watermark to move · drag top handle to rotate
+              </span>
+              <span>
+                X {Math.round(posX * 100)}% · Y {Math.round(posY * 100)}% · {rotation}°
+              </span>
+            </div>
+            <div className="flex justify-center bg-secondary/40 rounded-md px-4 py-10 overflow-hidden">
+              <div
+                ref={stageRef}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                onKeyDown={handleOverlayKeyDown}
+                tabIndex={0}
+                role="application"
+                aria-label="Watermark placement preview. Use arrow keys to move and [ or ] keys to rotate; hold Shift for larger steps."
+                className={`relative inline-block rounded border border-border select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  isDragging ? 'cursor-grabbing' : 'cursor-grab'
+                }`}
+              >
                 <img
-                  src={logoPreviewUrl}
-                  alt="Logo overlay preview"
-                  style={{ width: `${logoScale}%`, opacity }}
-                  className={`absolute h-auto pointer-events-none ${overlayPosClass}`}
+                  src={previewUrl}
+                  alt="Watermark live preview"
+                  draggable={false}
+                  className="max-h-[360px] w-auto block rounded pointer-events-none"
                 />
-              )}
+                {hasVisibleWatermark && (
+                  <div
+                    style={{
+                      left: `${posX * 100}%`,
+                      top: `${posY * 100}%`,
+                      transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+                      width: mode === 'image' ? `${logoScale}%` : undefined,
+                    }}
+                    className={`group absolute rounded-sm transition-[box-shadow] ${
+                      isDragging || isRotating
+                        ? 'ring-1 ring-primary ring-offset-2 ring-offset-transparent'
+                        : 'ring-1 ring-dashed ring-white/55 hover:ring-primary/90'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onPointerDown={handleRotatePointerDown}
+                      onPointerMove={handleRotatePointerMove}
+                      onPointerUp={handleRotatePointerUp}
+                      onPointerCancel={handleRotatePointerUp}
+                      title="Drag to rotate watermark"
+                      aria-label="Drag to rotate watermark"
+                      className="absolute -top-9 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-background/95 border border-primary text-foreground shadow-sm flex items-center justify-center cursor-grab active:cursor-grabbing touch-none hover:bg-primary hover:text-primary-foreground transition-colors"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                    </button>
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-2 left-1/2 -translate-x-1/2 w-px h-2 bg-primary/80 pointer-events-none"
+                    />
+                    {mode === 'text' ? (
+                      <span
+                        style={{
+                          color: textColor,
+                          opacity,
+                          fontSize: `${previewFontSize}px`,
+                          lineHeight: 1,
+                          textShadow: '0 1px 4px rgba(0,0,0,0.45)',
+                        }}
+                        className="block px-1 py-0.5 font-bold font-sans pointer-events-none whitespace-nowrap"
+                      >
+                        {text}
+                      </span>
+                    ) : (
+                      <img
+                        src={logoPreviewUrl}
+                        alt="Logo overlay preview"
+                        draggable={false}
+                        style={{ opacity }}
+                        className="block w-full h-auto pointer-events-none"
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -222,8 +386,12 @@ const ImageWatermarkTool = () => {
               <button
                 key={m}
                 type="button"
-                onClick={() => setMode(m)}
-                className={`px-3.5 py-1.5 text-xs font-mono rounded-sm transition-colors ${
+                aria-pressed={mode === m}
+                onClick={() => {
+                  setMode(m);
+                  if (error) setError('');
+                }}
+                className={`min-h-[36px] px-3.5 py-1.5 text-xs font-mono rounded-sm transition-colors ${
                   mode === m ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
@@ -239,7 +407,10 @@ const ImageWatermarkTool = () => {
                 <input
                   type="text"
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    if (error) setError('');
+                  }}
                   className="w-full h-10 px-3 text-sm bg-background border border-border rounded-md"
                 />
               </div>
@@ -251,12 +422,13 @@ const ImageWatermarkTool = () => {
                     min={10}
                     max={200}
                     value={fontSize}
-                    onChange={(e) => setFontSize(Math.max(10, parseInt(e.target.value, 10) || 24))}
+                    onChange={(e) => setFontSize(Math.max(10, Math.min(200, parseInt(e.target.value, 10) || 24)))}
                     className="w-full h-10 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
                   />
                   <input
                     type="color"
                     value={textColor}
+                    aria-label="Watermark text color"
                     onChange={(e) => setTextColor(e.target.value)}
                     className="h-10 w-12 p-1 bg-background border border-border rounded-md cursor-pointer"
                   />
@@ -270,7 +442,10 @@ const ImageWatermarkTool = () => {
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    setLogoFile(e.target.files?.[0] ?? null);
+                    if (error) setError('');
+                  }}
                   className="text-xs font-mono file:mr-3 file:px-3 file:py-1.5 file:rounded file:border file:border-border file:bg-background file:text-foreground cursor-pointer"
                 />
               </div>
@@ -293,39 +468,72 @@ const ImageWatermarkTool = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <span className="text-xs font-mono text-muted-foreground block">Position</span>
+              <span className="text-xs font-mono text-muted-foreground block">
+                Position {position === 'custom' ? '(Custom drag)' : ''}
+              </span>
               <div className="flex flex-wrap gap-1.5">
-                {POSITIONS.map((p) => (
+                {POSITIONS.map(([id, preset]) => (
                   <button
-                    key={p.id}
+                    key={id}
                     type="button"
-                    onClick={() => setPosition(p.id)}
-                    className={`px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
-                      position === p.id
+                    aria-pressed={position === id}
+                    onClick={() => handlePresetClick(id)}
+                    className={`min-h-[36px] px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
+                      position === id
                         ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
                         : 'bg-background text-muted-foreground border-border hover:text-foreground'
                     }`}
                   >
-                    {p.label}
+                    {preset.label}
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs font-mono">
-                <span className="text-muted-foreground">Opacity</span>
-                <span className="font-semibold text-foreground">{Math.round(opacity * 100)}%</span>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs font-mono">
+                  <span className="text-muted-foreground">Opacity</span>
+                  <span className="font-semibold text-foreground">{Math.round(opacity * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={opacity}
+                  onChange={(e) => setOpacity(parseFloat(e.target.value))}
+                  className="w-full accent-lime-600 cursor-pointer"
+                />
               </div>
-              <input
-                type="range"
-                min={0.1}
-                max={1}
-                step={0.05}
-                value={opacity}
-                onChange={(e) => setOpacity(parseFloat(e.target.value))}
-                className="w-full accent-lime-600 cursor-pointer"
-              />
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                  <span className="text-muted-foreground">Rotation</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-foreground">{rotation}°</span>
+                    {rotation !== 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setRotation(0)}
+                        className="px-2 py-0.5 text-[11px] rounded border border-border bg-background text-muted-foreground hover:text-foreground transition-colors"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={1}
+                  value={rotation}
+                  aria-label="Watermark rotation angle in degrees"
+                  onChange={(e) => setRotation(parseInt(e.target.value, 10))}
+                  className="w-full accent-lime-600 cursor-pointer"
+                />
+              </div>
             </div>
           </div>
 
@@ -339,8 +547,9 @@ const ImageWatermarkTool = () => {
                 <button
                   key={fmt.id}
                   type="button"
+                  aria-pressed={outputMime === fmt.id}
                   onClick={() => setOutputMime(fmt.id)}
-                  className={`px-3 py-1.5 text-xs font-mono rounded-sm transition-colors ${
+                  className={`min-h-[36px] px-3 py-1.5 text-xs font-mono rounded-sm transition-colors ${
                     outputMime === fmt.id ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -353,7 +562,7 @@ const ImageWatermarkTool = () => {
               type="button"
               disabled={isProcessing}
               onClick={handleApply}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <Stamp className="w-4 h-4 mr-1.5" />
               {isProcessing ? 'Applying...' : 'Apply Watermark'}

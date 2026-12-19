@@ -41,14 +41,15 @@ const AudioVolumeTool = () => {
             onChange={(e) => setGainDb(parseInt(e.target.value, 10))}
             className="w-full accent-lime-600"
           />
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
             {DB_PRESETS.map((db) => (
               <button
                 key={db}
                 type="button"
+                aria-pressed={gainDb === db}
                 disabled={processing}
                 onClick={() => setGainDb(db)}
-                className={`px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
+                className={`min-h-[40px] px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
                   gainDb === db
                     ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
                     : 'bg-card text-muted-foreground border-border hover:text-foreground'
@@ -58,6 +59,11 @@ const AudioVolumeTool = () => {
               </button>
             ))}
           </div>
+          {gainDb >= 6 && (
+            <p className="text-xs font-mono text-amber-800 dark:text-amber-300">
+              Warning: High positive gain (+{gainDb} dB) may cause audio clipping or distortion on loud recordings.
+            </p>
+          )}
         </div>
       )}
     />

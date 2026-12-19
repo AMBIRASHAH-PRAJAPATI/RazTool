@@ -22,12 +22,13 @@ const VideoThumbnailTool = () => {
   const [dimensions, setDimensions] = useState({ w: 0, h: 0 });
   const [seekSec, setSeekSec] = useState(0);
   const [format, setFormat] = useState<'png' | 'jpeg'>('png');
+  const [jpgQuality, setJpgQuality] = useState(92);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const job = useToolJob<{ ext: 'png' | 'jpg' }>();
 
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${seekSec.toFixed(1)}:${format}`
+    ? `${sourceFile.name}:${sourceFile.size}:${seekSec.toFixed(1)}:${format}:${format === 'jpeg' ? jpgQuality : 'lossless'}`
     : '';
 
   useEffect(() => {
@@ -85,7 +86,7 @@ const VideoThumbnailTool = () => {
           canvas.toBlob(
             (b) => (b ? resolve(b) : reject(new Error('Failed to capture frame.'))),
             mime,
-            0.92
+            format === 'jpeg' ? jpgQuality / 100 : undefined
           );
         });
       },
@@ -148,9 +149,35 @@ const VideoThumbnailTool = () => {
           </div>
 
           <div className="p-4 rounded-md bg-background border border-border space-y-3">
-            <div className="flex justify-between text-xs font-mono">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
               <label htmlFor="thumb-seek" className="text-muted-foreground">Frame timestamp</label>
-              <span className="font-semibold text-foreground">{formatTimeSeconds(seekSec)}</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Step back 0.1 seconds"
+                  onClick={() => {
+                    const t = Math.max(0, Number((seekSec - 0.1).toFixed(1)));
+                    setSeekSec(t);
+                    if (videoRef.current) videoRef.current.currentTime = t;
+                  }}
+                  className="min-w-[40px] min-h-[36px] px-2 rounded border border-border bg-card hover:border-foreground/40 text-foreground"
+                >
+                  -0.1s
+                </button>
+                <span className="font-semibold text-foreground px-1.5">{formatTimeSeconds(seekSec)}</span>
+                <button
+                  type="button"
+                  aria-label="Step forward 0.1 seconds"
+                  onClick={() => {
+                    const t = Math.min(Math.max(0.1, duration), Number((seekSec + 0.1).toFixed(1)));
+                    setSeekSec(t);
+                    if (videoRef.current) videoRef.current.currentTime = t;
+                  }}
+                  className="min-w-[40px] min-h-[36px] px-2 rounded border border-border bg-card hover:border-foreground/40 text-foreground"
+                >
+                  +0.1s
+                </button>
+              </div>
             </div>
             <input
               id="thumb-seek"
@@ -166,6 +193,24 @@ const VideoThumbnailTool = () => {
               }}
               className="w-full accent-lime-600"
             />
+            {format === 'jpeg' && (
+              <div className="pt-2 border-t border-border/60 space-y-1">
+                <div className="flex justify-between text-xs font-mono">
+                  <label htmlFor="thumb-quality" className="text-muted-foreground">JPG quality</label>
+                  <span className="font-semibold text-foreground">{jpgQuality}%</span>
+                </div>
+                <input
+                  id="thumb-quality"
+                  type="range"
+                  min={50}
+                  max={100}
+                  step={2}
+                  value={jpgQuality}
+                  onChange={(e) => setJpgQuality(parseInt(e.target.value, 10))}
+                  className="w-full accent-lime-600"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">

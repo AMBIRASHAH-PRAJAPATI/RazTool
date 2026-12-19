@@ -79,8 +79,10 @@ const VideoCutterTool = () => {
             {/* Sliders */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <label htmlFor="vid-start" className="text-muted-foreground">Start</label>
+                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                  <label htmlFor="vid-start" className="text-muted-foreground">
+                    Start: <strong className="text-foreground">{formatTimeSeconds(startSec)}</strong>
+                  </label>
                   <button
                     type="button"
                     disabled={processing}
@@ -88,7 +90,7 @@ const VideoCutterTool = () => {
                       const cur = videoRef.current?.currentTime ?? 0;
                       setStartSec(Math.min(Number(cur.toFixed(1)), Math.max(0, endSec - 0.2)));
                     }}
-                    className="text-[11px] underline text-foreground hover:opacity-80"
+                    className="min-h-[36px] px-2.5 text-[11px] rounded border border-border bg-card text-foreground hover:border-foreground/40 transition-colors"
                   >
                     Set to playhead
                   </button>
@@ -107,8 +109,10 @@ const VideoCutterTool = () => {
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <label htmlFor="vid-end" className="text-muted-foreground">End</label>
+                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                  <label htmlFor="vid-end" className="text-muted-foreground">
+                    End: <strong className="text-foreground">{formatTimeSeconds(endSec)}</strong>
+                  </label>
                   <button
                     type="button"
                     disabled={processing}
@@ -116,7 +120,7 @@ const VideoCutterTool = () => {
                       const cur = videoRef.current?.currentTime ?? safeDur;
                       setEndSec(Math.max(Number(cur.toFixed(1)), Math.min(safeDur, startSec + 0.2)));
                     }}
-                    className="text-[11px] underline text-foreground hover:opacity-80"
+                    className="min-h-[36px] px-2.5 text-[11px] rounded border border-border bg-card text-foreground hover:border-foreground/40 transition-colors"
                   >
                     Set to playhead
                   </button>
@@ -135,9 +139,8 @@ const VideoCutterTool = () => {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-mono text-muted-foreground">Cut mode:</span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {[
                   { id: true, label: 'Frame-accurate (re-encode)' },
                   { id: false, label: 'Fast keyframe copy (MP4)' },
@@ -145,9 +148,10 @@ const VideoCutterTool = () => {
                   <button
                     key={String(opt.id)}
                     type="button"
+                    aria-pressed={accurateMode === opt.id}
                     disabled={processing}
                     onClick={() => setAccurateMode(opt.id)}
-                    className={`px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
+                    className={`min-h-[40px] px-3 py-1.5 text-xs font-mono rounded border transition-colors ${
                       accurateMode === opt.id
                         ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
                         : 'bg-card text-muted-foreground border-border hover:text-foreground'
@@ -168,7 +172,7 @@ const VideoCutterTool = () => {
                     el.play().catch(() => {});
                   }
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono rounded border border-border bg-card hover:border-foreground/40"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-1.5 text-xs font-mono rounded border border-border bg-card hover:border-foreground/40 shrink-0"
               >
                 <Play className="w-3.5 h-3.5" />
                 Play from start

@@ -8,6 +8,7 @@ import {
 } from '@/data/toolsCatalog';
 import { buildRouteMeta, SITE_URL } from '@/lib/seo';
 import FAQSection from '@/components/FAQSection';
+import NotFoundPage from '@/page/notFound';
 
 export function meta({ params }: { params: { slug?: string } }) {
   const tool = MEDIA_TOOLS.find((t) => t.slug === params.slug);
@@ -55,6 +56,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'image-watermark': lazy(() => import('@/components/tools/ImageWatermarkTool')),
   'image-filters': lazy(() => import('@/components/tools/ImageFiltersTool')),
   'image-transform': lazy(() => import('@/components/tools/ImageTransformTool')),
+  'image-frames': lazy(() => import('@/components/tools/ImageFramesTool')),
   'image-combine-split': lazy(() => import('@/components/tools/ImageCombineSplitTool')),
   'image-metadata': lazy(() => import('@/components/tools/ImageMetadataTool')),
 };
@@ -80,20 +82,7 @@ function ToolDetailPage() {
   const tool = MEDIA_TOOLS.find((t) => t.slug === slug);
 
   if (!tool) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
-        <h1 className="font-display text-3xl font-bold text-foreground">Tool not found</h1>
-        <p className="text-sm text-muted-foreground">
-          The requested tool route does not exist in the directory.
-        </p>
-        <Link
-          to="/tools"
-          className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-primary text-primary-foreground rounded-md border border-foreground/20"
-        >
-          Back to Tool Directory
-        </Link>
-      </div>
-    );
+    return <NotFoundPage />;
   }
 
   const workspace = renderWorkspace(tool.slug);
