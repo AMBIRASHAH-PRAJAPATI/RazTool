@@ -7,6 +7,7 @@ import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import { getVideoExtension, validateVideoFile } from '@/lib/videoUtils';
+import FilmstripTimeline from './FilmstripTimeline';
 import {
   ImageFileHeader,
   MediaDropzone,
@@ -137,6 +138,34 @@ const VideoToGifTool = () => {
               className="w-auto max-w-full max-h-[300px]"
             />
           </div>
+
+          {duration > 0 && (
+            <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-mono text-muted-foreground">
+                <span>GIF range</span>
+                <span className="font-semibold text-foreground">
+                  {formatTimeSeconds(startSec)} → {formatTimeSeconds(Math.min(duration, startSec + clipLength))} ({clipLength.toFixed(1)}s)
+                </span>
+              </div>
+              <FilmstripTimeline
+                src={previewUrl.url}
+                duration={duration}
+                mode="range"
+                startSec={startSec}
+                endSec={Math.min(duration, startSec + clipLength)}
+                minSpanSec={0.5}
+                maxSpanSec={15}
+                disabled={job.processing}
+                onRangeChange={(s, e) => {
+                  setStartSec(s);
+                  setClipLength(Math.max(0.5, Number((e - s).toFixed(1))));
+                }}
+                onSeek={(t) => {
+                  if (videoRef.current) videoRef.current.currentTime = t;
+                }}
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 rounded-md bg-background border border-border text-xs font-mono">
             <label className="space-y-1">

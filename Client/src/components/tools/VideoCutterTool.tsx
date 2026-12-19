@@ -3,6 +3,7 @@ import { Play, Scissors } from 'lucide-react';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 import { getVideoCodecArgs } from '@/lib/videoUtils';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
+import FilmstripTimeline from './FilmstripTimeline';
 
 const VideoCutterTool = () => {
   const [duration, setDuration] = useState(0);
@@ -55,8 +56,6 @@ const VideoCutterTool = () => {
       }}
       renderControls={({ meta, videoRef, processing }) => {
         const safeDur = Math.max(0.5, duration || meta.duration);
-        const leftPct = Math.min(100, (startSec / safeDur) * 100);
-        const widthPct = Math.max(2, ((endSec - startSec) / safeDur) * 100);
 
         return (
           <div className="space-y-4 p-4 rounded-md bg-background border border-border">
@@ -68,12 +67,22 @@ const VideoCutterTool = () => {
                   {formatTimeSeconds(startSec)} → {formatTimeSeconds(endSec)} ({formatTimeSeconds(endSec - startSec)})
                 </span>
               </div>
-              <div className="relative h-5 rounded bg-secondary border border-border overflow-hidden">
-                <div
-                  className="absolute top-0 bottom-0 bg-primary/70 border-x-2 border-foreground"
-                  style={{ left: `${leftPct}%`, width: `${Math.min(100 - leftPct, widthPct)}%` }}
-                />
-              </div>
+              <FilmstripTimeline
+                src={meta.previewUrl}
+                duration={safeDur}
+                mode="range"
+                startSec={startSec}
+                endSec={endSec}
+                minSpanSec={0.2}
+                disabled={processing}
+                onRangeChange={(s, e) => {
+                  setStartSec(s);
+                  setEndSec(e);
+                }}
+                onSeek={(t) => {
+                  if (videoRef.current) videoRef.current.currentTime = t;
+                }}
+              />
             </div>
 
             {/* Sliders */}
@@ -178,6 +187,12 @@ const VideoCutterTool = () => {
                 Play from start
               </button>
             </div>
+
+            <p className="text-[11px] font-mono text-muted-foreground pt-1 border-t border-border/60">
+              {accurateMode
+                ? 'Frame-accurate re-encoding cuts to the exact timestamp, but takes longer and can increase file size. Try Fast keyframe copy (MP4) to keep original size.'
+                : 'Fast keyframe copy (MP4) avoids re-encoding so original quality and file size are preserved; cut points snap to the nearest keyframe.'}
+            </p>
           </div>
         );
       }}

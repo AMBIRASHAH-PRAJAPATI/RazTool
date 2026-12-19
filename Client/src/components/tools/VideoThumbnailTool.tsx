@@ -6,6 +6,7 @@ import { formatTimeSeconds } from '@/lib/audioUtils';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import { validateVideoFile } from '@/lib/videoUtils';
+import FilmstripTimeline from './FilmstripTimeline';
 import {
   ImageFileHeader,
   MediaDropzone,
@@ -149,6 +150,18 @@ const VideoThumbnailTool = () => {
           </div>
 
           <div className="p-4 rounded-md bg-background border border-border space-y-3">
+            {duration > 0 && (
+              <FilmstripTimeline
+                src={previewUrl.url}
+                duration={duration}
+                mode="playhead"
+                currentTime={seekSec}
+                onSeek={(t) => {
+                  setSeekSec(t);
+                  if (videoRef.current) videoRef.current.currentTime = t;
+                }}
+              />
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
               <label htmlFor="thumb-seek" className="text-muted-foreground">Frame timestamp</label>
               <div className="flex items-center gap-1.5">
