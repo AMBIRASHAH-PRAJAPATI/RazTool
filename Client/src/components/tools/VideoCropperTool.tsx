@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Crop } from 'lucide-react';
+import { Crop, Play } from 'lucide-react';
 import { getVideoCodecArgs, makeEven } from '@/lib/videoUtils';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
+import CropCanvasOverlay from './CropCanvas';
 
 const ASPECT_PRESETS: { label: string; ratio: number | null }[] = [
   { label: 'Free', ratio: null },
@@ -75,29 +76,22 @@ const VideoCropperTool = () => {
         ...getVideoCodecArgs(outputFormat, 23),
         outputName,
       ]}
-      renderPreviewOverlay={() => {
-        const leftPct = (safeX / srcWidth) * 100;
-        const topPct = (safeY / srcHeight) * 100;
-        const widthPct = (safeW / srcWidth) * 100;
-        const heightPct = (safeH / srcHeight) * 100;
-        return (
-          <div className="absolute inset-0 pointer-events-none">
-            <div
-              className="absolute border-2 border-primary shadow-[0_0_0_9999px_rgba(0,0,0,0.55)]"
-              style={{
-                left: `${leftPct}%`,
-                top: `${topPct}%`,
-                width: `${widthPct}%`,
-                height: `${heightPct}%`,
-              }}
-            >
-              <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-primary text-primary-foreground rounded-xs">
-                {safeW}×{safeH}
-              </span>
-            </div>
-          </div>
-        );
-      }}
+      renderPreviewOverlay={() => (
+        <CropCanvasOverlay
+          mediaWidth={srcWidth}
+          mediaHeight={srcHeight}
+          crop={{ x: safeX, y: safeY, w: safeW, h: safeH }}
+          minSize={32}
+          evenPixels
+          onChange={(next) => {
+            setActivePreset('Free');
+            setCropX(next.x);
+            setCropY(next.y);
+            setCropW(next.w);
+            setCropH(next.h);
+          }}
+        />
+      )}
       renderControls={({ videoRef, processing }) => (
         <div className="p-4 rounded-md bg-background border border-border space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -127,8 +121,9 @@ const VideoCropperTool = () => {
                 if (el.paused) el.play().catch(() => {});
                 else el.pause();
               }}
-              className="text-xs font-mono underline text-foreground"
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 text-xs font-mono rounded border border-border bg-card hover:border-foreground/40 transition-colors"
             >
+              <Play className="w-3.5 h-3.5" />
               Play / Pause preview
             </button>
           </div>

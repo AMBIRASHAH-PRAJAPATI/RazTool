@@ -15,6 +15,7 @@ import {
   ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
+import CropCanvasOverlay from './CropCanvas';
 
 type AspectPreset = 'free' | '1:1' | '16:9' | '9:16' | '4:5';
 
@@ -150,15 +151,18 @@ const ImageCropperTool = () => {
           />
 
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <div className="relative inline-block overflow-hidden rounded border border-border">
-              <img src={previewUrl} alt="Crop preview" className="max-h-[300px] w-auto block" />
-              <div
-                className="absolute border-2 border-lime-400 bg-lime-400/15 pointer-events-none"
-                style={{
-                  left: `${(crop.x / dims.w) * 100}%`,
-                  top: `${(crop.y / dims.h) * 100}%`,
-                  width: `${(crop.w / dims.w) * 100}%`,
-                  height: `${(crop.h / dims.h) * 100}%`,
+            <div className="relative inline-block max-w-full overflow-hidden rounded border border-border">
+              <img src={previewUrl} alt="Crop preview" className="max-h-[320px] max-w-full w-auto block" />
+              <CropCanvasOverlay
+                mediaWidth={dims.w}
+                mediaHeight={dims.h}
+                crop={crop}
+                minSize={20}
+                disabled={isProcessing}
+                onChange={(next) => {
+                  setPreset('free');
+                  setClampNote('');
+                  setCrop(next);
                 }}
               />
             </div>
