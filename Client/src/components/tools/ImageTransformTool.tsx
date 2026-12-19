@@ -26,6 +26,41 @@ const normalizeAngle = (deg: number) => {
 
 const snapAngle15 = (deg: number) => normalizeAngle(Math.round(deg / 15) * 15);
 
+const snapCardinals = (deg: number) => {
+  const a = normalizeAngle(deg);
+  for (const target of [-180, -90, 0, 90, 180]) {
+    if (Math.abs(a - target) <= 2) return target;
+  }
+  return a;
+};
+
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  if (radius === 0) {
+    ctx.rect(x, y, w, h);
+    ctx.closePath();
+    return;
+  }
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
+
 const ImageTransformTool = () => {
   const {
     sourceFile,
@@ -47,18 +82,34 @@ const ImageTransformTool = () => {
   const [flipH, setFlipH] = useState(false);
   const [flipV, setFlipV] = useState(false);
   const [circleCrop, setCircleCrop] = useState(false);
-  const [cornerRadius, setCornerRadius] = useState(0);
-  const [borderSize, setBorderSize] = useState(0);
+  const [cornerRadiusPct, setCornerRadiusPct] = useState(0);
+  const [borderPct, setBorderPct] = useState(0);
   const [borderColor, setBorderColor] = useState('#ffffff');
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
   const [isRotating, setIsRotating] = useState(false);
+  const [previewImgSize, setPreviewImgSize] = useState({ w: 0, h: 0 });
 
   const previewRef = useRef<HTMLDivElement | null>(null);
+  const previewImgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    const el = previewImgRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      setPreviewImgSize({ w: el.clientWidth || rect.width, h: el.clientHeight || rect.height });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [previewUrl, circleCrop]);
 
   const isFreeAngle = Math.abs(rotation % 90) !== 0;
-  const effectiveMime = circleCrop || cornerRadius > 0 ? 'image/png' : outputMime;
+  const effectiveMime = circleCrop || cornerRadiusPct > 0 ? 'image/png' : outputMime;
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${rotation}:${flipH}:${flipV}:${circleCrop}:${cornerRadius}:${borderSize}:${borderColor}:${effectiveMime}`
+    ? `${sourceFile.name}:${sourceFile.size}:${rotation}:${flipH}:${flipV}:${circleCrop}:${cornerRadiusPct}:${borderPct}:${borderColor}:${effectiveMime}`
     : '';
 
   useEffect(() => {
@@ -71,8 +122,8 @@ const ImageTransformTool = () => {
       setFlipH(false);
       setFlipV(false);
       setCircleCrop(false);
-      setCornerRadius(0);
-      setBorderSize(0);
+      setCornerRadiusPct(0);
+      setBorderPct(0);
     });
 
   const updateRotationFromPointer = (clientX: number, clientY: number, snap: boolean) => {
@@ -82,7 +133,7 @@ const ImageTransformTool = () => {
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     const raw = (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI + 90;
-    setRotation(snap ? snapAngle15(raw) : normalizeAngle(raw));
+    setRotation(snap ? snapAngle15(raw) : snapCardinals(raw));
   };
 
   const handleRotatePointerDown = (e: PointerEvent<HTMLButtonElement>) => {
@@ -119,7 +170,7 @@ const ImageTransformTool = () => {
   };
 
   const handleExport = async () => {
-    const usePng = circleCrop || cornerRadius > 0 ? 'image/png' : outputMime;
+    const usePng = circleCrop || cornerRadiusPct > 0 ? 'image/png' : outputMime;
     const blob = await exportImage(
       usePng,
       0.92,
@@ -127,58 +178,62 @@ const ImageTransformTool = () => {
         const rad = (rotation * Math.PI) / 180;
         const absCos = Math.abs(Math.cos(rad));
         const absSin = Math.abs(Math.sin(rad));
-        const rotW = Math.max(1, Math.round(img.naturalWidth * absCos + img.naturalHeight * absSin));
-        const rotH = Math.max(1, Math.round(img.naturalWidth * absSin + img.naturalHeight * absCos));
+        const srcW = img.naturalWidth;
+        const srcH = img.naturalHeight;
+        const minSide = Math.min(srcW, srcH);
+        const borderPx = Math.round((minSide * borderPct) / 100);
 
-        const contentW = circleCrop ? Math.min(img.naturalWidth, img.naturalHeight) : rotW;
-        const contentH = circleCrop ? Math.min(img.naturalWidth, img.naturalHeight) : rotH;
-        const totalW = contentW + borderSize * 2;
-        const totalH = contentH + borderSize * 2;
+        if (circleCrop) {
+          const contentSide = minSide;
+          const totalSide = contentSide + borderPx * 2;
+          const { canvas, ctx } = createOutputCanvas(totalSide, totalSide, false);
+
+          if (borderPx > 0) {
+            ctx.fillStyle = borderColor;
+            ctx.beginPath();
+            ctx.arc(totalSide / 2, totalSide / 2, totalSide / 2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(totalSide / 2, totalSide / 2, contentSide / 2, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.translate(totalSide / 2, totalSide / 2);
+          ctx.rotate(rad);
+          ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+          ctx.drawImage(img, -srcW / 2, -srcH / 2, srcW, srcH);
+          ctx.restore();
+          return canvas;
+        }
+
+        const innerR = Math.min((minSide * cornerRadiusPct) / 100, srcW / 2, srcH / 2);
+        const cardW = srcW + borderPx * 2;
+        const cardH = srcH + borderPx * 2;
+        const outerR = Math.min(innerR + borderPx, cardW / 2, cardH / 2);
+        const totalW = Math.max(1, Math.round(cardW * absCos + cardH * absSin));
+        const totalH = Math.max(1, Math.round(cardW * absSin + cardH * absCos));
 
         const { canvas, ctx } = createOutputCanvas(
           totalW,
           totalH,
-          borderSize === 0 && usePng === 'image/jpeg'
+          borderPx === 0 && usePng === 'image/jpeg'
         );
 
-        if (borderSize > 0) {
-          ctx.fillStyle = borderColor;
-          if (circleCrop) {
-            ctx.beginPath();
-            ctx.arc(totalW / 2, totalH / 2, totalW / 2, 0, Math.PI * 2);
-            ctx.fill();
-          } else {
-            ctx.fillRect(0, 0, totalW, totalH);
-          }
-        }
-
         ctx.save();
-        if (circleCrop) {
-          ctx.beginPath();
-          ctx.arc(totalW / 2, totalH / 2, contentW / 2, 0, Math.PI * 2);
-          ctx.clip();
-        } else if (cornerRadius > 0) {
-          const r = Math.min(cornerRadius, contentW / 2, contentH / 2);
-          const x = borderSize;
-          const y = borderSize;
-          ctx.beginPath();
-          ctx.moveTo(x + r, y);
-          ctx.lineTo(x + contentW - r, y);
-          ctx.quadraticCurveTo(x + contentW, y, x + contentW, y + r);
-          ctx.lineTo(x + contentW, y + contentH - r);
-          ctx.quadraticCurveTo(x + contentW, y + contentH, x + contentW - r, y + contentH);
-          ctx.lineTo(x + r, y + contentH);
-          ctx.quadraticCurveTo(x, y + contentH, x, y + contentH - r);
-          ctx.lineTo(x, y + r);
-          ctx.quadraticCurveTo(x, y, x + r, y);
-          ctx.closePath();
-          ctx.clip();
-        }
-
         ctx.translate(totalW / 2, totalH / 2);
         ctx.rotate(rad);
+
+        if (borderPx > 0) {
+          ctx.fillStyle = borderColor;
+          traceRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, outerR);
+          ctx.fill();
+        }
+
+        traceRoundedRect(ctx, -srcW / 2, -srcH / 2, srcW, srcH, innerR);
+        ctx.clip();
         ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
-        ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+        ctx.drawImage(img, -srcW / 2, -srcH / 2, srcW, srcH);
         ctx.restore();
         return canvas;
       },
@@ -194,9 +249,18 @@ const ImageTransformTool = () => {
       setFlipH(false);
       setFlipV(false);
       setCircleCrop(false);
-      setCornerRadius(0);
-      setBorderSize(0);
+      setCornerRadiusPct(0);
+      setBorderPct(0);
     });
+
+  const srcMinSide = Math.min(dims.w, dims.h);
+  const actualCornerPx = Math.round((srcMinSide * cornerRadiusPct) / 100);
+  const actualBorderPx = Math.round((srcMinSide * borderPct) / 100);
+  const previewMinSide = circleCrop
+    ? 220
+    : Math.min(previewImgSize.w || 220, previewImgSize.h || 220);
+  const previewInnerR = (previewMinSide * cornerRadiusPct) / 100;
+  const previewBorderPx = (previewMinSide * borderPct) / 100;
 
   return (
     <div className="space-y-5">
@@ -234,7 +298,7 @@ const ImageTransformTool = () => {
               </span>
             </div>
 
-            <div className="flex justify-center bg-secondary/40 rounded-md px-4 py-12 overflow-hidden">
+            <div className="flex justify-center bg-secondary/40 rounded-md px-10 py-14 overflow-hidden">
               <div
                 ref={previewRef}
                 tabIndex={0}
@@ -267,24 +331,27 @@ const ImageTransformTool = () => {
 
                 <div
                   style={{
-                    borderRadius: circleCrop ? '9999px' : `${cornerRadius}px`,
-                    border: borderSize > 0 ? `${Math.min(20, borderSize)}px solid ${borderColor}` : undefined,
+                    borderRadius: circleCrop ? '9999px' : `${previewInnerR + previewBorderPx}px`,
+                    padding: previewBorderPx > 0 ? `${previewBorderPx}px` : undefined,
+                    backgroundColor: previewBorderPx > 0 ? borderColor : undefined,
                   }}
-                  className={`overflow-hidden flex items-center justify-center ring-1 ${
+                  className={`flex items-center justify-center ring-1 ${
                     isRotating ? 'ring-primary' : 'ring-dashed ring-foreground/30'
-                  } ${circleCrop ? 'w-[220px] h-[220px] aspect-square' : 'max-h-[240px]'}`}
+                  } ${circleCrop ? 'w-[220px] h-[220px] aspect-square box-content' : ''}`}
                 >
                   <img
+                    ref={previewImgRef}
                     src={previewUrl}
                     alt="Transform preview"
                     draggable={false}
                     style={{
+                      borderRadius: circleCrop ? '9999px' : `${previewInnerR}px`,
                       transform: `scaleX(${flipH ? -1 : 1}) scaleY(${flipV ? -1 : 1})`,
                     }}
                     className={
                       circleCrop
                         ? 'w-full h-full object-cover pointer-events-none'
-                        : 'max-h-[240px] w-auto block pointer-events-none'
+                        : 'max-h-[220px] max-w-[220px] w-auto h-auto block pointer-events-none'
                     }
                   />
                 </div>
@@ -385,22 +452,30 @@ const ImageTransformTool = () => {
             <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
               <div className="flex justify-between text-xs font-mono">
                 <span className="text-muted-foreground">Corner radius</span>
-                <span>{circleCrop ? 'Circle' : `${cornerRadius}px`}</span>
+                <span>
+                  {circleCrop
+                    ? 'Circle'
+                    : `${cornerRadiusPct}%${srcMinSide > 0 && cornerRadiusPct > 0 ? ` (${actualCornerPx}px)` : ''}`}
+                </span>
               </div>
               <input
                 type="range"
                 min={0}
-                max={200}
+                max={50}
+                step={1}
                 disabled={circleCrop}
-                value={cornerRadius}
-                onChange={(e) => setCornerRadius(parseInt(e.target.value, 10))}
+                value={cornerRadiusPct}
+                aria-label="Corner radius percentage"
+                onChange={(e) => setCornerRadiusPct(parseInt(e.target.value, 10))}
                 className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
               />
             </div>
 
             <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
               <div className="flex items-center justify-between text-xs font-mono">
-                <span className="text-muted-foreground">Border / padding ({borderSize}px)</span>
+                <span className="text-muted-foreground">
+                  Border / padding ({borderPct}%{srcMinSide > 0 && borderPct > 0 ? ` · ${actualBorderPx}px` : ''})
+                </span>
                 <input
                   type="color"
                   value={borderColor}
@@ -412,9 +487,11 @@ const ImageTransformTool = () => {
               <input
                 type="range"
                 min={0}
-                max={80}
-                value={borderSize}
-                onChange={(e) => setBorderSize(parseInt(e.target.value, 10))}
+                max={20}
+                step={0.5}
+                value={borderPct}
+                aria-label="Border width percentage"
+                onChange={(e) => setBorderPct(parseFloat(e.target.value))}
                 className="w-full accent-lime-600 cursor-pointer"
               />
             </div>
@@ -427,7 +504,7 @@ const ImageTransformTool = () => {
                 { id: 'image/jpeg', label: 'JPG' },
                 { id: 'image/webp', label: 'WEBP' },
               ] as const).map((fmt) => {
-                const lockedToPng = (circleCrop || cornerRadius > 0) && fmt.id !== 'image/png';
+                const lockedToPng = (circleCrop || cornerRadiusPct > 0) && fmt.id !== 'image/png';
                 return (
                   <button
                     key={fmt.id}
