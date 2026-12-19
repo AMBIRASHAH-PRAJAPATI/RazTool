@@ -56,6 +56,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'image-watermark': lazy(() => import('@/components/tools/ImageWatermarkTool')),
   'image-filters': lazy(() => import('@/components/tools/ImageFiltersTool')),
   'image-transform': lazy(() => import('@/components/tools/ImageTransformTool')),
+  'image-frames': lazy(() => import('@/components/tools/ImageFramesTool')),
   'image-combine-split': lazy(() => import('@/components/tools/ImageCombineSplitTool')),
   'image-metadata': lazy(() => import('@/components/tools/ImageMetadataTool')),
 };
