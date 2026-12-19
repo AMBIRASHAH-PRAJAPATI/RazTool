@@ -85,6 +85,8 @@ const ImageTransformTool = () => {
   const [cornerRadiusPct, setCornerRadiusPct] = useState(0);
   const [borderPct, setBorderPct] = useState(0);
   const [borderColor, setBorderColor] = useState('#ffffff');
+  const [strokePct, setStrokePct] = useState(0);
+  const [strokeColor, setStrokeColor] = useState('#141413');
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
   const [isRotating, setIsRotating] = useState(false);
   const [previewImgSize, setPreviewImgSize] = useState({ w: 0, h: 0 });
@@ -109,7 +111,7 @@ const ImageTransformTool = () => {
   const isFreeAngle = Math.abs(rotation % 90) !== 0;
   const effectiveMime = circleCrop || cornerRadiusPct > 0 ? 'image/png' : outputMime;
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${rotation}:${flipH}:${flipV}:${circleCrop}:${cornerRadiusPct}:${borderPct}:${borderColor}:${effectiveMime}`
+    ? `${sourceFile.name}:${sourceFile.size}:${rotation}:${flipH}:${flipV}:${circleCrop}:${cornerRadiusPct}:${borderPct}:${borderColor}:${strokePct}:${strokeColor}:${effectiveMime}`
     : '';
 
   useEffect(() => {
@@ -124,6 +126,7 @@ const ImageTransformTool = () => {
       setCircleCrop(false);
       setCornerRadiusPct(0);
       setBorderPct(0);
+      setStrokePct(0);
     });
 
   const updateRotationFromPointer = (clientX: number, clientY: number, snap: boolean) => {
@@ -182,16 +185,17 @@ const ImageTransformTool = () => {
         const srcH = img.naturalHeight;
         const minSide = Math.min(srcW, srcH);
         const borderPx = Math.round((minSide * borderPct) / 100);
+        const strokePx = Math.round((minSide * strokePct) / 100);
 
         if (circleCrop) {
           const contentSide = minSide;
-          const totalSide = contentSide + borderPx * 2;
+          const totalSide = contentSide + borderPx * 2 + strokePx * 2;
           const { canvas, ctx } = createOutputCanvas(totalSide, totalSide, false);
 
           if (borderPx > 0) {
             ctx.fillStyle = borderColor;
             ctx.beginPath();
-            ctx.arc(totalSide / 2, totalSide / 2, totalSide / 2, 0, Math.PI * 2);
+            ctx.arc(totalSide / 2, totalSide / 2, totalSide / 2 - strokePx, 0, Math.PI * 2);
             ctx.fill();
           }
 
@@ -204,20 +208,30 @@ const ImageTransformTool = () => {
           ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
           ctx.drawImage(img, -srcW / 2, -srcH / 2, srcW, srcH);
           ctx.restore();
+
+          if (strokePx > 0) {
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = strokePx;
+            ctx.beginPath();
+            ctx.arc(totalSide / 2, totalSide / 2, totalSide / 2 - strokePx / 2, 0, Math.PI * 2);
+            ctx.stroke();
+          }
           return canvas;
         }
 
         const innerR = Math.min((minSide * cornerRadiusPct) / 100, srcW / 2, srcH / 2);
-        const cardW = srcW + borderPx * 2;
-        const cardH = srcH + borderPx * 2;
-        const outerR = Math.min(innerR + borderPx, cardW / 2, cardH / 2);
+        const padW = srcW + borderPx * 2;
+        const padH = srcH + borderPx * 2;
+        const cardW = padW + strokePx * 2;
+        const cardH = padH + strokePx * 2;
+        const padR = Math.min(innerR + borderPx, padW / 2, padH / 2);
         const totalW = Math.max(1, Math.round(cardW * absCos + cardH * absSin));
         const totalH = Math.max(1, Math.round(cardW * absSin + cardH * absCos));
 
         const { canvas, ctx } = createOutputCanvas(
           totalW,
           totalH,
-          borderPx === 0 && usePng === 'image/jpeg'
+          borderPx === 0 && strokePx === 0 && usePng === 'image/jpeg'
         );
 
         ctx.save();
@@ -226,14 +240,30 @@ const ImageTransformTool = () => {
 
         if (borderPx > 0) {
           ctx.fillStyle = borderColor;
-          traceRoundedRect(ctx, -cardW / 2, -cardH / 2, cardW, cardH, outerR);
+          traceRoundedRect(ctx, -padW / 2, -padH / 2, padW, padH, padR);
           ctx.fill();
         }
 
         traceRoundedRect(ctx, -srcW / 2, -srcH / 2, srcW, srcH, innerR);
+        ctx.save();
         ctx.clip();
         ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
         ctx.drawImage(img, -srcW / 2, -srcH / 2, srcW, srcH);
+        ctx.restore();
+
+        if (strokePx > 0) {
+          ctx.strokeStyle = strokeColor;
+          ctx.lineWidth = strokePx;
+          traceRoundedRect(
+            ctx,
+            -padW / 2 - strokePx / 2,
+            -padH / 2 - strokePx / 2,
+            padW + strokePx,
+            padH + strokePx,
+            padR + strokePx / 2
+          );
+          ctx.stroke();
+        }
         ctx.restore();
         return canvas;
       },
@@ -251,16 +281,19 @@ const ImageTransformTool = () => {
       setCircleCrop(false);
       setCornerRadiusPct(0);
       setBorderPct(0);
+      setStrokePct(0);
     });
 
   const srcMinSide = Math.min(dims.w, dims.h);
   const actualCornerPx = Math.round((srcMinSide * cornerRadiusPct) / 100);
   const actualBorderPx = Math.round((srcMinSide * borderPct) / 100);
+  const actualStrokePx = Math.round((srcMinSide * strokePct) / 100);
   const previewMinSide = circleCrop
     ? 220
     : Math.min(previewImgSize.w || 220, previewImgSize.h || 220);
   const previewInnerR = (previewMinSide * cornerRadiusPct) / 100;
   const previewBorderPx = (previewMinSide * borderPct) / 100;
+  const previewStrokePx = (previewMinSide * strokePct) / 100;
 
   return (
     <div className="space-y-5">
@@ -331,9 +364,12 @@ const ImageTransformTool = () => {
 
                 <div
                   style={{
-                    borderRadius: circleCrop ? '9999px' : `${previewInnerR + previewBorderPx}px`,
+                    borderRadius: circleCrop
+                      ? '9999px'
+                      : `${previewInnerR + previewBorderPx + previewStrokePx}px`,
                     padding: previewBorderPx > 0 ? `${previewBorderPx}px` : undefined,
                     backgroundColor: previewBorderPx > 0 ? borderColor : undefined,
+                    border: previewStrokePx > 0 ? `${previewStrokePx}px solid ${strokeColor}` : undefined,
                   }}
                   className={`flex items-center justify-center ring-1 ${
                     isRotating ? 'ring-primary' : 'ring-dashed ring-foreground/30'
@@ -448,7 +484,7 @@ const ImageTransformTool = () => {
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
               <div className="flex justify-between text-xs font-mono">
                 <span className="text-muted-foreground">Corner radius</span>
@@ -474,12 +510,12 @@ const ImageTransformTool = () => {
             <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
               <div className="flex items-center justify-between text-xs font-mono">
                 <span className="text-muted-foreground">
-                  Border / padding ({borderPct}%{srcMinSide > 0 && borderPct > 0 ? ` · ${actualBorderPx}px` : ''})
+                  Padding ({borderPct}%{srcMinSide > 0 && borderPct > 0 ? ` · ${actualBorderPx}px` : ''})
                 </span>
                 <input
                   type="color"
                   value={borderColor}
-                  aria-label="Border color"
+                  aria-label="Padding color"
                   onChange={(e) => setBorderColor(e.target.value)}
                   className="h-8 w-10 p-0.5 bg-card border border-border rounded cursor-pointer"
                 />
@@ -490,8 +526,33 @@ const ImageTransformTool = () => {
                 max={20}
                 step={0.5}
                 value={borderPct}
-                aria-label="Border width percentage"
+                aria-label="Padding width percentage"
                 onChange={(e) => setBorderPct(parseFloat(e.target.value))}
+                className="w-full accent-lime-600 cursor-pointer"
+              />
+            </div>
+
+            <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-muted-foreground">
+                  Border ({strokePct}%{srcMinSide > 0 && strokePct > 0 ? ` · ${actualStrokePx}px` : ''})
+                </span>
+                <input
+                  type="color"
+                  value={strokeColor}
+                  aria-label="Border outline color"
+                  onChange={(e) => setStrokeColor(e.target.value)}
+                  className="h-8 w-10 p-0.5 bg-card border border-border rounded cursor-pointer"
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={5}
+                step={0.25}
+                value={strokePct}
+                aria-label="Border outline width percentage"
+                onChange={(e) => setStrokePct(parseFloat(e.target.value))}
                 className="w-full accent-lime-600 cursor-pointer"
               />
             </div>
