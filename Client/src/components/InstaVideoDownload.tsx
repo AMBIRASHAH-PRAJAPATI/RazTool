@@ -111,6 +111,11 @@ function InstagramVideoDownloader() {
       placeholder="https://www.instagram.com/reel/..."
       initialUrl={initialUrlParam}
       complianceNote="Use official Instagram save or account export features where available. Only download public media you own or have permission to save."
+      validateUrl={(raw) =>
+        isValidInstagramUrl(raw)
+          ? null
+          : 'Enter a valid public Instagram link (/p/, /reel/, /reels/, or /tv/).'
+      }
       onSearch={getContent}
       loading={loading}
     >

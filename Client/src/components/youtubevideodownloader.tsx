@@ -39,6 +39,23 @@ const CARD_ICONS: Record<YouTubeMode, typeof Video> = {
   'video-only': Film,
 };
 
+function validateYoutubeUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.toLowerCase();
+    const isYt =
+      host === 'youtu.be' ||
+      host === 'youtube.com' ||
+      host.endsWith('.youtube.com');
+    if (!isYt || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+      return 'Enter a valid YouTube link (youtube.com or youtu.be).';
+    }
+    return null;
+  } catch {
+    return 'Enter a full YouTube URL starting with https://';
+  }
+}
+
 function YouTubeVideoDownloader() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialToolParam = (searchParams.get('tool') as YouTubeMode) || 'all';
@@ -104,6 +121,7 @@ function YouTubeVideoDownloader() {
         placeholder={activeCard.placeholder}
         initialUrl={initialUrlParam}
         complianceNote="Consider using official YouTube downloads or YouTube Premium subscriptions where available. Only download videos or audio you own or are authorized to save."
+        validateUrl={validateYoutubeUrl}
         onSearch={getContent}
         loading={loading}
       >

@@ -11,11 +11,11 @@ export default function HomeWorkflowAndFaq() {
       <section className="border-y border-border bg-secondary/45 py-16 lg:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
           <div className="lg:col-span-7 space-y-6">
-            <div>
+            <div className="text-center sm:text-left">
               <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
                 03 / Workflow
               </span>
-              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground mt-1.5">
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground mt-1.5 text-balance">
                 How RazTool Works
               </h2>
             </div>
@@ -79,14 +79,14 @@ export default function HomeWorkflowAndFaq() {
 
       <section id="upcoming" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-16 lg:pt-20">
         <div className="border border-border rounded-lg bg-card overflow-hidden">
-          <div className="p-6 sm:p-7 border-b border-border">
+          <div className="p-6 sm:p-7 border-b border-border text-center sm:text-left">
             <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
               04 / Releases &amp; Future Plans
             </span>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1 text-balance">
               Phases &amp; Upcoming Features
             </h2>
-            <p className="text-sm text-muted-foreground mt-1">
+            <p className="text-sm text-muted-foreground mt-1 text-pretty">
               See what tools are live in your browser today and what upcoming features are planned next.
             </p>
           </div>
@@ -156,11 +156,11 @@ export default function HomeWorkflowAndFaq() {
           </div>
 
           <div className="lg:col-span-7">
-            <div className="mb-6">
+            <div className="mb-6 text-center sm:text-left">
               <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
                 05 / FAQ
               </span>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1 text-balance">
                 Common Questions
               </h2>
             </div>

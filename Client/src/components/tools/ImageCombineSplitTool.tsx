@@ -418,6 +418,33 @@ const ImageCombineSplitTool = () => {
                 onFileSelected={handleSplitFileSelected}
               />
 
+              {splitPreviewUrl && (
+                <div className="flex justify-center bg-secondary/40 rounded-md p-3">
+                  <div className="relative inline-block max-w-full overflow-hidden rounded border border-border">
+                    <img src={splitPreviewUrl} alt="Split grid preview" className="max-h-[280px] max-w-full w-auto block" />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 grid pointer-events-none"
+                      style={{
+                        gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+                        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {Array.from({ length: totalTiles }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          className="border border-primary/90 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.35)] flex items-center justify-center"
+                        >
+                          <span className="text-[10px] font-mono font-semibold px-1 rounded bg-black/55 text-white">
+                            {idx + 1}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
                 <div className="space-y-1">
                   <label className="text-xs font-mono text-muted-foreground block">Rows (1–6)</label>

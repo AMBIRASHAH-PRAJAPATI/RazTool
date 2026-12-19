@@ -29,16 +29,16 @@ export default function HomeToolsOverview() {
     <>
       <section className="border-y border-border bg-secondary/45 py-16 lg:py-20" id="popular-tools">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 text-center sm:text-left">
             <div>
               <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
                 01 / Curated Utilities
               </span>
-              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground mt-1.5">
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground mt-1.5 text-balance">
                 Popular Tools
               </h2>
             </div>
-            <p className="text-sm text-muted-foreground max-w-md">
+            <p className="text-sm text-muted-foreground max-w-md mx-auto sm:mx-0 text-pretty">
               Focused single-task tools with transparent execution labels. Never fake progress or hidden uploads.
             </p>
           </div>
@@ -89,16 +89,16 @@ export default function HomeToolsOverview() {
       </section>
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-16 lg:py-20" id="categories">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 text-center sm:text-left">
           <div>
             <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
               02 / Directory
             </span>
-            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground mt-1.5">
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground mt-1.5 text-balance">
               Browse by Category
             </h2>
           </div>
-          <Link to="/tools" className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground hover:underline">
+          <Link to="/tools" className="inline-flex items-center justify-center sm:justify-start gap-1.5 min-h-[40px] text-sm font-semibold text-foreground hover:underline">
             <span>View full tool directory</span>
             <ArrowRight className="w-4 h-4" />
           </Link>

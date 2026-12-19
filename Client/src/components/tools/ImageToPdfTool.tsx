@@ -15,13 +15,23 @@ import {
 interface ImageItem {
   id: string;
   file: File;
+  thumbUrl: string;
 }
 
 const ImageToPdfTool = () => {
   const [images, setImages] = useState<ImageItem[]>([]);
   const [pageSize, setPageSize] = useState<PdfPageSize>('a4');
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const imagesRef = useRef<ImageItem[]>([]);
   const job = useToolJob<{ pageCount: number }>();
+
+  imagesRef.current = images;
+
+  useEffect(() => {
+    return () => {
+      imagesRef.current.forEach((item) => URL.revokeObjectURL(item.thumbUrl));
+    };
+  }, []);
 
   const settingsKey = `${images.map((i) => `${i.id}:${i.file.size}`).join('|')}::${pageSize}`;
 
@@ -43,11 +53,16 @@ const ImageToPdfTool = () => {
         job.setError(`"${file.name}": Empty file.`);
         return;
       }
-      next.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2)}`, file });
+      next.push({
+        id: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
+        file,
+        thumbUrl: URL.createObjectURL(file),
+      });
     }
 
     const total = [...images, ...next].reduce((acc, item) => acc + item.file.size, 0);
     if (total > MAX_MEDIA_FILE_BYTES) {
+      next.forEach((item) => URL.revokeObjectURL(item.thumbUrl));
       job.setError('Total image size exceeds the 250 MB browser safety limit.');
       return;
     }
@@ -98,6 +113,7 @@ const ImageToPdfTool = () => {
   const handleReset = () => {
     job.clearResult();
     job.setError('');
+    images.forEach((item) => URL.revokeObjectURL(item.thumbUrl));
     setImages([]);
   };
 
@@ -170,14 +186,21 @@ const ImageToPdfTool = () => {
             {images.map((item, idx) => (
               <li key={item.id} className="px-3 py-2 flex items-center justify-between gap-2">
                 <div className="min-w-0 flex items-center gap-2.5">
-                  <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-secondary border border-border shrink-0">
-                    P{idx + 1}
-                  </span>
+                  <img
+                    src={item.thumbUrl}
+                    alt={`Page ${idx + 1} thumbnail`}
+                    className="w-11 h-11 rounded object-cover border border-border bg-secondary shrink-0"
+                  />
                   <div className="min-w-0">
-                    <p className="text-xs font-mono font-medium text-foreground truncate" title={item.file.name}>
-                      {item.file.name}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">{formatBytes(item.file.size)}</p>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-secondary border border-border shrink-0">
+                        P{idx + 1}
+                      </span>
+                      <p className="text-xs font-mono font-medium text-foreground truncate" title={item.file.name}>
+                        {item.file.name}
+                      </p>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">{formatBytes(item.file.size)}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -203,7 +226,10 @@ const ImageToPdfTool = () => {
                     type="button"
                     aria-label={`Remove ${item.file.name}`}
                     disabled={job.processing}
-                    onClick={() => setImages((prev) => prev.filter((x) => x.id !== item.id))}
+                    onClick={() => {
+                      URL.revokeObjectURL(item.thumbUrl);
+                      setImages((prev) => prev.filter((x) => x.id !== item.id));
+                    }}
                     className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-destructive/10 text-destructive"
                   >
                     <Trash2 className="w-4 h-4" />
