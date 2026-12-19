@@ -15,6 +15,7 @@ interface RouteMetaInput {
 export function buildRouteMeta({ title, description, path, noIndex = false }: RouteMetaInput): MetaDescriptor[] {
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const canonicalUrl = `${SITE_URL}${normalizedPath === '/' ? '/' : normalizedPath}`;
+  const ogImageUrl = `${SITE_URL}/og-image.png`;
 
   return [
     { title },
@@ -26,8 +27,13 @@ export function buildRouteMeta({ title, description, path, noIndex = false }: Ro
     { property: 'og:title', content: title },
     { property: 'og:description', content: description },
     { property: 'og:url', content: canonicalUrl },
-    { name: 'twitter:card', content: 'summary' },
+    { property: 'og:image', content: ogImageUrl },
+    { property: 'og:image:width', content: '1200' },
+    { property: 'og:image:height', content: '630' },
+    { property: 'og:image:alt', content: 'RazTool — Browser-first media utilities' },
+    { name: 'twitter:card', content: 'summary_large_image' },
     { name: 'twitter:title', content: title },
     { name: 'twitter:description', content: description },
+    { name: 'twitter:image', content: ogImageUrl },
   ];
 }
