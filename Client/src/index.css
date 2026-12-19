@@ -34,6 +34,7 @@
 }
 
 :root {
+  color-scheme: light;
   --radius: 0.5rem;
   --background: #f7f6f2;
   --foreground: #141413;
@@ -58,6 +59,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: #111210;
   --foreground: #f4f3ee;
   --card: #191b18;
@@ -66,17 +68,17 @@
   --popover-foreground: #f4f3ee;
   --primary: #a3e635;
   --primary-foreground: #111210;
-  --secondary: #232621;
+  --secondary: #252923;
   --secondary-foreground: #f4f3ee;
-  --muted: #232621;
-  --muted-foreground: #a3a299;
-  --accent: #273612;
+  --muted: #252923;
+  --muted-foreground: #b4b3aa;
+  --accent: #2b3d14;
   --accent-foreground: #d9f99d;
-  --destructive: #ef4444;
-  --border: #2e312b;
-  --input: #2e312b;
+  --destructive: #f87171;
+  --border: #3a3e36;
+  --input: #3a3e36;
   --ring: #a3e635;
-  --lime-surface: #273612;
+  --lime-surface: #2b3d14;
   --lime-ink: #d9f99d;
 }
 
@@ -103,6 +105,15 @@
   select:not(:disabled),
   a[href] {
     cursor: pointer;
+  }
+
+  :is(a, button, input, select, textarea, [role="button"]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  input[type="range"] {
+    min-height: 36px;
   }
 }
 

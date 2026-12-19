@@ -33,9 +33,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <Links />
       </head>
       <body suppressHydrationWarning>
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-md focus:bg-primary focus:text-primary-foreground focus:font-semibold focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
         <div className="min-h-screen flex flex-col bg-background text-foreground">
           <Navbar />
-          <main className="flex-1">{children}</main>
+          <main id="main-content" className="flex-1">{children}</main>
           <Footer />
         </div>
         <ScrollRestoration />
@@ -62,11 +68,11 @@ export function ErrorBoundary({ error }: { error: unknown }) {
     <section className="max-w-3xl mx-auto px-4 py-20 text-center space-y-4">
       <h1 className="text-3xl font-bold font-display">{heading}</h1>
       <p className="text-muted-foreground">{message}</p>
-      <div className="pt-2 flex justify-center gap-3">
-        <Link to="/" className="px-4 py-2 rounded-md border text-sm font-medium hover:bg-muted">
+      <div className="pt-2 grid grid-cols-1 sm:inline-grid sm:grid-cols-2 gap-3 max-w-sm mx-auto">
+        <Link to="/" className="min-h-[44px] inline-flex items-center justify-center px-4 py-2 rounded-md border border-border bg-card text-sm font-medium hover:bg-muted">
           Go Home
         </Link>
-        <Link to="/tools" className="px-4 py-2 rounded-md bg-primary text-primary-foreground text-sm font-medium">
+        <Link to="/tools" className="min-h-[44px] inline-flex items-center justify-center px-4 py-2 rounded-md bg-primary text-primary-foreground border border-foreground/20 text-sm font-semibold">
           Browse Tools
         </Link>
       </div>
