@@ -1,0 +1,17 @@
+{
+  "name": "RazTool — Browser Media Utilities",
+  "short_name": "RazTool",
+  "description": "Local-first audio, video, image, and PDF tools that run directly in your browser.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f6f2",
+  "theme_color": "#141413",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

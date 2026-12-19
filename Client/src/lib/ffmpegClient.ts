@@ -9,16 +9,23 @@ const FFMPEG_CDN_BASES = [
   'https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm',
 ];
 
-async function createAndLoadFFmpeg(): Promise<FFmpeg> {
+async function createAndLoadFFmpeg(onStatus?: (message: string) => void): Promise<FFmpeg> {
   const ffmpeg = new FFmpeg();
   const customBase = (import.meta.env.VITE_FFMPEG_BASE_URL || '').trim().replace(/\/$/, '');
   const bases = customBase ? [customBase, ...FFMPEG_CDN_BASES] : FFMPEG_CDN_BASES;
 
   let lastError: unknown;
-  for (const base of bases) {
+  for (let i = 0; i < bases.length; i++) {
+    const base = bases[i];
     try {
+      if (i === 0) {
+        onStatus?.('Downloading FFmpeg.wasm engine (first use only, cached by browser)...');
+      } else {
+        onStatus?.(`Primary engine source unavailable — trying fallback source (${i + 1}/${bases.length})...`);
+      }
       const coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
       const wasmURL = await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm');
+      onStatus?.('Initializing local media engine...');
       await ffmpeg.load({ coreURL, wasmURL });
       ffmpegInstance = ffmpeg;
       return ffmpeg;
@@ -27,16 +34,20 @@ async function createAndLoadFFmpeg(): Promise<FFmpeg> {
     }
   }
 
-  throw lastError instanceof Error ? lastError : new Error('Failed to load FFmpeg core');
+  throw lastError instanceof Error
+    ? new Error(`Could not load FFmpeg.wasm from any source (${lastError.message}). Check your connection and retry.`)
+    : new Error('Could not load FFmpeg.wasm from any source. Check your connection and retry.');
 }
 
-export async function getFFmpeg(): Promise<FFmpeg> {
+export async function getFFmpeg(onStatus?: (message: string) => void): Promise<FFmpeg> {
   if (ffmpegInstance?.loaded) return ffmpegInstance;
   if (!loadPromise) {
-    loadPromise = createAndLoadFFmpeg().catch((err) => {
+    loadPromise = createAndLoadFFmpeg(onStatus).catch((err) => {
       loadPromise = null;
       throw err;
     });
+  } else {
+    onStatus?.('Waiting for FFmpeg.wasm engine...');
   }
   return loadPromise;
 }
@@ -90,8 +101,7 @@ export async function runFFmpegJob({
     throw new Error('No input file provided.');
   }
 
-  onStatus?.('Loading FFmpeg.wasm engine...');
-  const ffmpeg = await getFFmpeg();
+  const ffmpeg = await getFFmpeg(onStatus);
 
   const progressHandler = ({ progress }: { progress: number }) => {
     if (Number.isFinite(progress)) {
