@@ -21,14 +21,24 @@ export type JobStatus = 'idle' | 'processing' | 'ready' | 'stale' | 'error';
 export function formatFriendlyProcessingError(raw: unknown, fallback = 'Processing failed. Please try again.'): string {
   const msg = raw instanceof Error ? raw.message : typeof raw === 'string' ? raw : '';
   if (!msg) return fallback;
+  if (/out of memory|memory access out of bounds|cannot allocate/i.test(msg)) {
+    return 'Browser memory ran out while processing this file. Try a smaller file or lower output resolution.';
+  }
+  if (/matches no streams|does not contain any stream|stream specifier.*a/i.test(msg)) {
+    return 'One of the input files is missing a required audio or video track. If merging videos without sound, switch Audio handling to "Video only".';
+  }
+  if (/invalid data found|moov atom not found/i.test(msg)) {
+    return 'The input file appears corrupted or uses an unsupported container/codec.';
+  }
   if (/ffmpeg exited with code/i.test(msg)) {
-    return 'The media engine could not encode this file with the selected settings. Try a lower bitrate or another output format.';
+    const colonIdx = msg.indexOf(':');
+    const detail = colonIdx !== -1 ? msg.slice(colonIdx + 1).trim() : '';
+    return detail
+      ? `The media engine could not process this file (${detail.slice(0, 220)}).`
+      : 'The media engine could not encode this file with the selected settings. Try a lower bitrate or another output format.';
   }
   if (/failed to fetch|networkerror|load failed/i.test(msg)) {
     return 'Could not download the local media engine (FFmpeg.wasm). Check your connection and try again.';
-  }
-  if (/out of memory|memory access out of bounds/i.test(msg)) {
-    return 'Browser memory ran out while processing this file. Try a smaller file or lower output resolution.';
   }
   return msg;
 }

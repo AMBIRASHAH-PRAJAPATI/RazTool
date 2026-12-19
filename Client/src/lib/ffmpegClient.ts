@@ -163,7 +163,16 @@ export async function runFFmpegJob({
     }
   };
 
+  const recentLogs: string[] = [];
+  const logHandler = ({ message }: { message: string }) => {
+    const line = message?.trim();
+    if (!line) return;
+    recentLogs.push(line);
+    if (recentLogs.length > 15) recentLogs.shift();
+  };
+
   ffmpeg.on('progress', progressHandler);
+  ffmpeg.on('log', logHandler);
   try {
     onStatus?.(
       fileList.length > 1
@@ -177,7 +186,13 @@ export async function runFFmpegJob({
     onStatus?.('Processing media locally...');
     const exitCode = await ffmpeg.exec(args);
     if (exitCode !== 0) {
-      throw new Error(`FFmpeg exited with code ${exitCode}`);
+      const detail = recentLogs
+        .filter((l) => !/^frame=|^size=/i.test(l))
+        .slice(-4)
+        .join(' | ');
+      throw new Error(
+        detail ? `FFmpeg exited with code ${exitCode}: ${detail}` : `FFmpeg exited with code ${exitCode}`
+      );
     }
 
     const data = await ffmpeg.readFile(outputName);
@@ -189,6 +204,7 @@ export async function runFFmpegJob({
     return new Blob([copy.buffer], { type: outputMime });
   } finally {
     ffmpeg.off('progress', progressHandler);
+    ffmpeg.off('log', logHandler);
     for (const item of fileList) {
       await ffmpeg.deleteFile(item.name).catch(() => {});
     }
