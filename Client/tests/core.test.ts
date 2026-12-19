@@ -40,7 +40,7 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   }
 
   assert.equal(summary.localCount, MEDIA_TOOLS.filter((t) => t.processingMode === 'browser').length);
-  assert.ok(summary.localCount >= 31, `Expected at least 31 local browser tools, got ${summary.localCount}`);
+  assert.ok(summary.localCount >= 32, `Expected at least 32 local browser tools, got ${summary.localCount}`);
 });
 
 test('audio codec args keep M4A faststart and Vorbis VBR quality safe', () => {
