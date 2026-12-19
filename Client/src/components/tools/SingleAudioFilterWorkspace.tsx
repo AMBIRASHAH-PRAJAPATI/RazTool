@@ -53,7 +53,7 @@ interface SingleAudioFilterWorkspaceProps {
   }) => React.ReactNode;
 }
 
-const DEFAULT_FORMATS: AudioOutputFormat[] = ['mp3', 'wav', 'aac', 'ogg'];
+const DEFAULT_FORMATS: AudioOutputFormat[] = ['mp3', 'wav', 'aac', 'ogg', 'flac'];
 
 const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
   actionLabel,
@@ -203,7 +203,7 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-3 border-t border-border">
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Output format</span>
-              <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
+              <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
                 {formats.map((fmt) => (
                   <button
                     key={fmt}

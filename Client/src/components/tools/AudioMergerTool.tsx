@@ -44,7 +44,7 @@ function readAudioDuration(file: File): Promise<number | undefined> {
   });
 }
 
-const MERGE_FORMATS: AudioOutputFormat[] = ['mp3', 'wav', 'aac', 'ogg'];
+const MERGE_FORMATS: AudioOutputFormat[] = ['mp3', 'wav', 'aac', 'ogg', 'flac'];
 
 const AudioMergerTool = () => {
   const [tracks, setTracks] = useState<TrackItem[]>([]);
@@ -290,7 +290,7 @@ const AudioMergerTool = () => {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-1">
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Output format</span>
-              <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
+              <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
                 {MERGE_FORMATS.map((fmt) => (
                   <button
                     key={fmt}
