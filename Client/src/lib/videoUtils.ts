@@ -32,7 +32,11 @@ export function makeEven(value: number): number {
   return Math.max(2, even);
 }
 
-export function getVideoCodecArgs(format: VideoOutputFormat, crf = 23): string[] {
+export function getVideoCodecArgs(
+  format: VideoOutputFormat,
+  crf = 23,
+  preset: 'ultrafast' | 'superfast' | 'veryfast' = 'ultrafast'
+): string[] {
   if (format === 'webm') {
     return ['-c:v', 'libvpx', '-b:v', '1200k', '-deadline', 'realtime', '-cpu-used', '4', '-c:a', 'libvorbis'];
   }
@@ -40,7 +44,7 @@ export function getVideoCodecArgs(format: VideoOutputFormat, crf = 23): string[]
     '-c:v',
     'libx264',
     '-preset',
-    'ultrafast',
+    preset,
     '-crf',
     String(crf),
     '-pix_fmt',

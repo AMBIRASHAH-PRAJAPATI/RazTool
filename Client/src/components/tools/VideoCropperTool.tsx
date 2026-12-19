@@ -20,6 +20,7 @@ const VideoCropperTool = () => {
   const [cropW, setCropW] = useState(640);
   const [cropH, setCropH] = useState(360);
   const [activePreset, setActivePreset] = useState<string>('Free');
+  const [smallerFile, setSmallerFile] = useState(true);
 
   const handleLoaded = (meta: LoadedVideoMeta) => {
     const w = makeEven(meta.width);
@@ -66,14 +67,14 @@ const VideoCropperTool = () => {
       actionIcon={<Crop className="w-4 h-4 mr-1.5" />}
       outputSuffix={`crop_${safeW}x${safeH}`}
       formats={['mp4', 'webm']}
-      settingsKey={`${safeX}:${safeY}:${safeW}:${safeH}`}
+      settingsKey={`${safeX}:${safeY}:${safeW}:${safeH}:${smallerFile}`}
       onVideoLoaded={handleLoaded}
       buildFFmpegArgs={({ inputName, outputName, outputFormat }) => [
         '-i',
         inputName,
         '-vf',
         `crop=${safeW}:${safeH}:${safeX}:${safeY}`,
-        ...getVideoCodecArgs(outputFormat, 23),
+        ...getVideoCodecArgs(outputFormat, smallerFile ? 28 : 23, 'superfast'),
         outputName,
       ]}
       renderPreviewOverlay={() => (
@@ -206,6 +207,33 @@ const VideoCropperTool = () => {
                 className="w-full accent-lime-600"
               />
             </label>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-border/60">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {[
+                { id: true, label: 'Smaller file (CRF 28)' },
+                { id: false, label: 'Higher quality (CRF 23)' },
+              ].map((opt) => (
+                <button
+                  key={String(opt.id)}
+                  type="button"
+                  aria-pressed={smallerFile === opt.id}
+                  disabled={processing}
+                  onClick={() => setSmallerFile(opt.id)}
+                  className={`min-h-[40px] px-3 py-1.5 text-xs font-mono rounded border transition-colors ${
+                    smallerFile === opt.id
+                      ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
+                      : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] font-mono text-muted-foreground">
+              Cropping pixels always requires re-encoding (FFmpeg cannot combine crop with stream copy / Fast keyframe copy). Smaller file (CRF 28 + superfast) keeps MP4 size down; Higher quality (CRF 23) produces sharper output at a larger size.
+            </p>
           </div>
         </div>
       )}
