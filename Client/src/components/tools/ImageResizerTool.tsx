@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, Lock, Maximize2, Unlock } from 'lucide-react';
+import { AlertTriangle, Download, Lock, Maximize2, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
@@ -123,6 +123,11 @@ const ImageResizerTool = () => {
   };
 
   const handleReset = () => reset(() => setDimNotice(''));
+
+  const isUpscaling = origDims.w > 0 && origDims.h > 0 && (targetW > origDims.w || targetH > origDims.h);
+  const outputIsLarger = Boolean(
+    sourceFile && resultSnapshot && resultSnapshot.size > sourceFile.size * 1.1
+  );
 
   return (
     <div className="space-y-5">
@@ -265,6 +270,15 @@ const ImageResizerTool = () => {
             </div>
           )}
 
+          {isUpscaling && (
+            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-start gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Upscaling above {origDims.w}×{origDims.h} increases file size without adding real detail.
+              </span>
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
               {([
@@ -310,6 +324,14 @@ const ImageResizerTool = () => {
             sizeBytes={resultSnapshot.size}
             onReset={handleReset}
           />
+          {outputIsLarger && (
+            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Resized {resultSnapshot.ext.toUpperCase()} ({formatBytes(resultSnapshot.size)}) is larger than the original ({formatBytes(sourceFile.size)}). Try WebP or JPG for a smaller file.
+              </span>
+            </div>
+          )}
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Resized preview" className="max-h-[280px] w-auto rounded border border-border" />
           </div>
