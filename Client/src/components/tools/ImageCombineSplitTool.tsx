@@ -10,6 +10,7 @@ import {
   validateImageFile,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { buildZipBlob } from '@/lib/zipBuilder';
 import {
   ImageFileHeader,
   MediaDropzone,
@@ -38,7 +39,17 @@ const ImageCombineSplitTool = () => {
   const [combinedBlob, setCombinedBlob] = useState<Blob | null>(null);
   const [combinedUrl, setCombinedUrl] = useState('');
   const [combinedExt, setCombinedExt] = useState('png');
+  const [combinePreviews, setCombinePreviews] = useState<string[]>([]);
+  const [isZipping, setIsZipping] = useState(false);
   const addInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const urls = files.map((f) => URL.createObjectURL(f));
+    setCombinePreviews(urls);
+    return () => {
+      urls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [files]);
 
   // Split state
   const [splitFile, setSplitFile] = useState<File | null>(null);
@@ -200,6 +211,23 @@ const ImageCombineSplitTool = () => {
     }
   };
 
+  const handleDownloadAllZip = async () => {
+    if (!splitFile || tiles.length === 0) return;
+    setIsZipping(true);
+    setError('');
+    try {
+      const base = stripExtension(splitFile.name);
+      const zipBlob = await buildZipBlob(
+        tiles.map((t) => ({ name: `${base}_tile_${t.index}.png`, blob: t.blob }))
+      );
+      downloadBlob(zipBlob, `${base}_tiles_${rows}x${cols}.zip`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not build ZIP archive.');
+    } finally {
+      setIsZipping(false);
+    }
+  };
+
   const totalTiles = rows * cols;
 
   return (
@@ -266,34 +294,70 @@ const ImageCombineSplitTool = () => {
             </div>
 
             {files.length > 0 && (
-              <div className="divide-y divide-border border border-border rounded-md bg-background">
-                {files.map((f, i) => (
-                  <div key={`${f.name}-${i}`} className="px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono">
-                    <span className="truncate text-foreground">
-                      {i + 1}. {f.name} ({formatBytes(f.size)})
+              <>
+                <div className="divide-y divide-border border border-border rounded-md bg-background">
+                  {files.map((f, i) => (
+                    <div key={`${f.name}-${i}`} className="px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono">
+                      <div className="min-w-0 flex items-center gap-2.5">
+                        {combinePreviews[i] && (
+                          <img
+                            src={combinePreviews[i]}
+                            alt=""
+                            className="w-10 h-10 object-cover rounded border border-border shrink-0"
+                          />
+                        )}
+                        <span className="truncate text-foreground">
+                          {i + 1}. {f.name} ({formatBytes(f.size)})
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button type="button" aria-label={`Move ${f.name} up`} onClick={() => moveFile(i, -1)} disabled={i === 0} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
+                          <ArrowUp className="w-4 h-4" />
+                        </button>
+                        <button type="button" aria-label={`Move ${f.name} down`} onClick={() => moveFile(i, 1)} disabled={i === files.length - 1} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
+                          <ArrowDown className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${f.name}`}
+                          onClick={() => {
+                            clearCombineResult();
+                            setFiles((prev) => prev.filter((_, idx) => idx !== i));
+                          }}
+                          className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary text-destructive"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {combinePreviews.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-mono text-muted-foreground block">
+                      Arrangement preview ({direction})
                     </span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button type="button" aria-label={`Move ${f.name} up`} onClick={() => moveFile(i, -1)} disabled={i === 0} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
-                        <ArrowUp className="w-4 h-4" />
-                      </button>
-                      <button type="button" aria-label={`Move ${f.name} down`} onClick={() => moveFile(i, 1)} disabled={i === files.length - 1} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
-                        <ArrowDown className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${f.name}`}
-                        onClick={() => {
-                          clearCombineResult();
-                          setFiles((prev) => prev.filter((_, idx) => idx !== i));
-                        }}
-                        className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary text-destructive"
+                    <div className="overflow-x-auto rounded-md border border-border bg-secondary/40 p-3 flex justify-center">
+                      <div
+                        className={`inline-flex ${direction === 'vertical' ? 'flex-col' : 'flex-row'} items-start rounded border border-border/60 p-1`}
+                        style={{ gap: `${Math.min(20, Math.round(gap * 0.5))}px`, backgroundColor: bgColor }}
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                        {combinePreviews.map((url, idx) => (
+                          <img
+                            key={idx}
+                            src={url}
+                            alt={`Preview item ${idx + 1}`}
+                            className={`${
+                              direction === 'vertical' ? 'max-w-[200px] max-h-[84px]' : 'max-h-[96px] max-w-[140px]'
+                            } w-auto h-auto block object-contain`}
+                          />
+                        ))}
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
+                )}
+              </>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
@@ -485,22 +549,38 @@ const ImageCombineSplitTool = () => {
               </div>
 
               {tiles.length > 0 && splitFile && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-3 border-t border-border">
-                  {tiles.map((t) => (
-                    <div key={t.index} className="border border-border rounded-md p-2 bg-background space-y-2 text-center">
-                      <img src={t.url} alt={`Tile ${t.index}`} className="w-full h-24 object-contain rounded" />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="w-full text-xs"
-                        onClick={() => downloadBlob(t.blob, `${stripExtension(splitFile.name)}_tile_${t.index}.png`)}
-                      >
-                        <Download className="w-3 h-3 mr-1" />
-                        Tile {t.index}
-                      </Button>
-                    </div>
-                  ))}
+                <div className="space-y-3 pt-3 border-t border-border">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-mono text-muted-foreground">
+                      {tiles.length} {tiles.length === 1 ? 'tile' : 'tiles'} ready
+                    </span>
+                    <Button
+                      type="button"
+                      disabled={isZipping}
+                      onClick={handleDownloadAllZip}
+                      className="min-h-[40px] bg-foreground text-background hover:opacity-90 text-xs"
+                    >
+                      <Download className="w-3.5 h-3.5 mr-1.5" />
+                      {isZipping ? 'Packing ZIP...' : `Download all (${tiles.length} PNGs as ZIP)`}
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                    {tiles.map((t) => (
+                      <div key={t.index} className="border border-border rounded-md p-2 bg-background space-y-2 text-center">
+                        <img src={t.url} alt={`Tile ${t.index}`} className="w-full h-24 object-contain rounded" />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="w-full text-xs"
+                          onClick={() => downloadBlob(t.blob, `${stripExtension(splitFile.name)}_tile_${t.index}.png`)}
+                        >
+                          <Download className="w-3 h-3 mr-1" />
+                          Tile {t.index}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
