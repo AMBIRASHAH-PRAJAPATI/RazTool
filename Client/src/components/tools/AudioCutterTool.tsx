@@ -21,6 +21,7 @@ import {
   ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
+import WaveformEditor from './WaveformEditor';
 
 const AudioCutterTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
@@ -36,7 +37,6 @@ const AudioCutterTool = () => {
   const [decoding, setDecoding] = useState(false);
   const job = useToolJob<{ format: 'mp3' | 'wav' }>();
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const sourceNodeRef = useRef<AudioBufferSourceNode | null>(null);
 
@@ -64,31 +64,6 @@ const AudioCutterTool = () => {
       audioCtxRef.current?.close().catch(() => {});
     };
   }, []);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !audioBuffer || peaks.length === 0) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const width = canvas.width;
-    const height = canvas.height;
-    ctx.clearRect(0, 0, width, height);
-
-    const startRatio = startTime / audioBuffer.duration;
-    const endRatio = endTime / audioBuffer.duration;
-    const barWidth = width / peaks.length;
-
-    peaks.forEach((peak, idx) => {
-      const ratio = idx / peaks.length;
-      const inRange = ratio >= startRatio && ratio <= endRatio;
-      const barHeight = Math.max(4, peak * (height - 18));
-      const x = idx * barWidth;
-      const y = (height - barHeight) / 2;
-      ctx.fillStyle = inRange ? '#84cc16' : '#94a3b8';
-      ctx.fillRect(x + 1, y, Math.max(1.5, barWidth - 2), barHeight);
-    });
-  }, [peaks, startTime, endTime, audioBuffer]);
 
   const handleFileSelected = async (file: File) => {
     const err = validateAudioFile(file);
@@ -237,52 +212,21 @@ const AudioCutterTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          <div className="bg-background border border-border rounded-md p-4">
-            <canvas ref={canvasRef} width={760} height={116} className="w-full h-28" />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs font-mono">
-                <label htmlFor="cutter-start" className="text-muted-foreground">Start</label>
-                <span className="font-semibold text-foreground">{formatTimeSeconds(startTime)}</span>
-              </div>
-              <input
-                id="cutter-start"
-                type="range"
-                min={0}
-                max={Math.max(0, Number((endTime - 0.2).toFixed(1)))}
-                step={0.1}
-                value={startTime}
-                disabled={job.processing}
-                onChange={(e) => {
-                  stopPreview();
-                  setStartTime(parseFloat(e.target.value));
-                }}
-                className="w-full accent-lime-600"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs font-mono">
-                <label htmlFor="cutter-end" className="text-muted-foreground">End</label>
-                <span className="font-semibold text-foreground">{formatTimeSeconds(endTime)}</span>
-              </div>
-              <input
-                id="cutter-end"
-                type="range"
-                min={Math.min(audioBuffer.duration, Number((startTime + 0.2).toFixed(1)))}
-                max={audioBuffer.duration}
-                step={0.1}
-                value={endTime}
-                disabled={job.processing}
-                onChange={(e) => {
-                  stopPreview();
-                  setEndTime(parseFloat(e.target.value));
-                }}
-                className="w-full accent-lime-600"
-              />
-            </div>
-          </div>
+          <WaveformEditor
+            peaks={peaks}
+            duration={audioBuffer.duration}
+            startSec={startTime}
+            endSec={endTime}
+            minGapSec={0.2}
+            disabled={job.processing}
+            tone="primary"
+            selectionLabel="Selection"
+            onScrubStart={stopPreview}
+            onChange={(nextStart, nextEnd) => {
+              setStartTime(nextStart);
+              setEndTime(nextEnd);
+            }}
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
             <label className="text-xs space-y-1">

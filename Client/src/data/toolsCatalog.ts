@@ -116,8 +116,8 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     ],
     steps: [
       'Select or drop an audio file into the workspace.',
-      'Use the Start and End range sliders to select your cut range.',
-      'Click Preview Selection to verify your cut and optional fade-in/out.',
+      'Drag the Start/End waveform handles or enter exact times in seconds.',
+      'Click Preview to verify your cut and optional fade-in/out.',
       'Choose MP3 or WAV and export directly to your device.',
     ],
     faqs: [
