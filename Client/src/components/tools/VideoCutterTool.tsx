@@ -23,6 +23,7 @@ const VideoCutterTool = () => {
       actionIcon={<Scissors className="w-4 h-4 mr-1.5" />}
       outputSuffix="trimmed"
       formats={['mp4', 'webm']}
+      settingsKey={`${startSec.toFixed(1)}:${endSec.toFixed(1)}:${accurateMode}`}
       onVideoLoaded={handleLoaded}
       buildFFmpegArgs={({ inputName, outputName, outputFormat }) => {
         const clipDuration = Math.max(0.2, endSec - startSec);

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { ArrowDown, ArrowUp, Download, Film, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Download, Film, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { MAX_MEDIA_FILE_BYTES } from '@/lib/audioUtils';
+import { MAX_MEDIA_FILE_BYTES, formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
+import { useToolJob } from '@/lib/useToolJob';
 import {
   getVideoCodecArgs,
   getVideoExtension,
@@ -11,6 +12,7 @@ import {
 } from '@/lib/videoUtils';
 import {
   ProcessingStatusBar,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -32,36 +34,25 @@ const VideoMergerTool = () => {
   const [clips, setClips] = useState<ClipItem[]>([]);
   const [resolutionId, setResolutionId] = useState('720p');
   const [includeAudio, setIncludeAudio] = useState(true);
-  const [processing, setProcessing] = useState(false);
-  const [statusText, setStatusText] = useState('');
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState('');
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const job = useToolJob<{ resolutionId: string }>();
 
-  const [resultUrl, setResultUrl] = useState('');
-  const [resultSize, setResultSize] = useState(0);
-
-  const clearResult = () => {
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setResultSize(0);
-  };
+  const totalInputBytes = clips.reduce((acc, c) => acc + c.file.size, 0);
+  const settingsKey = `${clips.map((c) => `${c.id}:${c.file.size}`).join('|')}::${resolutionId}::${includeAudio}`;
 
   useEffect(() => {
-    return () => {
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [resultUrl]);
+    job.syncSettingsKey(settingsKey);
+  }, [job.syncSettingsKey, settingsKey]);
 
   const handleAddFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    clearResult();
-    setError('');
+    job.setError('');
 
     const next: ClipItem[] = [];
     for (const file of Array.from(files)) {
       const err = validateVideoFile(file);
       if (err) {
-        setError(`${file.name}: ${err}`);
+        job.setError(`"${file.name}": ${err}`);
         return;
       }
       next.push({ id: `${Date.now()}_${Math.random().toString(36).slice(2)}`, file });
@@ -69,7 +60,7 @@ const VideoMergerTool = () => {
 
     const totalSize = [...clips, ...next].reduce((acc, c) => acc + c.file.size, 0);
     if (totalSize > MAX_MEDIA_FILE_BYTES) {
-      setError('Combined clip size exceeds the 250 MB browser memory limit.');
+      job.setError('Combined clip size exceeds the 250 MB browser memory limit.');
       return;
     }
 
@@ -88,105 +79,112 @@ const VideoMergerTool = () => {
   };
 
   const removeClip = (id: string) => {
-    clearResult();
     setClips((prev) => prev.filter((c) => c.id !== id));
   };
 
   const handleMerge = async () => {
     if (clips.length < 2) {
-      setError('Add at least 2 video clips to merge.');
+      job.setError('Add at least 2 video clips to merge.');
       return;
     }
-    clearResult();
-    setError('');
-    setProcessing(true);
-    setProgress(null);
-    setStatusText('Loading FFmpeg.wasm engine...');
 
-    try {
-      const ts = Date.now();
-      const inputs = clips.map((c, idx) => ({
-        file: c.file,
-        name: `vmerge_${ts}_${idx}.${getVideoExtension(c.file.name)}`,
-      }));
-      const outputName = `vmerged_${ts}.mp4`;
-      const res = TARGET_RESOLUTIONS.find((r) => r.id === resolutionId) ?? TARGET_RESOLUTIONS[0];
+    const ts = Date.now();
+    const inputs = clips.map((c, idx) => ({
+      file: c.file,
+      name: `vmerge_${ts}_${idx}.${getVideoExtension(c.file.name)}`,
+    }));
+    const outputName = `vmerged_${ts}.mp4`;
+    const res = TARGET_RESOLUTIONS.find((r) => r.id === resolutionId) ?? TARGET_RESOLUTIONS[0];
 
-      const videoChains = inputs
-        .map(
-          (_, i) =>
-            `[${i}:v]scale=${res.w}:${res.h}:force_original_aspect_ratio=decrease,pad=${res.w}:${res.h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v${i}]`
-        )
+    const videoChains = inputs
+      .map(
+        (_, i) =>
+          `[${i}:v]scale=${res.w}:${res.h}:force_original_aspect_ratio=decrease,pad=${res.w}:${res.h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v${i}]`
+      )
+      .join(';');
+
+    let filterComplex = '';
+    let mapArgs: string[] = [];
+
+    if (includeAudio) {
+      const audioChains = inputs
+        .map((_, i) => `[${i}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}]`)
         .join(';');
-
-      let filterComplex = '';
-      let mapArgs: string[] = [];
-
-      if (includeAudio) {
-        const audioChains = inputs
-          .map((_, i) => `[${i}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}]`)
-          .join(';');
-        const pairRefs = inputs.map((_, i) => `[v${i}][a${i}]`).join('');
-        filterComplex = `${videoChains};${audioChains};${pairRefs}concat=n=${inputs.length}:v=1:a=1[outv][outa]`;
-        mapArgs = ['-map', '[outv]', '-map', '[outa]'];
-      } else {
-        const vRefs = inputs.map((_, i) => `[v${i}]`).join('');
-        filterComplex = `${videoChains};${vRefs}concat=n=${inputs.length}:v=1:a=0[outv]`;
-        mapArgs = ['-map', '[outv]', '-an'];
-      }
-
-      const args = [
-        ...inputs.flatMap((inp) => ['-i', inp.name]),
-        '-filter_complex',
-        filterComplex,
-        ...mapArgs,
-        ...getVideoCodecArgs('mp4', 24),
-        outputName,
-      ];
-
-      const blob = await runFFmpegJob({
-        inputs,
-        outputName,
-        outputMime: 'video/mp4',
-        args,
-        onProgress: setProgress,
-        onStatus: setStatusText,
-      });
-
-      setResultUrl(URL.createObjectURL(blob));
-      setResultSize(blob.size);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? `${err.message}. If a clip has no audio track, switch Audio to "Video only (mute)".`
-          : 'Failed to merge video clips.'
-      );
-    } finally {
-      setProcessing(false);
+      const pairRefs = inputs.map((_, i) => `[v${i}][a${i}]`).join('');
+      filterComplex = `${videoChains};${audioChains};${pairRefs}concat=n=${inputs.length}:v=1:a=1[outv][outa]`;
+      mapArgs = ['-map', '[outv]', '-map', '[outa]'];
+    } else {
+      const vRefs = inputs.map((_, i) => `[v${i}]`).join('');
+      filterComplex = `${videoChains};${vRefs}concat=n=${inputs.length}:v=1:a=0[outv]`;
+      mapArgs = ['-map', '[outv]', '-an'];
     }
+
+    const args = [
+      ...inputs.flatMap((inp) => ['-i', inp.name]),
+      '-filter_complex',
+      filterComplex,
+      ...mapArgs,
+      ...getVideoCodecArgs('mp4', 24),
+      outputName,
+    ];
+
+    await job.runJob({
+      settingsKey,
+      ext: 'mp4',
+      formatLabel: `MP4 · ${res.w}×${res.h}`,
+      filename: 'merged_video.mp4',
+      verifyKind: 'video',
+      meta: { resolutionId },
+      execute: ({ setStatus, setProgress }) =>
+        runFFmpegJob({
+          inputs,
+          outputName,
+          outputMime: 'video/mp4',
+          args,
+          onProgress: setProgress,
+          onStatus: setStatus,
+        }).catch((err) => {
+          throw new Error(
+            `${err instanceof Error ? err.message : 'Failed to merge video clips.'} If a clip has no audio track, switch Audio to "Video only (mute)".`
+          );
+        }),
+    });
   };
 
   const handleDownload = () => {
-    if (!resultUrl) return;
-    triggerDownload(resultUrl, 'merged_video.mp4');
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
   };
 
   const handleReset = () => {
-    clearResult();
+    job.clearResult();
+    job.setError('');
     setClips([]);
-    setError('');
   };
+
+  const clipLabel = clips.length === 1 ? 'Clip' : 'Clips';
+  const outputIsLarger = Boolean(job.snapshot && totalInputBytes > 0 && job.snapshot.size > totalInputBytes * 1.15);
 
   return (
     <div className="space-y-5">
-      <label
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e: React.DragEvent<HTMLLabelElement>) => {
-          e.preventDefault();
-          if (!processing) handleAddFiles(e.dataTransfer.files);
+      <div
+        role="button"
+        tabIndex={job.processing ? -1 : 0}
+        aria-disabled={job.processing}
+        onClick={() => !job.processing && inputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (!job.processing && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            inputRef.current?.click();
+          }
         }}
-        className={`flex flex-col items-center justify-center border-2 border-dashed border-border rounded-lg p-6 text-center bg-background hover:border-foreground/50 hover:bg-secondary/40 transition-colors ${
-          processing ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e: React.DragEvent<HTMLDivElement>) => {
+          e.preventDefault();
+          if (!job.processing) handleAddFiles(e.dataTransfer.files);
+        }}
+        className={`flex flex-col items-center justify-center border-2 border-dashed border-border rounded-lg p-6 text-center bg-background hover:border-foreground/50 hover:bg-secondary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          job.processing ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
         }`}
       >
         <div className="w-10 h-10 rounded-md bg-accent text-accent-foreground border border-foreground/15 flex items-center justify-center mb-2">
@@ -199,31 +197,35 @@ const VideoMergerTool = () => {
           Drag &amp; drop or choose multiple MP4, WebM, MOV files (max 250 MB total)
         </p>
         <input
+          ref={inputRef}
           type="file"
           multiple
+          tabIndex={-1}
+          aria-hidden="true"
           accept="video/*,.mp4,.webm,.mov,.mkv"
-          disabled={processing}
+          disabled={job.processing}
+          onClick={(e) => e.stopPropagation()}
           onChange={(e) => {
             handleAddFiles(e.target.files);
             e.target.value = '';
           }}
-          className="hidden"
+          className="sr-only"
         />
-      </label>
+      </div>
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {clips.length > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <span className="text-sm font-semibold text-foreground">
-              Clip order ({clips.length} {clips.length === 1 ? 'clip' : 'clips'})
+              Clip order ({clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {formatBytes(totalInputBytes)})
             </span>
             <button
               type="button"
               onClick={handleReset}
-              disabled={processing}
-              className="text-xs text-muted-foreground hover:text-foreground"
+              disabled={job.processing}
+              className="min-h-[36px] px-2 text-xs text-muted-foreground hover:text-foreground rounded"
             >
               Clear all
             </button>
@@ -231,43 +233,45 @@ const VideoMergerTool = () => {
 
           <ul className="divide-y divide-border border border-border rounded-md bg-background">
             {clips.map((clip, idx) => (
-              <li key={clip.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <li key={clip.id} className="px-3 py-2 flex items-center justify-between gap-2">
                 <div className="min-w-0 flex items-center gap-2.5">
-                  <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-secondary border border-border">
+                  <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-secondary border border-border shrink-0">
                     {idx + 1}
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs font-mono font-medium text-foreground truncate">{clip.file.name}</p>
+                    <p className="text-xs font-mono font-medium text-foreground truncate" title={clip.file.name}>
+                      {clip.file.name}
+                    </p>
                     <p className="text-[11px] text-muted-foreground">{formatBytes(clip.file.size)}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    aria-label="Move up"
-                    disabled={processing || idx === 0}
+                    aria-label={`Move ${clip.file.name} up`}
+                    disabled={job.processing || idx === 0}
                     onClick={() => moveClip(idx, -1)}
-                    className="p-1.5 rounded hover:bg-secondary disabled:opacity-30"
+                    className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30"
                   >
-                    <ArrowUp className="w-3.5 h-3.5" />
+                    <ArrowUp className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
-                    aria-label="Move down"
-                    disabled={processing || idx === clips.length - 1}
+                    aria-label={`Move ${clip.file.name} down`}
+                    disabled={job.processing || idx === clips.length - 1}
                     onClick={() => moveClip(idx, 1)}
-                    className="p-1.5 rounded hover:bg-secondary disabled:opacity-30"
+                    className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30"
                   >
-                    <ArrowDown className="w-3.5 h-3.5" />
+                    <ArrowDown className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
-                    aria-label="Remove clip"
-                    disabled={processing}
+                    aria-label={`Remove ${clip.file.name}`}
+                    disabled={job.processing}
                     onClick={() => removeClip(clip.id)}
-                    className="p-1.5 rounded hover:bg-destructive/10 text-destructive"
+                    className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-destructive/10 text-destructive"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </li>
@@ -279,9 +283,9 @@ const VideoMergerTool = () => {
               <span className="text-muted-foreground block">Output resolution (auto-padded)</span>
               <select
                 value={resolutionId}
-                disabled={processing}
+                disabled={job.processing}
                 onChange={(e) => setResolutionId(e.target.value)}
-                className="w-full h-9 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
+                className="w-full h-11 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
               >
                 {TARGET_RESOLUTIONS.map((r) => (
                   <option key={r.id} value={r.id}>{r.label}</option>
@@ -291,17 +295,18 @@ const VideoMergerTool = () => {
 
             <div className="text-xs font-mono space-y-1">
               <span className="text-muted-foreground block">Audio handling</span>
-              <div className="inline-flex w-full rounded-md border border-border bg-background p-0.5">
+              <div className="grid grid-cols-2 gap-1 w-full rounded-md border border-border bg-background p-1">
                 {[
-                  { id: true, label: 'Merge audio + video' },
-                  { id: false, label: 'Video only (mute)' },
+                  { id: true, label: 'Audio + video' },
+                  { id: false, label: 'Video only' },
                 ].map((opt) => (
                   <button
                     key={String(opt.id)}
                     type="button"
-                    disabled={processing}
+                    aria-pressed={includeAudio === opt.id}
+                    disabled={job.processing}
                     onClick={() => setIncludeAudio(opt.id)}
-                    className={`flex-1 py-1.5 text-xs font-mono rounded-sm transition-colors ${
+                    className={`min-h-[38px] px-2 text-xs font-mono rounded-sm transition-colors ${
                       includeAudio === opt.id
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
@@ -314,40 +319,59 @@ const VideoMergerTool = () => {
             </div>
           </div>
 
+          <p className="text-[11px] font-mono text-muted-foreground">
+            Note: Re-encoding clips to a higher resolution (e.g. 720p) can produce a larger file than the combined inputs. Choose 480p for smaller output.
+          </p>
+
           <div className="flex justify-end pt-1">
             <Button
               type="button"
               onClick={handleMerge}
-              disabled={processing || clips.length < 2}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              disabled={job.processing || clips.length < 2}
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <Film className="w-4 h-4 mr-1.5" />
-              {processing ? 'Merging clips...' : `Merge ${clips.length} Clips`}
+              {job.processing ? 'Merging clips...' : `Merge ${clips.length} ${clipLabel}`}
             </Button>
           </div>
         </div>
       )}
 
-      {processing && (
+      {job.processing && (
         <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            resetFFmpeg();
-            setProcessing(false);
-            setError('Video merge cancelled.');
-          }}
+          status={job.statusText}
+          progress={job.progress}
+          onCancel={() => job.cancel(resetFFmpeg)}
         />
       )}
 
-      {resultUrl && (
+      {job.snapshot && job.isStale && <StaleResultNotice />}
+
+      {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader formatLabel="MP4" sizeBytes={resultSize} onReset={handleReset} />
+          <ToolResultHeader
+            formatLabel={job.snapshot.formatLabel}
+            sizeBytes={job.snapshot.size}
+            durationLabel={job.snapshot.durationSec ? formatTimeSeconds(job.snapshot.durationSec) : undefined}
+            onReset={handleReset}
+          />
+          {outputIsLarger && (
+            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Merged MP4 ({formatBytes(job.snapshot.size)}) is larger than combined inputs ({formatBytes(totalInputBytes)}) due to resolution scaling and re-encoding.
+              </span>
+            </div>
+          )}
           <div className="flex justify-center bg-black rounded-md overflow-hidden">
-            <video controls playsInline src={resultUrl} className="w-auto max-w-full max-h-[340px]" />
+            <video controls playsInline src={job.snapshot.url} className="w-auto max-w-full max-h-[340px]" />
           </div>
           <div className="flex justify-end">
-            <Button type="button" onClick={handleDownload} className="bg-foreground text-background hover:opacity-90">
+            <Button
+              type="button"
+              onClick={handleDownload}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
+            >
               <Download className="w-4 h-4 mr-1.5" />
               Download Merged MP4
             </Button>

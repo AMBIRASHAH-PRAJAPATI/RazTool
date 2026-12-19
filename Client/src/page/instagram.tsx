@@ -1,7 +1,41 @@
+import { Download, Eye, Image, Monitor, ShieldCheck, Smartphone } from 'lucide-react';
 import InstagramVideoDownloader from '@/components/InstaVideoDownload';
-import FeaturesSection from '@/components/FeaturesSection';
+import FeaturesSection, { type FeatureItem } from '@/components/FeaturesSection';
 import FAQSection from '@/components/FAQSection';
 import { buildRouteMeta } from '@/lib/seo';
+
+const INSTAGRAM_FEATURES: FeatureItem[] = [
+  {
+    icon: Eye,
+    title: 'Aspect-Accurate Preview',
+    subtitle: 'Preview public Reels in portrait 9:16 and posts in their original framing before saving.',
+  },
+  {
+    icon: Download,
+    title: 'MP4 Video & Image Saving',
+    subtitle: 'Download public Reel/video MP4 files or high-resolution photo URLs straight from the preview card.',
+  },
+  {
+    icon: Image,
+    title: 'Cover & Caption Context',
+    subtitle: 'Review creator handle, verified badge, post caption, counts, and dimensions before downloading.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Public & Stateless',
+    subtitle: 'Only public links are proxied through our stateless API with no permanent media storage.',
+  },
+  {
+    icon: Monitor,
+    title: 'No Sign-Up Required',
+    subtitle: 'Use the utility directly in your browser without connecting an Instagram account.',
+  },
+  {
+    icon: Smartphone,
+    title: 'Mobile-Friendly Cards',
+    subtitle: 'Contained previews and equal action buttons across phones, tablets, and desktops.',
+  },
+];
 
 export function meta() {
   return buildRouteMeta({
@@ -31,7 +65,7 @@ function Instagram() {
   return (
     <>
       <InstagramVideoDownloader />
-      <FeaturesSection>
+      <FeaturesSection items={INSTAGRAM_FEATURES}>
         <div className="border-t border-border pt-8 text-sm text-muted-foreground leading-relaxed">
           <p>
             Preview public Instagram Reels and posts before saving MP4 videos or high-resolution images to your device.

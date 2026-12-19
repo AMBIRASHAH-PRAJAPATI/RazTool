@@ -1,9 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Stamp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
-  formatExtForMime,
   loadImageElement,
   stripExtension,
   type ImageOutputMime,
@@ -12,6 +11,7 @@ import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
   ImageFileHeader,
   MediaDropzone,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -37,19 +37,41 @@ const ImageWatermarkTool = () => {
     isProcessing,
     resultBlob,
     resultUrl,
+    resultSnapshot,
+    isResultStale,
+    syncSettingsKey,
     selectFile,
     exportImage,
     reset,
   } = useImageWorkspace();
   const [mode, setMode] = useState<'text' | 'image'>('text');
-  const [text, setText] = useState('© RazTool');
+  const [text, setText] = useState('Sample Watermark');
   const [textColor, setTextColor] = useState('#ffffff');
   const [fontSize, setFontSize] = useState(36);
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState('');
   const [logoScale, setLogoScale] = useState(20);
   const [opacity, setOpacity] = useState(0.65);
   const [position, setPosition] = useState<WatermarkPos>('bottom-right');
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
+
+  useEffect(() => {
+    if (!logoFile) {
+      setLogoPreviewUrl('');
+      return;
+    }
+    const url = URL.createObjectURL(logoFile);
+    setLogoPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [logoFile]);
+
+  const settingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${mode}:${text}:${textColor}:${fontSize}:${logoFile?.name ?? ''}:${logoScale}:${opacity}:${position}:${outputMime}`
+    : '';
+
+  useEffect(() => {
+    syncSettingsKey(settingsKey);
+  }, [settingsKey, syncSettingsKey]);
 
   const handleFileSelected = (file: File) =>
     selectFile(file, ({ file: loaded }) => {
@@ -125,13 +147,23 @@ const ImageWatermarkTool = () => {
         ctx.restore();
         return canvas;
       },
-      'Watermark failed.'
+      'Watermark failed.',
+      settingsKey
     );
   };
 
   const handleReset = () => reset(() => setLogoFile(null));
 
-  const ext = formatExtForMime(outputMime);
+  const overlayPosClass =
+    position === 'top-left'
+      ? 'top-3 left-3'
+      : position === 'top-right'
+        ? 'top-3 right-3'
+        : position === 'center'
+          ? 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2'
+          : position === 'bottom-left'
+            ? 'bottom-3 left-3'
+            : 'bottom-3 right-3';
 
   return (
     <div className="space-y-5">
@@ -154,7 +186,36 @@ const ImageWatermarkTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
             onReset={handleReset}
+            accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+            onFileSelected={handleFileSelected}
           />
+
+          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
+            <div className="relative inline-block overflow-hidden rounded border border-border">
+              <img src={previewUrl} alt="Watermark live preview" className="max-h-[280px] w-auto block" />
+              {mode === 'text' && text.trim() && (
+                <span
+                  style={{
+                    color: textColor,
+                    opacity,
+                    fontSize: `${Math.max(12, Math.round(fontSize * 0.45))}px`,
+                    textShadow: '0 1px 4px rgba(0,0,0,0.5)',
+                  }}
+                  className={`absolute font-bold pointer-events-none whitespace-nowrap ${overlayPosClass}`}
+                >
+                  {text}
+                </span>
+              )}
+              {mode === 'image' && logoPreviewUrl && (
+                <img
+                  src={logoPreviewUrl}
+                  alt="Logo overlay preview"
+                  style={{ width: `${logoScale}%`, opacity }}
+                  className={`absolute h-auto pointer-events-none ${overlayPosClass}`}
+                />
+              )}
+            </div>
+          </div>
 
           <div className="inline-flex rounded-md border border-border bg-background p-0.5">
             {(['text', 'image'] as const).map((m) => (
@@ -301,20 +362,26 @@ const ImageWatermarkTool = () => {
         </div>
       )}
 
-      {resultBlob && resultUrl && sourceFile && (
+      {isResultStale && <StaleResultNotice />}
+
+      {resultBlob && resultUrl && resultSnapshot && sourceFile && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader formatLabel={ext.toUpperCase()} sizeBytes={resultBlob.size} onReset={handleReset} />
+          <ToolResultHeader
+            formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
+            sizeBytes={resultSnapshot.size}
+            onReset={handleReset}
+          />
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Watermarked preview" className="max-h-[280px] w-auto rounded border border-border" />
           </div>
           <div className="flex justify-end">
             <Button
               type="button"
-              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_watermarked.${ext}`)}
-              className="bg-foreground text-background hover:opacity-90"
+              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_watermarked.${resultSnapshot.ext}`)}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
             >
               <Download className="w-4 h-4 mr-1.5" />
-              Download {ext.toUpperCase()}
+              Download {resultSnapshot.ext.toUpperCase()}
             </Button>
           </div>
         </div>

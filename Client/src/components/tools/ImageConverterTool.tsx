@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRightLeft, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,6 +11,7 @@ import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
   ImageFileHeader,
   MediaDropzone,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -26,12 +27,23 @@ const ImageConverterTool = () => {
     isProcessing,
     resultBlob,
     resultUrl,
+    resultSnapshot,
+    isResultStale,
+    syncSettingsKey,
     selectFile,
     exportImage,
     reset,
   } = useImageWorkspace();
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/jpeg');
   const [quality, setQuality] = useState(0.9);
+
+  const settingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${outputMime}:${outputMime === 'image/png' ? 'lossless' : quality.toFixed(2)}`
+    : '';
+
+  useEffect(() => {
+    syncSettingsKey(settingsKey);
+  }, [settingsKey, syncSettingsKey]);
 
   const handleFileSelected = (file: File) =>
     selectFile(file, ({ file: loaded }) => {
@@ -49,7 +61,8 @@ const ImageConverterTool = () => {
         ctx.drawImage(img, 0, 0, w, h);
         return canvas;
       },
-      'Conversion failed.'
+      'Conversion failed.',
+      settingsKey
     );
 
   const handleReset = () => reset();
@@ -77,6 +90,8 @@ const ImageConverterTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
             onReset={handleReset}
+            accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif,.bmp"
+            onFileSelected={handleFileSelected}
           />
 
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
@@ -142,11 +157,13 @@ const ImageConverterTool = () => {
         </div>
       )}
 
-      {resultBlob && resultUrl && sourceFile && (
+      {isResultStale && <StaleResultNotice />}
+
+      {resultBlob && resultUrl && resultSnapshot && sourceFile && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <ToolResultHeader
-            formatLabel={ext.toUpperCase()}
-            sizeBytes={resultBlob.size}
+            formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
+            sizeBytes={resultSnapshot.size}
             onReset={handleReset}
           />
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
@@ -155,11 +172,11 @@ const ImageConverterTool = () => {
           <div className="flex justify-end">
             <Button
               type="button"
-              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}.${ext}`)}
-              className="bg-foreground text-background hover:opacity-90"
+              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}.${resultSnapshot.ext}`)}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
             >
               <Download className="w-4 h-4 mr-1.5" />
-              Download {ext.toUpperCase()}
+              Download {resultSnapshot.ext.toUpperCase()}
             </Button>
           </div>
         </div>

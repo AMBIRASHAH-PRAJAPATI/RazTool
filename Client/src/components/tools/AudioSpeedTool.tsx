@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Gauge } from 'lucide-react';
+import { formatTimeSeconds } from '@/lib/audioUtils';
 import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
 
 const PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
@@ -12,6 +13,7 @@ const AudioSpeedTool = () => {
       actionLabel={`Apply ${speed.toFixed(2)}x Speed`}
       actionIcon={<Gauge className="w-4 h-4 mr-1.5" />}
       outputSuffix={`speed_${speed.toFixed(2)}x`}
+      settingsKey={speed.toFixed(2)}
       buildFFmpegArgs={({ inputName }) => [
         '-i',
         inputName,
@@ -19,13 +21,15 @@ const AudioSpeedTool = () => {
         '-af',
         `atempo=${speed.toFixed(2)}`,
       ]}
-      renderControls={({ processing }) => (
+      renderControls={({ meta, processing }) => (
         <div className="space-y-3 p-4 rounded-md bg-background border border-border">
-          <div className="flex items-center justify-between text-xs font-mono">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
             <label htmlFor="speed-range" className="text-muted-foreground">
               Playback speed (pitch preserved)
             </label>
-            <span className="font-bold text-foreground">{speed.toFixed(2)}x</span>
+            <span className="font-bold text-foreground">
+              {speed.toFixed(2)}x · {formatTimeSeconds(meta.duration)} → {formatTimeSeconds(meta.duration / speed)}
+            </span>
           </div>
           <input
             id="speed-range"

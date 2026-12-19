@@ -142,33 +142,33 @@ const InstaVideoResult: React.FC<InstaVideoResultProps> = ({
 
   return (
     <Card className="w-full max-w-2xl mx-auto shadow-lg">
-      <CardHeader>
-        <div className="flex items-start justify-between">
-          <div className="flex items-center space-x-4">
-            <Avatar className="h-12 w-12">
+      <CardHeader className="p-4 sm:p-6">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Avatar className="h-10 w-10 sm:h-12 sm:w-12 shrink-0">
               <AvatarImage src={post.owner.profile_pic_url} alt={post.owner.username} />
               <AvatarFallback>
-                <User className="h-6 w-6" />
+                <User className="h-5 w-5" />
               </AvatarFallback>
             </Avatar>
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                {post.owner.full_name || post.owner.username}
+            <div className="min-w-0">
+              <CardTitle className="flex items-center gap-1.5 text-base sm:text-lg min-w-0">
+                <span className="truncate">{post.owner.full_name || post.owner.username}</span>
                 {post.owner.is_verified && (
-                  <CheckCircle className="h-4 w-4 text-blue-500" />
+                  <CheckCircle className="h-4 w-4 text-blue-500 shrink-0" aria-label="Verified account" />
                 )}
               </CardTitle>
-              <CardDescription>@{post.owner.username}</CardDescription>
+              <CardDescription className="truncate">@{post.owner.username}</CardDescription>
             </div>
           </div>
-          <Badge variant="secondary" className={getContentTypeColor(post.type)}>
+          <Badge variant="secondary" className={`${getContentTypeColor(post.type)} shrink-0 whitespace-nowrap`}>
             {getContentTypeIcon(post.type)}
             <span className="ml-1 capitalize">{post.type}</span>
           </Badge>
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-4">
+      <CardContent className="p-4 sm:p-6 pt-0 sm:pt-0 space-y-4">
         <div className="relative flex justify-center rounded-lg overflow-hidden bg-gray-100">
           {post.is_video && post.video_url ? (
             <div className="relative inline-flex justify-center">
@@ -206,30 +206,30 @@ const InstaVideoResult: React.FC<InstaVideoResultProps> = ({
 
         <Separator />
 
-        <div className="flex items-center justify-between text-sm text-gray-600">
-          <div className="flex items-center space-x-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             {post.like_count !== undefined && (
-              <div className="flex items-center space-x-1">
-                <Heart className="h-4 w-4" />
+              <div className="flex items-center gap-1" title={`${post.like_count.toLocaleString()} likes`}>
+                <Heart className="h-4 w-4 shrink-0" />
                 <span>{post.like_count.toLocaleString()}</span>
               </div>
             )}
             {post.comment_count !== undefined && (
-              <div className="flex items-center space-x-1">
-                <MessageCircle className="h-4 w-4" />
+              <div className="flex items-center gap-1" title={`${post.comment_count.toLocaleString()} comments`}>
+                <MessageCircle className="h-4 w-4 shrink-0" />
                 <span>{post.comment_count.toLocaleString()}</span>
               </div>
             )}
             {post.view_count !== undefined && (
-              <div className="flex items-center space-x-1">
-                <Eye className="h-4 w-4" />
+              <div className="flex items-center gap-1" title={`${post.view_count.toLocaleString()} views`}>
+                <Eye className="h-4 w-4 shrink-0" />
                 <span>{post.view_count.toLocaleString()}</span>
               </div>
             )}
           </div>
           {post.taken_at_timestamp && (
-            <div className="flex items-center space-x-1">
-              <Calendar className="h-4 w-4" />
+            <div className="flex items-center gap-1 shrink-0">
+              <Calendar className="h-4 w-4 shrink-0" />
               <span>{formatDate(post.taken_at_timestamp)}</span>
             </div>
           )}
@@ -237,25 +237,25 @@ const InstaVideoResult: React.FC<InstaVideoResultProps> = ({
 
         <Separator />
 
-        <div className="flex gap-3">
+        <div className={`grid gap-3 ${post.is_video && post.video_url ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
           {post.is_video && post.video_url && (
             <Button
               onClick={() => onDownload('video')}
-              className="flex-1"
+              className="w-full min-w-0 min-h-[44px]"
               size="lg"
             >
-              <Download className="h-4 w-4 mr-2" />
-              Download Video
+              <Download className="h-4 w-4 mr-2 shrink-0" />
+              <span className="truncate">Download Video</span>
             </Button>
           )}
           <Button
             onClick={() => onDownload('image')}
             variant={post.is_video ? "outline" : "default"}
-            className="flex-1"
+            className="w-full min-w-0 min-h-[44px]"
             size="lg"
           >
-            <Download className="h-4 w-4 mr-2" />
-            Download Image
+            <Download className="h-4 w-4 mr-2 shrink-0" />
+            <span className="truncate">Download Image</span>
           </Button>
         </div>
         <div className="text-xs text-gray-500 space-y-1">

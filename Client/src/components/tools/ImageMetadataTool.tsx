@@ -1,16 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Copy, Download, RotateCcw, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
   extractExifSummary,
-  formatExtForMime,
   stripExtension,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
   MediaDropzone,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -38,6 +38,9 @@ const ImageMetadataTool = () => {
     setError,
     isProcessing,
     resultBlob: cleanBlob,
+    resultSnapshot,
+    isResultStale,
+    syncSettingsKey,
     selectFile,
     exportImage,
     reset,
@@ -45,6 +48,12 @@ const ImageMetadataTool = () => {
   const [report, setReport] = useState<ImageMetadataReport | null>(null);
   const [copied, setCopied] = useState(false);
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/jpeg');
+
+  const settingsKey = sourceFile ? `${sourceFile.name}:${sourceFile.size}:${outputMime}` : '';
+
+  useEffect(() => {
+    syncSettingsKey(settingsKey);
+  }, [settingsKey, syncSettingsKey]);
 
   const handleFileSelected = async (file: File) => {
     setCopied(false);
@@ -87,12 +96,12 @@ const ImageMetadataTool = () => {
         ctx.drawImage(img, 0, 0);
         return canvas;
       },
-      'Failed to strip metadata.'
+      'Failed to strip metadata.',
+      settingsKey
     );
 
   const handleReset = () => reset(() => setReport(null));
 
-  const ext = formatExtForMime(outputMime);
   const exifEntries = report ? Object.entries(report.exif) : [];
 
   return (
@@ -112,21 +121,23 @@ const ImageMetadataTool = () => {
 
       {sourceFile && report && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{report.fileName}</p>
+          <div className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_auto] items-start gap-3 pb-3 border-b border-border">
+            <div className="min-w-0">
+              <p className="text-sm font-mono font-semibold text-foreground line-clamp-2 break-all" title={report.fileName}>
+                {report.fileName}
+              </p>
               <p className="text-xs text-muted-foreground">
                 {formatBytes(report.fileSizeBytes)} · {report.width}×{report.height} ({report.megapixels} MP)
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={handleCopyJson}>
-                {copied ? <Check className="w-3.5 h-3.5 mr-1.5" /> : <Copy className="w-3.5 h-3.5 mr-1.5" />}
-                {copied ? 'Copied' : 'Copy JSON'}
+            <div className="grid grid-cols-2 sm:flex items-center gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={handleCopyJson} className="min-h-[44px] w-full sm:w-auto min-w-0">
+                {copied ? <Check className="w-3.5 h-3.5 mr-1.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 mr-1.5 shrink-0" />}
+                <span className="truncate">{copied ? 'Copied' : 'Copy JSON'}</span>
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={handleReset}>
-                <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-                Change file
+              <Button type="button" size="sm" variant="outline" onClick={handleReset} className="min-h-[44px] w-full sm:w-auto min-w-0">
+                <RotateCcw className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                <span className="truncate">Change file</span>
               </Button>
             </div>
           </div>
@@ -163,8 +174,8 @@ const ImageMetadataTool = () => {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-border">
-            <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border">
+            <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
               {([
                 { id: 'image/jpeg', label: 'JPG' },
                 { id: 'image/png', label: 'PNG' },
@@ -173,8 +184,9 @@ const ImageMetadataTool = () => {
                 <button
                   key={fmt.id}
                   type="button"
+                  aria-pressed={outputMime === fmt.id}
                   onClick={() => setOutputMime(fmt.id)}
-                  className={`px-3 py-1.5 text-xs font-mono rounded-sm transition-colors ${
+                  className={`min-h-[40px] px-3 text-xs font-mono rounded-sm transition-colors ${
                     outputMime === fmt.id
                       ? 'bg-primary text-primary-foreground font-semibold'
                       : 'text-muted-foreground hover:text-foreground'
@@ -189,26 +201,34 @@ const ImageMetadataTool = () => {
               type="button"
               disabled={isProcessing}
               onClick={handleStripExif}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-w-0 min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
-              <ShieldCheck className="w-4 h-4 mr-1.5" />
-              {isProcessing ? 'Cleaning...' : 'Strip Metadata & Export Clean Copy'}
+              <ShieldCheck className="w-4 h-4 mr-1.5 shrink-0" />
+              <span className="truncate">
+                {isProcessing ? 'Cleaning...' : 'Strip Metadata & Export'}
+              </span>
             </Button>
           </div>
         </div>
       )}
 
-      {cleanBlob && sourceFile && (
+      {isResultStale && <StaleResultNotice />}
+
+      {cleanBlob && resultSnapshot && sourceFile && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader formatLabel={`${ext.toUpperCase()} · EXIF Stripped`} sizeBytes={cleanBlob.size} onReset={handleReset} />
+          <ToolResultHeader
+            formatLabel={`${resultSnapshot.ext.toUpperCase()} · EXIF Stripped`}
+            sizeBytes={resultSnapshot.size}
+            onReset={handleReset}
+          />
           <div className="flex justify-end">
             <Button
               type="button"
-              onClick={() => downloadBlob(cleanBlob, `${stripExtension(sourceFile.name)}_clean.${ext}`)}
-              className="bg-foreground text-background hover:opacity-90"
+              onClick={() => downloadBlob(cleanBlob, `${stripExtension(sourceFile.name)}_clean.${resultSnapshot.ext}`)}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
             >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download Clean {ext.toUpperCase()}
+              <Download className="w-4 h-4 mr-1.5 shrink-0" />
+              Download Clean {resultSnapshot.ext.toUpperCase()}
             </Button>
           </div>
         </div>

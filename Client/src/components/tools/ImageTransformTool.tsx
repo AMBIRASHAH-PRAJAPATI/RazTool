@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Circle, Download, FlipHorizontal, FlipVertical, RotateCcw, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   createOutputCanvas,
   downloadBlob,
-  formatExtForMime,
   stripExtension,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
@@ -12,6 +11,7 @@ import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
   ImageFileHeader,
   MediaDropzone,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -27,6 +27,9 @@ const ImageTransformTool = () => {
     isProcessing,
     resultBlob,
     resultUrl,
+    resultSnapshot,
+    isResultStale,
+    syncSettingsKey,
     selectFile,
     exportImage,
     reset,
@@ -39,6 +42,15 @@ const ImageTransformTool = () => {
   const [borderSize, setBorderSize] = useState(0);
   const [borderColor, setBorderColor] = useState('#ffffff');
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
+
+  const effectiveMime = circleCrop || cornerRadius > 0 ? 'image/png' : outputMime;
+  const settingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${rotation}:${flipH}:${flipV}:${circleCrop}:${cornerRadius}:${borderSize}:${borderColor}:${effectiveMime}`
+    : '';
+
+  useEffect(() => {
+    syncSettingsKey(settingsKey);
+  }, [settingsKey, syncSettingsKey]);
 
   const handleFileSelected = (file: File) =>
     selectFile(file, () => {
@@ -113,14 +125,13 @@ const ImageTransformTool = () => {
         ctx.restore();
         return canvas;
       },
-      'Transform failed.'
+      'Transform failed.',
+      settingsKey
     );
     if (blob && usePng !== outputMime) setOutputMime(usePng);
   };
 
   const handleReset = () => reset();
-
-  const ext = formatExtForMime(outputMime);
 
   return (
     <div className="space-y-5">
@@ -143,19 +154,33 @@ const ImageTransformTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
             onReset={handleReset}
+            accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+            onFileSelected={handleFileSelected}
           />
 
           <div className="flex justify-center bg-secondary/40 rounded-md p-4">
-            <img
-              src={previewUrl}
-              alt="Transform preview"
+            <div
               style={{
-                transform: `rotate(${rotation}deg) scaleX(${flipH ? -1 : 1}) scaleY(${flipV ? -1 : 1})`,
                 borderRadius: circleCrop ? '9999px' : `${cornerRadius}px`,
                 border: borderSize > 0 ? `${Math.min(20, borderSize)}px solid ${borderColor}` : undefined,
               }}
-              className="max-h-[240px] w-auto transition-transform"
-            />
+              className={`overflow-hidden flex items-center justify-center ${
+                circleCrop ? 'w-[220px] h-[220px] aspect-square' : 'max-h-[240px]'
+              }`}
+            >
+              <img
+                src={previewUrl}
+                alt="Transform preview"
+                style={{
+                  transform: `rotate(${rotation}deg) scaleX(${flipH ? -1 : 1}) scaleY(${flipV ? -1 : 1})`,
+                }}
+                className={
+                  circleCrop
+                    ? 'w-full h-full object-cover transition-transform'
+                    : 'max-h-[240px] w-auto transition-transform block'
+                }
+              />
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -232,20 +257,26 @@ const ImageTransformTool = () => {
         </div>
       )}
 
-      {resultBlob && resultUrl && sourceFile && (
+      {isResultStale && <StaleResultNotice />}
+
+      {resultBlob && resultUrl && resultSnapshot && sourceFile && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader formatLabel={ext.toUpperCase()} sizeBytes={resultBlob.size} onReset={handleReset} />
+          <ToolResultHeader
+            formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
+            sizeBytes={resultSnapshot.size}
+            onReset={handleReset}
+          />
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Transformed output" className="max-h-[280px] w-auto rounded border border-border" />
           </div>
           <div className="flex justify-end">
             <Button
               type="button"
-              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_edited.${ext}`)}
-              className="bg-foreground text-background hover:opacity-90"
+              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_edited.${resultSnapshot.ext}`)}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
             >
               <Download className="w-4 h-4 mr-1.5" />
-              Download {ext.toUpperCase()}
+              Download {resultSnapshot.ext.toUpperCase()}
             </Button>
           </div>
         </div>

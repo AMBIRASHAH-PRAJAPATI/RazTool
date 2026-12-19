@@ -65,6 +65,7 @@ const VideoCropperTool = () => {
       actionIcon={<Crop className="w-4 h-4 mr-1.5" />}
       outputSuffix={`crop_${safeW}x${safeH}`}
       formats={['mp4', 'webm']}
+      settingsKey={`${safeX}:${safeY}:${safeW}:${safeH}`}
       onVideoLoaded={handleLoaded}
       buildFFmpegArgs={({ inputName, outputName, outputFormat }) => [
         '-i',

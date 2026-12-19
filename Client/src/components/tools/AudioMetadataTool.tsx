@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { fetchFile } from '@ffmpeg/util';
-import { Download, RotateCcw, Tag } from 'lucide-react';
+import { Download, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { getFileExtension, validateAudioFile } from '@/lib/audioUtils';
+import { formatTimeSeconds, getFileExtension, validateAudioFile } from '@/lib/audioUtils';
 import { getFFmpeg, resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
+import { useToolJob } from '@/lib/useToolJob';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -18,7 +21,9 @@ interface EditableTags {
   artist: string;
   album: string;
   date: string;
+  track: string;
   genre: string;
+  comment: string;
 }
 
 const EMPTY_TAGS: EditableTags = {
@@ -26,7 +31,9 @@ const EMPTY_TAGS: EditableTags = {
   artist: '',
   album: '',
   date: '',
+  track: '',
   genre: '',
+  comment: '',
 };
 
 function parseFfmetadata(raw: string): EditableTags {
@@ -46,36 +53,29 @@ function parseFfmetadata(raw: string): EditableTags {
 const AudioMetadataTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [tags, setTags] = useState<EditableTags>(EMPTY_TAGS);
+  const [initialTags, setInitialTags] = useState<EditableTags>(EMPTY_TAGS);
   const [reading, setReading] = useState(false);
-  const [writing, setWriting] = useState(false);
-  const [statusText, setStatusText] = useState('');
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState('');
+  const job = useToolJob<{ ext: string }>();
 
-  const [resultUrl, setResultUrl] = useState('');
-  const [resultSize, setResultSize] = useState(0);
-
-  const clearResult = () => {
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setResultSize(0);
-  };
+  const serializedTags = JSON.stringify(tags);
+  const isDirty = serializedTags !== JSON.stringify(initialTags);
+  const settingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${serializedTags}`
+    : '';
 
   useEffect(() => {
-    return () => {
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [resultUrl]);
+    job.syncSettingsKey(settingsKey);
+  }, [job.syncSettingsKey, settingsKey]);
 
   const handleFileSelected = async (file: File) => {
-    clearResult();
-    setError('');
     const err = validateAudioFile(file);
     if (err) {
-      setError(err);
+      job.setError(`"${file.name}": ${err}`);
       return;
     }
 
+    job.clearResult();
+    job.setError('');
     setSourceFile(file);
     setReading(true);
     try {
@@ -87,18 +87,18 @@ const AudioMetadataTool = () => {
         await ffmpeg.writeFile(inputName, await fetchFile(file));
         await ffmpeg.exec(['-i', inputName, '-f', 'ffmetadata', metaName]);
         const raw = await ffmpeg.readFile(metaName);
-        if (raw instanceof Uint8Array) {
-          const text = new TextDecoder().decode(raw);
-          setTags(parseFfmetadata(text));
-        } else {
-          setTags(EMPTY_TAGS);
-        }
+        const parsed = raw instanceof Uint8Array
+          ? parseFfmetadata(new TextDecoder().decode(raw))
+          : { ...EMPTY_TAGS };
+        setTags(parsed);
+        setInitialTags(parsed);
       } finally {
         await ffmpeg.deleteFile(inputName).catch(() => {});
         await ffmpeg.deleteFile(metaName).catch(() => {});
       }
     } catch {
-      setTags(EMPTY_TAGS);
+      setTags({ ...EMPTY_TAGS });
+      setInitialTags({ ...EMPTY_TAGS });
     } finally {
       setReading(false);
     }
@@ -106,54 +106,48 @@ const AudioMetadataTool = () => {
 
   const handleSaveTags = async () => {
     if (!sourceFile) return;
-    clearResult();
-    setError('');
-    setWriting(true);
-    setProgress(null);
-    setStatusText('Writing metadata tags...');
+    const ext = getFileExtension(sourceFile.name);
+    const base = sourceFile.name.replace(/\.[^.]+$/, '');
+    const ts = Date.now();
+    const inputName = `meta_src_${ts}.${ext}`;
+    const outputName = `meta_out_${ts}.${ext}`;
 
-    try {
-      const ext = getFileExtension(sourceFile.name);
-      const ts = Date.now();
-      const inputName = `meta_src_${ts}.${ext}`;
-      const outputName = `meta_out_${ts}.${ext}`;
+    const metadataArgs = (Object.entries(tags) as [keyof EditableTags, string][]).flatMap(([k, v]) => [
+      '-metadata',
+      `${k}=${v}`,
+    ]);
 
-      const metadataArgs = (Object.entries(tags) as [keyof EditableTags, string][]).flatMap(([k, v]) => [
-        '-metadata',
-        `${k}=${v}`,
-      ]);
-
-      const blob = await runFFmpegJob({
-        inputFile: sourceFile,
-        inputName,
-        outputName,
-        outputMime: sourceFile.type || 'audio/mpeg',
-        args: ['-i', inputName, '-c', 'copy', ...metadataArgs, outputName],
-        onProgress: setProgress,
-        onStatus: setStatusText,
-      });
-
-      setResultUrl(URL.createObjectURL(blob));
-      setResultSize(blob.size);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to write metadata tags.');
-    } finally {
-      setWriting(false);
-    }
+    await job.runJob({
+      settingsKey,
+      ext,
+      formatLabel: ext.toUpperCase(),
+      filename: `${base}_tagged.${ext}`,
+      verifyKind: 'audio',
+      meta: { ext },
+      execute: ({ setStatus, setProgress }) =>
+        runFFmpegJob({
+          inputFile: sourceFile,
+          inputName,
+          outputName,
+          outputMime: sourceFile.type || 'audio/mpeg',
+          args: ['-i', inputName, '-c', 'copy', ...metadataArgs, outputName],
+          onProgress: setProgress,
+          onStatus: setStatus,
+        }),
+    });
   };
 
   const handleDownload = () => {
-    if (!resultUrl || !sourceFile) return;
-    const ext = getFileExtension(sourceFile.name);
-    const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    triggerDownload(resultUrl, `${base}_tagged.${ext}`);
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
   };
 
   const handleReset = () => {
-    clearResult();
+    job.clearResult();
+    job.setError('');
     setSourceFile(null);
-    setTags(EMPTY_TAGS);
-    setError('');
+    setTags({ ...EMPTY_TAGS });
+    setInitialTags({ ...EMPTY_TAGS });
   };
 
   return (
@@ -163,26 +157,23 @@ const AudioMetadataTool = () => {
           kind="audio"
           accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg,.flac"
           title="Drop an audio file to view and edit its tags"
-          formatsLabel="MP3, WAV, AAC, M4A, OGG, FLAC"
+          formatsLabel="MP3, WAV, M4A (AAC), OGG, FLAC"
           onFileSelected={handleFileSelected}
         />
       )}
 
       {reading && <ProcessingStatusBar status="Reading existing audio tags..." progress={null} />}
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && !reading && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">{formatBytes(sourceFile.size)} · Stream copy (-c copy)</p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset} disabled={writing}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)} · Stream copy (-c copy)`}
+            onReset={handleReset}
+            accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg,.flac"
+            onFileSelected={handleFileSelected}
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {(
@@ -191,59 +182,70 @@ const AudioMetadataTool = () => {
                 { key: 'artist', label: 'Artist' },
                 { key: 'album', label: 'Album' },
                 { key: 'date', label: 'Year / Date' },
+                { key: 'track', label: 'Track' },
                 { key: 'genre', label: 'Genre' },
+                { key: 'comment', label: 'Comment' },
               ] as const
             ).map((field) => (
-              <label key={field.key} className="text-xs font-mono space-y-1">
+              <label
+                key={field.key}
+                className={`text-xs font-mono space-y-1 ${field.key === 'comment' ? 'sm:col-span-2' : ''}`}
+              >
                 <span className="text-muted-foreground block">{field.label}</span>
                 <input
                   type="text"
                   value={tags[field.key]}
-                  disabled={writing}
+                  disabled={job.processing}
                   onChange={(e) => setTags((prev) => ({ ...prev, [field.key]: e.target.value }))}
                   placeholder={`Enter ${field.label.toLowerCase()}...`}
-                  className="w-full h-9 px-3 rounded-md border border-border bg-background text-xs font-mono"
+                  className="w-full h-11 px-3 rounded-md border border-border bg-background text-xs font-mono"
                 />
               </label>
             ))}
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span className="text-xs font-mono text-muted-foreground">
+              {isDirty ? 'Unsaved tag changes ready to write.' : 'Edit any field to enable saving.'}
+            </span>
             <Button
               type="button"
               onClick={handleSaveTags}
-              disabled={writing}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              disabled={job.processing || !isDirty}
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <Tag className="w-4 h-4 mr-1.5" />
-              {writing ? 'Saving tags...' : 'Save Metadata & Export'}
+              {job.processing ? 'Saving tags...' : 'Save Metadata & Export'}
             </Button>
           </div>
         </div>
       )}
 
-      {writing && (
+      {job.processing && (
         <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            resetFFmpeg();
-            setWriting(false);
-            setError('Tagging cancelled.');
-          }}
+          status={job.statusText}
+          progress={job.progress}
+          onCancel={() => job.cancel(resetFFmpeg)}
         />
       )}
 
-      {resultUrl && sourceFile && (
+      {job.snapshot && job.isStale && <StaleResultNotice />}
+
+      {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <ToolResultHeader
-            formatLabel={getFileExtension(sourceFile.name).toUpperCase()}
-            sizeBytes={resultSize}
+            formatLabel={job.snapshot.formatLabel}
+            sizeBytes={job.snapshot.size}
+            durationLabel={job.snapshot.durationSec ? formatTimeSeconds(job.snapshot.durationSec) : undefined}
             onReset={handleReset}
           />
-          <audio controls src={resultUrl} className="w-full" />
+          <audio controls src={job.snapshot.url} className="w-full" />
           <div className="flex justify-end">
-            <Button type="button" onClick={handleDownload} className="bg-foreground text-background hover:opacity-90">
+            <Button
+              type="button"
+              onClick={handleDownload}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
+            >
               <Download className="w-4 h-4 mr-1.5" />
               Download Tagged File
             </Button>

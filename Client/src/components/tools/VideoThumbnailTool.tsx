@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Camera, Download, RotateCcw } from 'lucide-react';
+import { Camera, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatTimeSeconds } from '@/lib/audioUtils';
+import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useToolJob } from '@/lib/useToolJob';
 import { validateVideoFile } from '@/lib/videoUtils';
 import {
+  ImageFileHeader,
   MediaDropzone,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -13,44 +17,33 @@ import {
 
 const VideoThumbnailTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState('');
+  const previewUrl = useObjectUrl();
   const [duration, setDuration] = useState(0);
   const [dimensions, setDimensions] = useState({ w: 0, h: 0 });
   const [seekSec, setSeekSec] = useState(0);
   const [format, setFormat] = useState<'png' | 'jpeg'>('png');
-  const [error, setError] = useState('');
-
-  const [captureUrl, setCaptureUrl] = useState('');
-  const [captureSize, setCaptureSize] = useState(0);
-  const [captureExt, setCaptureExt] = useState<'png' | 'jpg'>('png');
-
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  const clearUrls = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    if (captureUrl) URL.revokeObjectURL(captureUrl);
-    setPreviewUrl('');
-    setCaptureUrl('');
-    setCaptureSize(0);
-  };
+  const job = useToolJob<{ ext: 'png' | 'jpg' }>();
+
+  const settingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${seekSec.toFixed(1)}:${format}`
+    : '';
 
   useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      if (captureUrl) URL.revokeObjectURL(captureUrl);
-    };
-  }, [previewUrl, captureUrl]);
+    job.syncSettingsKey(settingsKey);
+  }, [job.syncSettingsKey, settingsKey]);
 
   const handleFileSelected = (file: File) => {
-    clearUrls();
-    setError('');
     const err = validateVideoFile(file);
     if (err) {
-      setError(err);
+      job.setError(`"${file.name}": ${err}`);
       return;
     }
+    job.clearResult();
+    job.setError('');
     setSourceFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
+    previewUrl.setFromBlob(file);
   };
 
   const handleMetadata = () => {
@@ -63,50 +56,54 @@ const VideoThumbnailTool = () => {
 
   const handleCapture = async () => {
     const el = videoRef.current;
-    if (!el || !el.videoWidth || !el.videoHeight) {
-      setError('Video frame is not ready yet.');
+    if (!sourceFile || !el || !el.videoWidth || !el.videoHeight) {
+      job.setError('Video frame is not ready yet.');
       return;
     }
-    setError('');
-    if (captureUrl) URL.revokeObjectURL(captureUrl);
 
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = el.videoWidth;
-      canvas.height = el.videoHeight;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D context unavailable.');
-      ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+    const ext = format === 'png' ? 'png' : 'jpg';
+    const mime = format === 'png' ? 'image/png' : 'image/jpeg';
+    const base = sourceFile.name.replace(/\.[^.]+$/, '');
 
-      const mime = format === 'png' ? 'image/png' : 'image/jpeg';
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error('Failed to capture frame.'))),
-          mime,
-          0.92
-        );
-      });
+    await job.runJob({
+      settingsKey,
+      ext,
+      formatLabel: `${ext.toUpperCase()} · ${el.videoWidth}×${el.videoHeight}`,
+      filename: `${base}_frame.${ext}`,
+      verifyKind: 'image',
+      meta: { ext },
+      execute: async ({ setStatus }) => {
+        setStatus('Capturing video frame...');
+        const canvas = document.createElement('canvas');
+        canvas.width = el.videoWidth;
+        canvas.height = el.videoHeight;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas 2D context unavailable.');
+        ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
 
-      setCaptureUrl(URL.createObjectURL(blob));
-      setCaptureSize(blob.size);
-      setCaptureExt(format === 'png' ? 'png' : 'jpg');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Frame capture failed.');
-    }
+        return new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error('Failed to capture frame.'))),
+            mime,
+            0.92
+          );
+        });
+      },
+    });
   };
 
   const handleDownload = () => {
-    if (!captureUrl || !sourceFile) return;
-    const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    triggerDownload(captureUrl, `${base}_frame.${captureExt}`);
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
   };
 
   const handleReset = () => {
-    clearUrls();
+    job.clearResult();
+    job.setError('');
+    previewUrl.clear();
     setSourceFile(null);
     setDuration(0);
     setDimensions({ w: 0, h: 0 });
-    setError('');
   };
 
   return (
@@ -121,23 +118,19 @@ const VideoThumbnailTool = () => {
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
-      {sourceFile && previewUrl && (
+      {sourceFile && previewUrl.url && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(sourceFile.size)}
-                {dimensions.w > 0 ? ` · ${dimensions.w}×${dimensions.h} · ${formatTimeSeconds(duration)}` : ''}
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)}${
+              dimensions.w > 0 ? ` · ${dimensions.w}×${dimensions.h} · ${formatTimeSeconds(duration)}` : ''
+            }`}
+            onReset={handleReset}
+            accept="video/*,.mp4,.webm,.mov,.mkv"
+            onFileSelected={handleFileSelected}
+          />
 
           <div className="flex justify-center bg-black rounded-md overflow-hidden">
             <video
@@ -145,7 +138,7 @@ const VideoThumbnailTool = () => {
               controls
               playsInline
               preload="auto"
-              src={previewUrl}
+              src={previewUrl.url}
               onLoadedMetadata={handleMetadata}
               onTimeUpdate={() => {
                 if (videoRef.current) setSeekSec(videoRef.current.currentTime);
@@ -178,7 +171,7 @@ const VideoThumbnailTool = () => {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Image format</span>
-              <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+              <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
                 {([
                   { id: 'png', label: 'PNG (Lossless)' },
                   { id: 'jpeg', label: 'JPG (Compact)' },
@@ -186,8 +179,9 @@ const VideoThumbnailTool = () => {
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={format === opt.id}
                     onClick={() => setFormat(opt.id)}
-                    className={`px-3.5 py-1.5 text-xs font-mono rounded-sm transition-colors ${
+                    className={`min-h-[40px] px-3.5 text-xs font-mono rounded-sm transition-colors ${
                       format === opt.id
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
@@ -202,7 +196,8 @@ const VideoThumbnailTool = () => {
             <Button
               type="button"
               onClick={handleCapture}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              disabled={job.processing}
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <Camera className="w-4 h-4 mr-1.5" />
               Capture Current Frame
@@ -211,20 +206,26 @@ const VideoThumbnailTool = () => {
         </div>
       )}
 
-      {captureUrl && (
+      {job.snapshot && job.isStale && <StaleResultNotice message="Timestamp or format changed — capture frame again." />}
+
+      {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <ToolResultHeader
-            formatLabel={captureExt.toUpperCase()}
-            sizeBytes={captureSize}
+            formatLabel={job.snapshot.formatLabel}
+            sizeBytes={job.snapshot.size}
             onReset={handleReset}
           />
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img src={captureUrl} alt="Extracted frame" className="max-h-[340px] w-auto rounded border border-border" />
+            <img src={job.snapshot.url} alt="Extracted frame" className="max-h-[340px] w-auto rounded border border-border" />
           </div>
           <div className="flex justify-end">
-            <Button type="button" onClick={handleDownload} className="bg-foreground text-background hover:opacity-90">
+            <Button
+              type="button"
+              onClick={handleDownload}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
+            >
               <Download className="w-4 h-4 mr-1.5" />
-              Download {captureExt.toUpperCase()}
+              Download {job.snapshot.ext.toUpperCase()}
             </Button>
           </div>
         </div>

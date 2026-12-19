@@ -1,9 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Crop, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
-  formatExtForMime,
   stripExtension,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
@@ -11,6 +10,7 @@ import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
   ImageFileHeader,
   MediaDropzone,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -36,6 +36,9 @@ const ImageCropperTool = () => {
     isProcessing,
     resultBlob,
     resultUrl,
+    resultSnapshot,
+    isResultStale,
+    syncSettingsKey,
     selectFile,
     exportImage,
     reset,
@@ -43,6 +46,15 @@ const ImageCropperTool = () => {
   const [preset, setPreset] = useState<AspectPreset>('free');
   const [crop, setCrop] = useState({ x: 0, y: 0, w: 100, h: 100 });
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
+  const [clampNote, setClampNote] = useState('');
+
+  const settingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${crop.x}:${crop.y}:${crop.w}:${crop.h}:${outputMime}`
+    : '';
+
+  useEffect(() => {
+    syncSettingsKey(settingsKey);
+  }, [settingsKey, syncSettingsKey]);
 
   const applyPreset = (nextPreset: AspectPreset, imgW: number, imgH: number) => {
     setPreset(nextPreset);
@@ -79,14 +91,21 @@ const ImageCropperTool = () => {
     });
 
   const updateCropField = (field: 'x' | 'y' | 'w' | 'h', val: number) => {
-    const clean = Math.max(field === 'w' || field === 'h' ? 1 : 0, Math.round(val || 0));
+    const raw = Number.isFinite(val) ? Math.round(val) : 0;
+    const min = field === 'w' || field === 'h' ? 1 : 0;
     setCrop((prev) => {
-      const next = { ...prev, [field]: clean };
-      next.x = Math.min(next.x, Math.max(0, dims.w - 1));
-      next.y = Math.min(next.y, Math.max(0, dims.h - 1));
-      next.w = Math.min(next.w, Math.max(1, dims.w - next.x));
-      next.h = Math.min(next.h, Math.max(1, dims.h - next.y));
-      return next;
+      const next = { ...prev, [field]: Math.max(min, raw) };
+      const boundedX = Math.min(next.x, Math.max(0, dims.w - 1));
+      const boundedY = Math.min(next.y, Math.max(0, dims.h - 1));
+      const boundedW = Math.min(next.w, Math.max(1, dims.w - boundedX));
+      const boundedH = Math.min(next.h, Math.max(1, dims.h - boundedY));
+      const bounded = { x: boundedX, y: boundedY, w: boundedW, h: boundedH };
+      if (bounded[field] !== raw) {
+        setClampNote(`Adjusted ${field.toUpperCase()} from ${raw}px to ${bounded[field]}px to stay within ${dims.w}×${dims.h} image bounds.`);
+      } else {
+        setClampNote('');
+      }
+      return bounded;
     });
   };
 
@@ -99,12 +118,11 @@ const ImageCropperTool = () => {
         ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
         return canvas;
       },
-      'Crop failed.'
+      'Crop failed.',
+      settingsKey
     );
 
-  const handleReset = () => reset();
-
-  const ext = formatExtForMime(outputMime);
+  const handleReset = () => reset(() => setClampNote(''));
 
   return (
     <div className="space-y-5">
@@ -127,6 +145,8 @@ const ImageCropperTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
             onReset={handleReset}
+            accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.svg,.bmp"
+            onFileSelected={handleFileSelected}
           />
 
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
@@ -181,6 +201,10 @@ const ImageCropperTool = () => {
             ))}
           </div>
 
+          {clampNote && (
+            <p className="text-xs font-mono text-amber-800 dark:text-amber-300">{clampNote}</p>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="inline-flex rounded-md border border-border bg-background p-0.5">
               {([
@@ -216,11 +240,13 @@ const ImageCropperTool = () => {
         </div>
       )}
 
-      {resultBlob && resultUrl && sourceFile && (
+      {isResultStale && <StaleResultNotice />}
+
+      {resultBlob && resultUrl && resultSnapshot && sourceFile && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <ToolResultHeader
-            formatLabel={`${ext.toUpperCase()} · ${crop.w}×${crop.h}`}
-            sizeBytes={resultBlob.size}
+            formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
+            sizeBytes={resultSnapshot.size}
             onReset={handleReset}
           />
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
@@ -229,11 +255,11 @@ const ImageCropperTool = () => {
           <div className="flex justify-end">
             <Button
               type="button"
-              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_cropped.${ext}`)}
-              className="bg-foreground text-background hover:opacity-90"
+              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_cropped.${resultSnapshot.ext}`)}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
             >
               <Download className="w-4 h-4 mr-1.5" />
-              Download {ext.toUpperCase()}
+              Download {resultSnapshot.ext.toUpperCase()}
             </Button>
           </div>
         </div>

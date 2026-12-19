@@ -12,6 +12,7 @@ const AudioFadeTool = () => {
       actionLabel="Apply Fades & Export"
       actionIcon={<SlidersHorizontal className="w-4 h-4 mr-1.5" />}
       outputSuffix="faded"
+      settingsKey={`${fadeIn.toFixed(1)}:${fadeOut.toFixed(1)}:${curve}`}
       buildFFmpegArgs={({ inputName, meta }) => {
         const filters: string[] = [];
         const safeIn = Math.min(fadeIn, Math.max(0.1, meta.duration / 2));

@@ -18,6 +18,7 @@ const VideoConverterTool = () => {
       actionIcon={<ArrowRightLeft className="w-4 h-4 mr-1.5" />}
       outputSuffix="converted"
       formats={['mp4', 'webm', 'mov']}
+      settingsKey={String(crf)}
       buildFFmpegArgs={({ inputName, outputName, outputFormat }) => [
         '-i',
         inputName,
@@ -28,9 +29,14 @@ const VideoConverterTool = () => {
         <div className="p-4 rounded-md bg-background border border-border space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-mono text-muted-foreground">
-              Encoding preset ({outputFormat === 'webm' ? 'VP8 + Vorbis' : 'H.264 + AAC'})
+              Encoding preset ({outputFormat === 'webm' ? 'VP8 + Vorbis — fixed bitrate mode' : 'H.264 + AAC'})
             </span>
           </div>
+          {outputFormat === 'webm' && (
+            <p className="text-[11px] font-mono text-muted-foreground">
+              CRF presets apply to H.264 (MP4/MOV). WebM uses constant bitrate (1200k).
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             {QUALITY_PRESETS.map((preset) => (
               <button

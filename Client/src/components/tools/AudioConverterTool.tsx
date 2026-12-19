@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { ArrowRightLeft, Download, RotateCcw } from 'lucide-react';
+import { ArrowRightLeft, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   AUDIO_FORMAT_META,
   type AudioOutputFormat,
+  formatTimeSeconds,
   getAudioCodecArgs,
   getFileExtension,
   validateAudioFile,
 } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
+import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useToolJob } from '@/lib/useToolJob';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -22,95 +27,72 @@ const FORMAT_LIST: AudioOutputFormat[] = ['mp3', 'wav', 'aac', 'ogg', 'flac'];
 
 const AudioConverterTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [sourcePreviewUrl, setSourcePreviewUrl] = useState('');
+  const sourceUrl = useObjectUrl();
   const [outputFormat, setOutputFormat] = useState<AudioOutputFormat>('mp3');
   const [bitrate, setBitrate] = useState('192k');
 
-  const [processing, setProcessing] = useState(false);
-  const [statusText, setStatusText] = useState('');
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState('');
+  const job = useToolJob<{ format: AudioOutputFormat }>();
 
-  const [resultUrl, setResultUrl] = useState('');
-  const [resultSize, setResultSize] = useState(0);
-  const [resultFormat, setResultFormat] = useState<AudioOutputFormat>('mp3');
-
-  const clearUrls = () => {
-    if (sourcePreviewUrl) URL.revokeObjectURL(sourcePreviewUrl);
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setSourcePreviewUrl('');
-    setResultUrl('');
-    setResultSize(0);
-  };
+  const isLossy = AUDIO_FORMAT_META[outputFormat].lossy;
+  const settingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${sourceFile.lastModified}:${outputFormat}:${isLossy ? bitrate : 'lossless'}`
+    : '';
 
   useEffect(() => {
-    return () => {
-      if (sourcePreviewUrl) URL.revokeObjectURL(sourcePreviewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [sourcePreviewUrl, resultUrl]);
+    job.syncSettingsKey(settingsKey);
+  }, [job.syncSettingsKey, settingsKey]);
 
   const handleFileSelected = (file: File) => {
-    clearUrls();
-    setError('');
     const err = validateAudioFile(file);
     if (err) {
-      setError(err);
+      job.setError(`"${file.name}": ${err}`);
       return;
     }
+    job.clearResult();
+    job.setError('');
     setSourceFile(file);
-    setSourcePreviewUrl(URL.createObjectURL(file));
+    sourceUrl.setFromBlob(file);
   };
 
   const handleConvert = async () => {
     if (!sourceFile) return;
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setError('');
-    setProcessing(true);
-    setProgress(null);
-    setStatusText('Loading FFmpeg.wasm engine...');
+    const inputExt = getFileExtension(sourceFile.name);
+    const meta = AUDIO_FORMAT_META[outputFormat];
+    const base = sourceFile.name.replace(/\.[^.]+$/, '');
+    const inputName = `conv_in_${Date.now()}.${inputExt}`;
+    const outputName = `conv_out_${Date.now()}.${meta.ext}`;
 
-    try {
-      const inputExt = getFileExtension(sourceFile.name);
-      const meta = AUDIO_FORMAT_META[outputFormat];
-      const inputName = `conv_in_${Date.now()}.${inputExt}`;
-      const outputName = `conv_out_${Date.now()}.${meta.ext}`;
-
-      const blob = await runFFmpegJob({
-        inputFile: sourceFile,
-        inputName,
-        outputName,
-        outputMime: meta.mime,
-        args: ['-i', inputName, '-vn', ...getAudioCodecArgs(outputFormat, bitrate), outputName],
-        onProgress: setProgress,
-        onStatus: setStatusText,
-      });
-
-      setResultUrl(URL.createObjectURL(blob));
-      setResultSize(blob.size);
-      setResultFormat(outputFormat);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Audio conversion failed.');
-    } finally {
-      setProcessing(false);
-    }
+    await job.runJob({
+      settingsKey,
+      ext: meta.ext,
+      formatLabel: meta.label,
+      filename: `${base}.${meta.ext}`,
+      verifyKind: 'audio',
+      meta: { format: outputFormat },
+      execute: ({ setStatus, setProgress }) =>
+        runFFmpegJob({
+          inputFile: sourceFile,
+          inputName,
+          outputName,
+          outputMime: meta.mime,
+          args: ['-i', inputName, '-vn', ...getAudioCodecArgs(outputFormat, bitrate), outputName],
+          onProgress: setProgress,
+          onStatus: setStatus,
+        }),
+    });
   };
 
   const handleDownload = () => {
-    if (!resultUrl || !sourceFile) return;
-    const base = sourceFile.name.replace(/\.[^.]+$/, '');
-    const meta = AUDIO_FORMAT_META[resultFormat];
-    triggerDownload(resultUrl, `${base}.${meta.ext}`);
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
   };
 
   const handleReset = () => {
-    clearUrls();
+    job.clearResult();
+    job.setError('');
+    sourceUrl.clear();
     setSourceFile(null);
-    setError('');
   };
-
-  const isLossy = AUDIO_FORMAT_META[outputFormat].lossy;
 
   return (
     <div className="space-y-5">
@@ -119,47 +101,45 @@ const AudioConverterTool = () => {
           kind="audio"
           accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg,.flac"
           title="Drop an audio file to convert its format"
-          formatsLabel="MP3, WAV, AAC, M4A, OGG, FLAC"
+          formatsLabel="MP3, WAV, M4A (AAC), OGG, FLAC"
           onFileSelected={handleFileSelected}
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{sourceFile.name}</p>
-              <p className="text-xs text-muted-foreground">{formatBytes(sourceFile.size)}</p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset} disabled={processing}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={formatBytes(sourceFile.size)}
+            onReset={handleReset}
+            accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg,.flac"
+            onFileSelected={handleFileSelected}
+          />
 
-          {sourcePreviewUrl && (
-            <audio controls src={sourcePreviewUrl} className="w-full" />
+          {sourceUrl.url && (
+            <audio controls src={sourceUrl.url} className="w-full" />
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Target format</span>
-              <div className="inline-flex w-full rounded-md border border-border bg-background p-0.5">
+              <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 rounded-md border border-border bg-background p-1">
                 {FORMAT_LIST.map((fmt) => (
                   <button
                     key={fmt}
                     type="button"
-                    disabled={processing}
+                    aria-pressed={outputFormat === fmt}
+                    disabled={job.processing}
                     onClick={() => setOutputFormat(fmt)}
-                    className={`flex-1 py-1.5 text-xs font-mono uppercase rounded-sm transition-colors ${
+                    className={`min-h-[40px] px-1.5 text-xs font-mono uppercase rounded-sm transition-colors ${
                       outputFormat === fmt
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    {AUDIO_FORMAT_META[fmt].label}
+                    {fmt === 'aac' ? 'M4A' : AUDIO_FORMAT_META[fmt].label}
                   </button>
                 ))}
               </div>
@@ -167,19 +147,24 @@ const AudioConverterTool = () => {
 
             <div className="space-y-1.5">
               <label htmlFor="conv-bitrate" className="text-xs font-mono text-muted-foreground block">
-                Audio bitrate
+                {outputFormat === 'ogg' ? 'Audio quality (Vorbis VBR)' : 'Audio bitrate'}
               </label>
               <select
                 id="conv-bitrate"
                 value={bitrate}
-                disabled={processing || !isLossy}
+                disabled={job.processing || !isLossy}
                 onChange={(e) => setBitrate(e.target.value)}
-                className="w-full h-9 px-3 rounded-md border border-border bg-background text-xs font-mono disabled:opacity-50"
+                className="w-full h-11 px-3 rounded-md border border-border bg-background text-xs font-mono disabled:opacity-50"
               >
-                <option value="128k">128 kbps (Standard)</option>
-                <option value="192k">192 kbps (Recommended)</option>
-                <option value="320k">320 kbps (High)</option>
+                <option value="128k">{outputFormat === 'ogg' ? 'Standard (~128 kbps · q4)' : '128 kbps (Standard)'}</option>
+                <option value="192k">{outputFormat === 'ogg' ? 'Recommended (~192 kbps · q6)' : '192 kbps (Recommended)'}</option>
+                <option value="320k">{outputFormat === 'ogg' ? 'High (q9 VBR · mono/stereo safe)' : '320 kbps (High)'}</option>
               </select>
+              {!isLossy && (
+                <p className="text-[11px] font-mono text-muted-foreground">
+                  {AUDIO_FORMAT_META[outputFormat].label} is lossless — bitrate control does not apply.
+                </p>
+              )}
             </div>
           </div>
 
@@ -187,40 +172,43 @@ const AudioConverterTool = () => {
             <Button
               type="button"
               onClick={handleConvert}
-              disabled={processing}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              disabled={job.processing}
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <ArrowRightLeft className="w-4 h-4 mr-1.5" />
-              {processing ? 'Converting...' : `Convert to ${AUDIO_FORMAT_META[outputFormat].label}`}
+              {job.processing ? 'Converting...' : `Convert to ${AUDIO_FORMAT_META[outputFormat].label}`}
             </Button>
           </div>
         </div>
       )}
 
-      {processing && (
+      {job.processing && (
         <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            resetFFmpeg();
-            setProcessing(false);
-            setError('Conversion cancelled.');
-          }}
+          status={job.statusText}
+          progress={job.progress}
+          onCancel={() => job.cancel(resetFFmpeg)}
         />
       )}
 
-      {resultUrl && (
+      {job.snapshot && job.isStale && <StaleResultNotice />}
+
+      {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <ToolResultHeader
-            formatLabel={AUDIO_FORMAT_META[resultFormat].label}
-            sizeBytes={resultSize}
+            formatLabel={job.snapshot.formatLabel}
+            sizeBytes={job.snapshot.size}
+            durationLabel={job.snapshot.durationSec ? formatTimeSeconds(job.snapshot.durationSec) : undefined}
             onReset={handleReset}
           />
-          <audio controls src={resultUrl} className="w-full" />
+          <audio controls src={job.snapshot.url} className="w-full" />
           <div className="flex justify-end">
-            <Button type="button" onClick={handleDownload} className="bg-foreground text-background hover:opacity-90">
+            <Button
+              type="button"
+              onClick={handleDownload}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
+            >
               <Download className="w-4 h-4 mr-1.5" />
-              Download {AUDIO_FORMAT_META[resultFormat].label}
+              Download {job.snapshot.formatLabel}
             </Button>
           </div>
         </div>

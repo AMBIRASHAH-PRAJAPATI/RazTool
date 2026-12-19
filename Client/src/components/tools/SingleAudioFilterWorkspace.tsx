@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Download, RotateCcw } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   AUDIO_FORMAT_META,
@@ -12,9 +12,13 @@ import {
   validateAudioFile,
 } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
+import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useToolJob } from '@/lib/useToolJob';
 import {
+  ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
+  StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
@@ -32,6 +36,10 @@ interface SingleAudioFilterWorkspaceProps {
   actionIcon: React.ReactNode;
   outputSuffix: string;
   formats?: AudioOutputFormat[];
+  /** Extra serialized settings from child tool so changing any control invalidates old results. */
+  settingsKey?: string;
+  /** Return an error string to block processing before starting FFmpeg. */
+  validateBeforeProcess?: (meta: LoadedAudioMeta) => string | null;
   onAudioLoaded?: (meta: LoadedAudioMeta) => void;
   buildFFmpegArgs: (params: {
     inputName: string;
@@ -52,49 +60,36 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
   actionIcon,
   outputSuffix,
   formats = DEFAULT_FORMATS,
+  settingsKey: childSettingsKey = '',
+  validateBeforeProcess,
   onAudioLoaded,
   buildFFmpegArgs,
   renderControls,
 }) => {
   const [meta, setMeta] = useState<LoadedAudioMeta | null>(null);
-  const [sourcePreviewUrl, setSourcePreviewUrl] = useState('');
+  const sourceUrl = useObjectUrl();
   const [outputFormat, setOutputFormat] = useState<AudioOutputFormat>(formats[0]);
-
   const [decoding, setDecoding] = useState(false);
-  const [processing, setProcessing] = useState(false);
-  const [statusText, setStatusText] = useState('');
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState('');
 
-  const [resultUrl, setResultUrl] = useState('');
-  const [resultSize, setResultSize] = useState(0);
-  const [resultFormat, setResultFormat] = useState<AudioOutputFormat>(formats[0]);
+  const job = useToolJob<{ format: AudioOutputFormat }>();
 
-  const clearUrls = () => {
-    if (sourcePreviewUrl) URL.revokeObjectURL(sourcePreviewUrl);
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setSourcePreviewUrl('');
-    setResultUrl('');
-    setResultSize(0);
-  };
+  const fullSettingsKey = meta
+    ? `${meta.file.name}:${meta.file.size}:${meta.file.lastModified}:${outputFormat}:${childSettingsKey}`
+    : '';
 
   useEffect(() => {
-    return () => {
-      if (sourcePreviewUrl) URL.revokeObjectURL(sourcePreviewUrl);
-      if (resultUrl) URL.revokeObjectURL(resultUrl);
-    };
-  }, [sourcePreviewUrl, resultUrl]);
+    job.syncSettingsKey(fullSettingsKey);
+  }, [fullSettingsKey, job.syncSettingsKey]);
 
   const handleFileSelected = async (file: File) => {
-    clearUrls();
-    setError('');
     const err = validateAudioFile(file);
     if (err) {
-      setError(err);
+      job.setError(`"${file.name}": ${err}`);
       return;
     }
 
     setDecoding(true);
+    job.setError('');
     let ctx: AudioContext | null = null;
     try {
       ctx = new AudioContext();
@@ -106,12 +101,12 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
         sampleRate: decoded.sampleRate,
         peaks: computeWaveformPeaks(decoded),
       };
+      job.clearResult();
       setMeta(loaded);
-      setSourcePreviewUrl(URL.createObjectURL(file));
+      sourceUrl.setFromBlob(file);
       onAudioLoaded?.(loaded);
     } catch {
-      setError('Could not decode this audio file in your browser. Try MP3, WAV, AAC, or OGG.');
-      setMeta(null);
+      job.setError(`"${file.name}" could not be decoded in your browser. Try MP3, WAV, M4A, or OGG.`);
     } finally {
       ctx?.close().catch(() => {});
       setDecoding(false);
@@ -120,57 +115,55 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
 
   const handleProcess = async () => {
     if (!meta) return;
-    if (resultUrl) URL.revokeObjectURL(resultUrl);
-    setResultUrl('');
-    setError('');
-    setProcessing(true);
-    setProgress(null);
-    setStatusText('Loading FFmpeg.wasm engine...');
-
-    try {
-      const ts = Date.now();
-      const inputExt = getFileExtension(meta.file.name);
-      const outMeta = AUDIO_FORMAT_META[outputFormat];
-      const inputName = `in_${ts}.${inputExt}`;
-      const outputName = `out_${ts}.${outMeta.ext}`;
-
-      const args = [
-        ...buildFFmpegArgs({ inputName, outputName, outputFormat, meta }),
-        ...getAudioCodecArgs(outputFormat, '192k'),
-        outputName,
-      ];
-
-      const blob = await runFFmpegJob({
-        inputFile: meta.file,
-        inputName,
-        outputName,
-        outputMime: outMeta.mime,
-        args,
-        onProgress: setProgress,
-        onStatus: setStatusText,
-      });
-
-      setResultUrl(URL.createObjectURL(blob));
-      setResultSize(blob.size);
-      setResultFormat(outputFormat);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Audio processing failed.');
-    } finally {
-      setProcessing(false);
+    const guardErr = validateBeforeProcess?.(meta);
+    if (guardErr) {
+      job.setError(guardErr);
+      return;
     }
+
+    const ts = Date.now();
+    const inputExt = getFileExtension(meta.file.name);
+    const outMeta = AUDIO_FORMAT_META[outputFormat];
+    const base = meta.file.name.replace(/\.[^.]+$/, '');
+    const inputName = `in_${ts}.${inputExt}`;
+    const outputName = `out_${ts}.${outMeta.ext}`;
+
+    const args = [
+      ...buildFFmpegArgs({ inputName, outputName, outputFormat, meta }),
+      ...getAudioCodecArgs(outputFormat, '192k'),
+      outputName,
+    ];
+
+    await job.runJob({
+      settingsKey: fullSettingsKey,
+      ext: outMeta.ext,
+      formatLabel: outMeta.label,
+      filename: `${base}_${outputSuffix}.${outMeta.ext}`,
+      verifyKind: 'audio',
+      meta: { format: outputFormat },
+      execute: ({ setStatus, setProgress }) =>
+        runFFmpegJob({
+          inputFile: meta.file,
+          inputName,
+          outputName,
+          outputMime: outMeta.mime,
+          args,
+          onProgress: setProgress,
+          onStatus: setStatus,
+        }),
+    });
   };
 
   const handleDownload = () => {
-    if (!resultUrl || !meta) return;
-    const base = meta.file.name.replace(/\.[^.]+$/, '');
-    const outMeta = AUDIO_FORMAT_META[resultFormat];
-    triggerDownload(resultUrl, `${base}_${outputSuffix}.${outMeta.ext}`);
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
   };
 
   const handleReset = () => {
-    clearUrls();
+    job.clearResult();
+    job.setError('');
+    sourceUrl.clear();
     setMeta(null);
-    setError('');
   };
 
   return (
@@ -180,55 +173,51 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
           kind="audio"
           accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg,.flac"
           title="Drop an audio file here to load it"
-          formatsLabel="MP3, WAV, AAC, M4A, OGG, FLAC"
+          formatsLabel="MP3, WAV, M4A (AAC), OGG, FLAC"
           onFileSelected={handleFileSelected}
         />
       )}
 
       {decoding && <ProcessingStatusBar status="Decoding audio file..." progress={null} />}
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {meta && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div>
-              <p className="text-sm font-mono font-semibold text-foreground">{meta.file.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(meta.file.size)} · {formatTimeSeconds(meta.duration)} · {meta.sampleRate} Hz
-              </p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={handleReset} disabled={processing}>
-              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-              Change file
-            </Button>
-          </div>
+          <ImageFileHeader
+            fileName={meta.file.name}
+            metaText={`${formatBytes(meta.file.size)} · ${formatTimeSeconds(meta.duration)} · ${meta.sampleRate} Hz`}
+            onReset={handleReset}
+            accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg,.flac"
+            onFileSelected={handleFileSelected}
+          />
 
-          {sourcePreviewUrl && (
+          {sourceUrl.url && (
             <div className="space-y-1">
               <span className="text-[11px] font-mono text-muted-foreground">Source preview</span>
-              <audio controls src={sourcePreviewUrl} className="w-full" />
+              <audio controls src={sourceUrl.url} className="w-full" />
             </div>
           )}
 
-          {renderControls({ meta, processing })}
+          {renderControls({ meta, processing: job.processing })}
 
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-3 border-t border-border">
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Output format</span>
-              <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+              <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
                 {formats.map((fmt) => (
                   <button
                     key={fmt}
                     type="button"
-                    disabled={processing}
+                    aria-pressed={outputFormat === fmt}
+                    disabled={job.processing}
                     onClick={() => setOutputFormat(fmt)}
-                    className={`px-3.5 py-1.5 text-xs font-mono uppercase rounded-sm transition-colors ${
+                    className={`min-h-[40px] px-3.5 text-xs font-mono uppercase rounded-sm transition-colors ${
                       outputFormat === fmt
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    {AUDIO_FORMAT_META[fmt].label}
+                    {fmt === 'aac' ? 'M4A' : AUDIO_FORMAT_META[fmt].label}
                   </button>
                 ))}
               </div>
@@ -237,40 +226,43 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
             <Button
               type="button"
               onClick={handleProcess}
-              disabled={processing}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              disabled={job.processing}
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               {actionIcon}
-              {processing ? 'Processing...' : actionLabel}
+              {job.processing ? 'Processing...' : actionLabel}
             </Button>
           </div>
         </div>
       )}
 
-      {processing && (
+      {job.processing && (
         <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            resetFFmpeg();
-            setProcessing(false);
-            setError('Processing cancelled.');
-          }}
+          status={job.statusText}
+          progress={job.progress}
+          onCancel={() => job.cancel(resetFFmpeg)}
         />
       )}
 
-      {resultUrl && (
+      {job.snapshot && job.isStale && <StaleResultNotice />}
+
+      {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <ToolResultHeader
-            formatLabel={AUDIO_FORMAT_META[resultFormat].label}
-            sizeBytes={resultSize}
+            formatLabel={job.snapshot.formatLabel}
+            sizeBytes={job.snapshot.size}
+            durationLabel={job.snapshot.durationSec ? formatTimeSeconds(job.snapshot.durationSec) : undefined}
             onReset={handleReset}
           />
-          <audio controls src={resultUrl} className="w-full" />
+          <audio controls src={job.snapshot.url} className="w-full" />
           <div className="flex justify-end">
-            <Button type="button" onClick={handleDownload} className="bg-foreground text-background hover:opacity-90">
+            <Button
+              type="button"
+              onClick={handleDownload}
+              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
+            >
               <Download className="w-4 h-4 mr-1.5" />
-              Download {AUDIO_FORMAT_META[resultFormat].label}
+              Download {job.snapshot.formatLabel}
             </Button>
           </div>
         </div>
