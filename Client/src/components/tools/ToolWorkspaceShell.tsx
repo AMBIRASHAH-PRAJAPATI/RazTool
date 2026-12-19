@@ -234,6 +234,8 @@ interface FileCardHeaderProps {
   fileName: string;
   metaText: string;
   onReset: () => void;
+  /** Optional reset-settings handler that keeps the loaded file intact. */
+  onResetSettings?: () => void;
   /** Optional safe replacement handler: opens file picker without wiping workspace first. */
   accept?: string;
   onFileSelected?: (file: File) => void;
@@ -243,51 +245,71 @@ export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({
   fileName,
   metaText,
   onReset,
+  onResetSettings,
   accept,
   onFileSelected,
 }) => {
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 pb-3 border-b border-border">
+    <div
+      className={
+        onResetSettings
+          ? 'flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border'
+          : 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 pb-3 border-b border-border'
+      }
+    >
       <div className="min-w-0">
         <p className="text-sm font-mono font-semibold text-foreground line-clamp-2 break-all" title={fileName}>
           {fileName}
         </p>
         <p className="text-xs text-muted-foreground mt-0.5">{metaText}</p>
       </div>
-      {onFileSelected && accept ? (
-        <div className="shrink-0">
-          <input
-            ref={replaceInputRef}
-            type="file"
-            accept={accept}
-            tabIndex={-1}
-            aria-hidden="true"
-            className="sr-only"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onFileSelected(file);
-              e.target.value = '';
-            }}
-          />
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {onResetSettings && (
           <Button
             type="button"
             size="sm"
-            variant="outline"
-            onClick={() => replaceInputRef.current?.click()}
-            className="min-h-[44px]"
+            variant="ghost"
+            onClick={onResetSettings}
+            className="min-h-[44px] text-muted-foreground hover:text-foreground"
           >
+            Reset settings
+          </Button>
+        )}
+        {onFileSelected && accept ? (
+          <div>
+            <input
+              ref={replaceInputRef}
+              type="file"
+              accept={accept}
+              tabIndex={-1}
+              aria-hidden="true"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onFileSelected(file);
+                e.target.value = '';
+              }}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => replaceInputRef.current?.click()}
+              className="min-h-[44px]"
+            >
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              Change file
+            </Button>
+          </div>
+        ) : (
+          <Button type="button" size="sm" variant="outline" onClick={onReset} className="min-h-[44px]">
             <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
             Change file
           </Button>
-        </div>
-      ) : (
-        <Button type="button" size="sm" variant="outline" onClick={onReset} className="min-h-[44px] shrink-0">
-          <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-          Change file
-        </Button>
-      )}
+        )}
+      </div>
     </div>
   );
 };

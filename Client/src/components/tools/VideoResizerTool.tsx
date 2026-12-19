@@ -96,6 +96,11 @@ const VideoResizerTool = () => {
       formats={['mp4', 'webm']}
       settingsKey={`${outW}x${outH}:${fitMode}`}
       onVideoLoaded={handleLoaded}
+      onResetSettings={(meta) => {
+        handleLoaded(meta);
+        setLockAspect(true);
+        setFitMode('contain');
+      }}
       buildFFmpegArgs={({ inputName, outputName, outputFormat }) => [
         '-i',
         inputName,

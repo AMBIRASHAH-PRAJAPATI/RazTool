@@ -124,6 +124,17 @@ const ImageResizerTool = () => {
 
   const handleReset = () => reset(() => setDimNotice(''));
 
+  const handleResetSettings = () => {
+    setMode('pixels');
+    setWidth(origDims.w);
+    setHeight(origDims.h);
+    setWidthDraft(String(origDims.w));
+    setHeightDraft(String(origDims.h));
+    setPercent(50);
+    setLockAspect(true);
+    setDimNotice('');
+  };
+
   const isUpscaling = origDims.w > 0 && origDims.h > 0 && (targetW > origDims.w || targetH > origDims.h);
   const outputIsLarger = Boolean(
     sourceFile && resultSnapshot && resultSnapshot.size > sourceFile.size * 1.1
@@ -150,6 +161,7 @@ const ImageResizerTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · Original ${origDims.w}×${origDims.h}`}
             onReset={handleReset}
+            onResetSettings={handleResetSettings}
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.svg,.bmp"
             onFileSelected={handleFileSelected}
           />

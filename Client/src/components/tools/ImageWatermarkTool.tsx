@@ -254,6 +254,21 @@ const ImageWatermarkTool = () => {
     );
   };
 
+  const handleResetSettings = () => {
+    setMode('text');
+    setText('Sample Watermark');
+    setTextColor('#ffffff');
+    setFontSize(36);
+    setLogoFile(null);
+    setLogoScale(20);
+    setOpacity(0.65);
+    setPosition('bottom-right');
+    setPosX(PRESET_COORDS['bottom-right'].x);
+    setPosY(PRESET_COORDS['bottom-right'].y);
+    setRotation(0);
+    setError('');
+  };
+
   const handleReset = () =>
     reset(() => {
       setLogoFile(null);
@@ -288,6 +303,7 @@ const ImageWatermarkTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
             onReset={handleReset}
+            onResetSettings={handleResetSettings}
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
             onFileSelected={handleFileSelected}
           />

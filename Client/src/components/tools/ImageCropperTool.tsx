@@ -125,6 +125,11 @@ const ImageCropperTool = () => {
 
   const handleReset = () => reset(() => setClampNote(''));
 
+  const handleResetSettings = () => {
+    applyPreset('free', dims.w, dims.h);
+    setClampNote('');
+  };
+
   return (
     <div className="space-y-5">
       {!sourceFile && (
@@ -146,6 +151,7 @@ const ImageCropperTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
             onReset={handleReset}
+            onResetSettings={handleResetSettings}
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.svg,.bmp"
             onFileSelected={handleFileSelected}
           />
