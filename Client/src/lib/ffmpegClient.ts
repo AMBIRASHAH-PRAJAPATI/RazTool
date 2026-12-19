@@ -9,6 +9,47 @@ const FFMPEG_CDN_BASES = [
   'https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm',
 ];
 
+async function fetchToBlobUrlWithProgress(
+  url: string,
+  mimeType: string,
+  onPercent?: (percent: number) => void
+): Promise<string> {
+  if (!onPercent) {
+    return toBlobURL(url, mimeType);
+  }
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status} fetching ${url}`);
+  }
+  const contentLength = Number(response.headers.get('content-length') || 0);
+  if (!response.body || !Number.isFinite(contentLength) || contentLength <= 0) {
+    const buffer = await response.arrayBuffer();
+    return URL.createObjectURL(new Blob([buffer], { type: mimeType }));
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let loaded = 0;
+  let lastReported = -1;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(new Uint8Array(value));
+      loaded += value.byteLength;
+      const pct = Math.min(99, Math.round((loaded / contentLength) * 100));
+      if (pct !== lastReported) {
+        lastReported = pct;
+        onPercent(pct);
+      }
+    }
+  }
+
+  onPercent(100);
+  return URL.createObjectURL(new Blob(chunks, { type: mimeType }));
+}
+
 async function createAndLoadFFmpeg(onStatus?: (message: string) => void): Promise<FFmpeg> {
   const ffmpeg = new FFmpeg();
   const customBase = (import.meta.env.VITE_FFMPEG_BASE_URL || '').trim().replace(/\/$/, '');
@@ -17,19 +58,31 @@ async function createAndLoadFFmpeg(onStatus?: (message: string) => void): Promis
   let lastError: unknown;
   for (let i = 0; i < bases.length; i++) {
     const base = bases[i];
+    let coreURL = '';
+    let wasmURL = '';
     try {
-      if (i === 0) {
-        onStatus?.('Downloading FFmpeg.wasm engine (first use only, cached by browser)...');
-      } else {
-        onStatus?.(`Primary engine source unavailable — trying fallback source (${i + 1}/${bases.length})...`);
-      }
-      const coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
-      const wasmURL = await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm');
+      const sourceLabel =
+        i === 0
+          ? 'Downloading FFmpeg.wasm engine'
+          : `Primary engine source unavailable — trying fallback (${i + 1}/${bases.length})`;
+      onStatus?.(`${sourceLabel} (first use only, cached by browser)...`);
+      coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
+      wasmURL = await fetchToBlobUrlWithProgress(
+        `${base}/ffmpeg-core.wasm`,
+        'application/wasm',
+        onStatus
+          ? (pct) => {
+              onStatus(`${sourceLabel} (${pct}%) — cached after first download`);
+            }
+          : undefined
+      );
       onStatus?.('Initializing local media engine...');
       await ffmpeg.load({ coreURL, wasmURL });
       ffmpegInstance = ffmpeg;
       return ffmpeg;
     } catch (err) {
+      if (coreURL.startsWith('blob:')) URL.revokeObjectURL(coreURL);
+      if (wasmURL.startsWith('blob:')) URL.revokeObjectURL(wasmURL);
       lastError = err;
     }
   }
