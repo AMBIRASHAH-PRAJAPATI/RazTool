@@ -863,6 +863,36 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       },
     ],
   },
+  {
+    id: 'image-enhancer',
+    slug: 'image-enhancer',
+    name: 'Image Enhancer',
+    category: 'image-pdf',
+    description: 'Sharpen, auto-balance contrast, reduce grain, boost vibrance, and upscale images locally.',
+    engine: 'HTML5 Canvas',
+    processingMode: 'browser',
+    status: 'available',
+    phase: 6,
+    phaseLabel: 'Available',
+    inputs: ['PNG', 'JPG', 'WebP', 'GIF', 'BMP'],
+    outputs: ['PNG', 'JPG', 'WebP'],
+    limitations: [
+      'Uses deterministic local Canvas pixel processing (not cloud/AI generative reconstruction).',
+      'Export resolution is capped at 6000 px on the longest side to keep browser memory safe.',
+    ],
+    steps: [
+      'Drop a local photo onto the workspace.',
+      'Choose a preset (Original Color, Auto Enhance, Crisp & Sharp, Bright & Vivid, Low-Light Clean) or tune sliders.',
+      'Drag the before/after divider to inspect improvements side by side.',
+      'Export as PNG, JPG, or WebP.',
+    ],
+    faqs: [
+      {
+        question: 'Does Image Enhancer upload my photos to a server?',
+        answer: 'No, all sharpening, contrast balancing, denoising, and upscaling run locally inside your browser using HTML5 Canvas.',
+      },
+    ],
+  },
 ];
 
 export const ROADMAP_PHASES = [
