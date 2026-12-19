@@ -21,6 +21,81 @@ import {
 interface ClipItem {
   id: string;
   file: File;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  thumbUrl?: string;
+}
+
+function readVideoMeta(file: File): Promise<Pick<ClipItem, 'durationSec' | 'width' | 'height' | 'thumbUrl'>> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+
+    let finished = false;
+    const finish = (meta: Pick<ClipItem, 'durationSec' | 'width' | 'height' | 'thumbUrl'>) => {
+      if (finished) return;
+      finished = true;
+      video.onloadedmetadata = null;
+      video.onseeked = null;
+      video.onerror = null;
+      URL.revokeObjectURL(url);
+      resolve(meta);
+    };
+
+    const timer = window.setTimeout(() => {
+      finish({
+        durationSec: Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined,
+        width: video.videoWidth || undefined,
+        height: video.videoHeight || undefined,
+      });
+    }, 4000);
+
+    video.onloadedmetadata = () => {
+      const durationSec = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined;
+      const width = video.videoWidth || undefined;
+      const height = video.videoHeight || undefined;
+      const targetTime = durationSec ? Math.min(0.25, durationSec * 0.1) : 0;
+
+      video.onseeked = () => {
+        window.clearTimeout(timer);
+        let thumbUrl: string | undefined;
+        try {
+          if (video.videoWidth > 0 && video.videoHeight > 0) {
+            const c = document.createElement('canvas');
+            const scale = Math.min(1, 128 / Math.max(video.videoWidth, video.videoHeight));
+            c.width = Math.max(1, Math.round(video.videoWidth * scale));
+            c.height = Math.max(1, Math.round(video.videoHeight * scale));
+            const ctx = c.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(video, 0, 0, c.width, c.height);
+              thumbUrl = c.toDataURL('image/jpeg', 0.72);
+            }
+          }
+        } catch {
+          thumbUrl = undefined;
+        }
+        finish({ durationSec, width, height, thumbUrl });
+      };
+
+      try {
+        video.currentTime = targetTime;
+      } catch {
+        window.clearTimeout(timer);
+        finish({ durationSec, width, height });
+      }
+    };
+
+    video.onerror = () => {
+      window.clearTimeout(timer);
+      finish({});
+    };
+
+    video.src = url;
+  });
 }
 
 const TARGET_RESOLUTIONS = [
@@ -65,6 +140,14 @@ const VideoMergerTool = () => {
     }
 
     setClips((prev) => [...prev, ...next]);
+
+    next.forEach((item) => {
+      void readVideoMeta(item.file).then((meta) => {
+        setClips((prev) =>
+          prev.map((c) => (c.id === item.id ? { ...c, ...meta } : c))
+        );
+      });
+    });
   };
 
   const moveClip = (index: number, delta: -1 | 1) => {
@@ -119,12 +202,22 @@ const VideoMergerTool = () => {
       mapArgs = ['-map', '[outv]', '-an'];
     }
 
+    const videoCodecArgs = includeAudio
+      ? getVideoCodecArgs('mp4', 24)
+      : getVideoCodecArgs('mp4', 24).filter(
+          (arg, i, arr) =>
+            arg !== '-c:a' &&
+            arg !== '-b:a' &&
+            arr[i - 1] !== '-c:a' &&
+            arr[i - 1] !== '-b:a'
+        );
+
     const args = [
       ...inputs.flatMap((inp) => ['-i', inp.name]),
       '-filter_complex',
       filterComplex,
       ...mapArgs,
-      ...getVideoCodecArgs('mp4', 24),
+      ...videoCodecArgs,
       outputName,
     ];
 
@@ -144,9 +237,13 @@ const VideoMergerTool = () => {
           onProgress: setProgress,
           onStatus: setStatus,
         }).catch((err) => {
-          throw new Error(
-            `${err instanceof Error ? err.message : 'Failed to merge video clips.'} If a clip has no audio track, switch Audio to "Video only (mute)".`
-          );
+          const raw = err instanceof Error ? err.message : 'Failed to merge video clips.';
+          if (/matches no streams|does not contain any stream|stream specifier.*a/i.test(raw)) {
+            throw new Error(
+              'A selected clip has no audio track. Switch Audio handling to "Video only" and try again.'
+            );
+          }
+          throw err;
         }),
     });
   };
@@ -163,6 +260,12 @@ const VideoMergerTool = () => {
   };
 
   const clipLabel = clips.length === 1 ? 'Clip' : 'Clips';
+  const selectedRes = TARGET_RESOLUTIONS.find((r) => r.id === resolutionId) ?? TARGET_RESOLUTIONS[0];
+  const totalDurationSec = clips.reduce((acc, c) => acc + (c.durationSec ?? 0), 0);
+  const allDurationsKnown = clips.length > 0 && clips.every((c) => Boolean(c.durationSec));
+  const willUpscaleCount = clips.filter(
+    (c) => (c.width && c.width < selectedRes.w) && (c.height && c.height < selectedRes.h)
+  ).length;
   const outputIsLarger = Boolean(job.snapshot && totalInputBytes > 0 && job.snapshot.size > totalInputBytes * 1.15);
 
   return (
@@ -219,7 +322,8 @@ const VideoMergerTool = () => {
         <div className="border border-border rounded-lg bg-card p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <span className="text-sm font-semibold text-foreground">
-              Clip order ({clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {formatBytes(totalInputBytes)})
+              Clip order ({clips.length} {clips.length === 1 ? 'clip' : 'clips'} · {formatBytes(totalInputBytes)}
+              {totalDurationSec > 0 ? ` · ${allDurationsKnown ? '' : '~'}${formatTimeSeconds(totalDurationSec)}` : ''})
             </span>
             <button
               type="button"
@@ -238,11 +342,26 @@ const VideoMergerTool = () => {
                   <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-secondary border border-border shrink-0">
                     {idx + 1}
                   </span>
+                  {clip.thumbUrl ? (
+                    <img
+                      src={clip.thumbUrl}
+                      alt=""
+                      className="w-12 h-8 object-cover rounded border border-border bg-black shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-8 rounded border border-border bg-secondary/70 flex items-center justify-center shrink-0">
+                      <Film className="w-3.5 h-3.5 text-muted-foreground" />
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <p className="text-xs font-mono font-medium text-foreground truncate" title={clip.file.name}>
                       {clip.file.name}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">{formatBytes(clip.file.size)}</p>
+                    <p className="text-[11px] font-mono text-muted-foreground">
+                      {formatBytes(clip.file.size)}
+                      {clip.durationSec ? ` · ${formatTimeSeconds(clip.durationSec)}` : ''}
+                      {clip.width && clip.height ? ` · ${clip.width}×${clip.height}` : ''}
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -318,6 +437,15 @@ const VideoMergerTool = () => {
               </div>
             </div>
           </div>
+
+          {willUpscaleCount > 0 && (
+            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                {willUpscaleCount} {willUpscaleCount === 1 ? 'clip is' : 'clips are'} smaller than {selectedRes.w}×{selectedRes.h} and will be upscaled, which may soften quality and increase file size.
+              </span>
+            </div>
+          )}
 
           <p className="text-[11px] font-mono text-muted-foreground">
             Note: Re-encoding clips to a higher resolution (e.g. 720p) can produce a larger file than the combined inputs. Choose 480p for smaller output.

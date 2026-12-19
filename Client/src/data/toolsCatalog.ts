@@ -234,7 +234,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 2,
     phaseLabel: 'Available',
     inputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
-    outputs: ['MP3', 'WAV', 'AAC', 'OGG'],
+    outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Combined size of all tracks should stay under 250 MB.'],
     steps: [
       'Add 2 or more audio files.',
@@ -256,7 +256,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 2,
     phaseLabel: 'Available',
     inputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
-    outputs: ['MP3', 'WAV', 'AAC', 'OGG'],
+    outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Supports 0.50x to 2.00x tempo range; max 250 MB file size.'],
     steps: [
       'Drop or select an audio file.',
@@ -278,7 +278,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 2,
     phaseLabel: 'Available',
     inputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
-    outputs: ['MP3', 'WAV', 'AAC', 'OGG'],
+    outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Extreme positive gain (+10 dB or higher) on already-loud audio may clip; max 250 MB.'],
     steps: [
       'Drop or choose an audio file.',
@@ -300,7 +300,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 2,
     phaseLabel: 'Available',
     inputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
-    outputs: ['MP3', 'WAV', 'AAC', 'OGG'],
+    outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Fade durations are capped at half the track length; max 250 MB.'],
     steps: [
       'Load an audio file.',
@@ -322,7 +322,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 2,
     phaseLabel: 'Available',
     inputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
-    outputs: ['MP3', 'WAV', 'AAC', 'OGG'],
+    outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Max 250 MB; Mute keeps total duration while Remove shortens the track.'],
     steps: [
       'Load your audio file to inspect its waveform.',

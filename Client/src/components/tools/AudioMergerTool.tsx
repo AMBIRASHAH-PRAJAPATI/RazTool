@@ -24,9 +24,27 @@ import {
 interface TrackItem {
   id: string;
   file: File;
+  durationSec?: number;
 }
 
-const MERGE_FORMATS: AudioOutputFormat[] = ['mp3', 'wav', 'aac', 'ogg'];
+function readAudioDuration(file: File): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const audio = document.createElement('audio');
+    audio.preload = 'metadata';
+    const done = (val?: number) => {
+      audio.onloadedmetadata = null;
+      audio.onerror = null;
+      URL.revokeObjectURL(url);
+      resolve(val && Number.isFinite(val) && val > 0 ? val : undefined);
+    };
+    audio.onloadedmetadata = () => done(audio.duration);
+    audio.onerror = () => done(undefined);
+    audio.src = url;
+  });
+}
+
+const MERGE_FORMATS: AudioOutputFormat[] = ['mp3', 'wav', 'aac', 'ogg', 'flac'];
 
 const AudioMergerTool = () => {
   const [tracks, setTracks] = useState<TrackItem[]>([]);
@@ -61,6 +79,15 @@ const AudioMergerTool = () => {
     }
 
     setTracks((prev) => [...prev, ...next]);
+
+    next.forEach((item) => {
+      void readAudioDuration(item.file).then((durationSec) => {
+        if (!durationSec) return;
+        setTracks((prev) =>
+          prev.map((t) => (t.id === item.id ? { ...t, durationSec } : t))
+        );
+      });
+    });
   };
 
   const moveTrack = (index: number, delta: -1 | 1) => {
@@ -139,6 +166,9 @@ const AudioMergerTool = () => {
   };
 
   const trackLabel = tracks.length === 1 ? 'Track' : 'Tracks';
+  const totalInputBytes = tracks.reduce((acc, t) => acc + t.file.size, 0);
+  const totalDurationSec = tracks.reduce((acc, t) => acc + (t.durationSec ?? 0), 0);
+  const allDurationsKnown = tracks.length > 0 && tracks.every((t) => Boolean(t.durationSec));
 
   return (
     <div className="space-y-5">
@@ -194,7 +224,8 @@ const AudioMergerTool = () => {
         <div className="border border-border rounded-lg bg-card p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <span className="text-sm font-semibold text-foreground">
-              Track order ({tracks.length} {tracks.length === 1 ? 'file' : 'files'})
+              Track order ({tracks.length} {tracks.length === 1 ? 'file' : 'files'} · {formatBytes(totalInputBytes)}
+              {totalDurationSec > 0 ? ` · ${allDurationsKnown ? '' : '~'}${formatTimeSeconds(totalDurationSec)}` : ''})
             </span>
             <button
               type="button"
@@ -217,7 +248,10 @@ const AudioMergerTool = () => {
                     <p className="text-xs font-mono font-medium text-foreground truncate" title={track.file.name}>
                       {track.file.name}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">{formatBytes(track.file.size)}</p>
+                    <p className="text-[11px] font-mono text-muted-foreground">
+                      {formatBytes(track.file.size)}
+                      {track.durationSec ? ` · ${formatTimeSeconds(track.durationSec)}` : ''}
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -256,7 +290,7 @@ const AudioMergerTool = () => {
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-1">
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Output format</span>
-              <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
+              <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
                 {MERGE_FORMATS.map((fmt) => (
                   <button
                     key={fmt}
