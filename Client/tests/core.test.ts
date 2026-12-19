@@ -110,6 +110,10 @@ test('SEO and public branding assets exist in Client/public', () => {
   const seoSource = readFileSync(resolve(CLIENT_ROOT, 'src/lib/seo.ts'), 'utf8');
   assert.ok(seoSource.includes('og-image.png'));
   assert.ok(seoSource.includes('summary_large_image'));
+  assert.ok(seoSource.includes('withTrailingSlash'));
+
+  const rrConfigSource = readFileSync(resolve(CLIENT_ROOT, 'react-router.config.ts'), 'utf8');
+  assert.ok(rrConfigSource.includes("p.endsWith('/') ? p : `${p}/`"));
 
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/favicon.svg'), 'utf8').includes('<svg'));
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/manifest.webmanifest'), 'utf8').includes('RazTool'));

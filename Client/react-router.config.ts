@@ -26,7 +26,10 @@ export default {
     const siteUrl = (process.env.VITE_SITE_URL || env.VITE_SITE_URL || 'https://raztool.pages.dev').replace(/\/$/, '');
     const allPaths = [...STATIC_PATHS, ...MEDIA_TOOLS.map((tool) => `/tools/${tool.slug}`)];
     const urlEntries = allPaths
-      .map((p) => `  <url><loc>${siteUrl}${p === '/' ? '/' : p}</loc></url>`)
+      .map((p) => {
+        const normalized = p.endsWith('/') ? p : `${p}/`;
+        return `  <url><loc>${siteUrl}${normalized}</loc></url>`;
+      })
       .join('\n');
 
     writeFileSync(

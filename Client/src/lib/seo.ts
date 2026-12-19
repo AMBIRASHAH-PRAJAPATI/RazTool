@@ -9,12 +9,18 @@ interface RouteMetaInput {
   noIndex?: boolean;
 }
 
+/** Ensures canonical, OG, and sitemap URLs match Cloudflare Pages' trailing-slash routes. */
+export function withTrailingSlash(path: string): string {
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  return clean.endsWith('/') ? clean : `${clean}/`;
+}
+
 /**
  * Builds React Router v7 meta descriptors including Open Graph, Twitter, and canonical link.
  */
 export function buildRouteMeta({ title, description, path, noIndex = false }: RouteMetaInput): MetaDescriptor[] {
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const canonicalUrl = `${SITE_URL}${normalizedPath === '/' ? '/' : normalizedPath}`;
+  const normalizedPath = withTrailingSlash(path);
+  const canonicalUrl = `${SITE_URL}${normalizedPath}`;
   const ogImageUrl = `${SITE_URL}/og-image.png`;
 
   return [
