@@ -1,0 +1,70 @@
+/**
+ * Parses 1-indexed PDF page range expressions (e.g., "1-3, 5, 7-9") into sorted unique page numbers.
+ */
+export function parsePageRanges(
+  raw: string,
+  maxPages: number
+): { pages: number[]; error?: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { pages: [], error: 'Enter at least one page number or range (e.g. 1-3, 5).' };
+  }
+
+  const chosen = new Set<number>();
+  const parts = trimmed.split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length === 0) {
+    return { pages: [], error: 'Enter at least one valid page number.' };
+  }
+
+  for (const part of parts) {
+    if (part.includes('-')) {
+      const bounds = part.split('-').map((s) => s.trim());
+      if (bounds.length !== 2 || !/^\d+$/.test(bounds[0]) || !/^\d+$/.test(bounds[1])) {
+        return { pages: [], error: `Invalid range "${part}". Use format like 2-5.` };
+      }
+      const start = parseInt(bounds[0], 10);
+      const end = parseInt(bounds[1], 10);
+      if (start < 1 || end > maxPages || start > end) {
+        return {
+          pages: [],
+          error: `Range "${part}" is out of bounds (valid pages: 1–${maxPages}).`,
+        };
+      }
+      for (let p = start; p <= end; p++) chosen.add(p);
+    } else {
+      if (!/^\d+$/.test(part)) {
+        return { pages: [], error: `Invalid page number "${part}".` };
+      }
+      const page = parseInt(part, 10);
+      if (page < 1 || page > maxPages) {
+        return {
+          pages: [],
+          error: `Page ${page} is out of bounds (valid pages: 1–${maxPages}).`,
+        };
+      }
+      chosen.add(page);
+    }
+  }
+
+  return { pages: Array.from(chosen).sort((a, b) => a - b) };
+}
+
+export function formatPageListCompact(pages: number[]): string {
+  if (pages.length === 0) return '';
+  const sorted = [...new Set(pages)].sort((a, b) => a - b);
+  const segments: string[] = [];
+  let start = sorted[0];
+  let prev = sorted[0];
+
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] === prev + 1) {
+      prev = sorted[i];
+    } else {
+      segments.push(start === prev ? `${start}` : `${start}-${prev}`);
+      start = sorted[i];
+      prev = sorted[i];
+    }
+  }
+  segments.push(start === prev ? `${start}` : `${start}-${prev}`);
+  return segments.join(', ');
+}

@@ -14,6 +14,7 @@ import {
   computePerPageBudgetBytes,
   findBlobUnderTargetBytes,
 } from '../src/lib/targetSizeSearch.ts';
+import { formatPageListCompact, parsePageRanges } from '../src/lib/pdfPageRanges.ts';
 import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
 import { MEDIA_TOOLS, getRegistrySummary } from '../src/data/toolsCatalog.ts';
 
@@ -46,7 +47,7 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   }
 
   assert.equal(summary.localCount, MEDIA_TOOLS.filter((t) => t.processingMode === 'browser').length);
-  assert.ok(summary.localCount >= 38, `Expected at least 38 local browser tools, got ${summary.localCount}`);
+  assert.ok(summary.localCount >= 39, `Expected at least 39 local browser tools, got ${summary.localCount}`);
 });
 
 test('audio codec args keep M4A faststart and Vorbis VBR quality safe', () => {
@@ -187,4 +188,12 @@ test('findBlobUnderTargetBytes converges below target and falls back safely when
   const firstPageBudget = computePerPageBudgetBytes(500 * 1024, 5, 0, 0);
   const rolledBudget = computePerPageBudgetBytes(500 * 1024, 5, 40 * 1024, 1);
   assert.ok(rolledBudget > firstPageBudget, 'Unused page budget should roll forward to remaining pages');
+});
+
+test('parsePageRanges and formatPageListCompact handle ranges, dedupe, and bounds', () => {
+  assert.deepEqual(parsePageRanges('1-3, 5, 3, 7-8', 10), { pages: [1, 2, 3, 5, 7, 8] });
+  assert.equal(formatPageListCompact([1, 2, 3, 5, 7, 8]), '1-3, 5, 7-8');
+  assert.ok(parsePageRanges('0, 2', 5).error, 'Should reject page 0');
+  assert.ok(parsePageRanges('5-2', 5).error, 'Should reject reversed range');
+  assert.ok(parsePageRanges('2-9', 5).error, 'Should reject page above max');
 });

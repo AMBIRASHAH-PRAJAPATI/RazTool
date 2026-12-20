@@ -52,6 +52,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'compress-pdf': lazy(() => import('@/components/tools/PdfCompressorTool')),
   'pdf-to-image': lazy(() => import('@/components/tools/PdfToImageTool')),
   'merge-pdf': lazy(() => import('@/components/tools/MergePdfTool')),
+  'split-pdf': lazy(() => import('@/components/tools/SplitPdfTool')),
   'video-metadata': lazy(() => import('@/components/tools/VideoMetadataTool')),
   'audio-metadata': lazy(() => import('@/components/tools/AudioMetadataTool')),
   'image-compressor': lazy(() => import('@/components/tools/ImageCompressorTool')),
