@@ -51,6 +51,8 @@ interface SingleAudioFilterWorkspaceProps {
     meta: LoadedAudioMeta;
     processing: boolean;
   }) => React.ReactNode;
+  /** Optional SVG/HTML overlay rendered on top of the waveform strip (e.g., fade ramps). */
+  renderWaveformOverlay?: (meta: LoadedAudioMeta) => React.ReactNode;
 }
 
 const DEFAULT_FORMATS: AudioOutputFormat[] = ['mp3', 'wav', 'aac', 'ogg', 'flac'];
@@ -65,6 +67,7 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
   onAudioLoaded,
   buildFFmpegArgs,
   renderControls,
+  renderWaveformOverlay,
 }) => {
   const [meta, setMeta] = useState<LoadedAudioMeta | null>(null);
   const sourceUrl = useObjectUrl();
@@ -190,6 +193,25 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
             accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg,.flac"
             onFileSelected={handleFileSelected}
           />
+
+          {meta.peaks.length > 0 && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground">
+                <span>Waveform overview</span>
+                <span>{formatTimeSeconds(meta.duration)}</span>
+              </div>
+              <div className="relative h-14 rounded-md border border-border bg-secondary/40 px-1.5 flex items-center gap-[2px] overflow-hidden">
+                {meta.peaks.slice(0, 120).map((peak, i) => (
+                  <span
+                    key={i}
+                    className="flex-1 rounded-full bg-primary/75 min-w-[1px]"
+                    style={{ height: `${Math.max(10, Math.round(peak * 100))}%` }}
+                  />
+                ))}
+                {renderWaveformOverlay?.(meta)}
+              </div>
+            </div>
+          )}
 
           {sourceUrl.url && (
             <div className="space-y-1">
