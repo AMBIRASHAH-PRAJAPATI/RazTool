@@ -11,9 +11,18 @@ import { buildRouteMeta } from '@/lib/seo';
 
 export function meta() {
   return buildRouteMeta({
-    title: 'All Media Tools — RazTool',
+    title: 'All 41 Media Tools — Audio, Video, Image & PDF | RazTool',
     description:
-      'Browse audio, video, image, and PDF utilities that run locally in your browser with FFmpeg.wasm and Web APIs.',
+      'Browse 41 in-browser audio, video, image, and PDF tools: PNG to JPG/WebP, Image to PDF, PDF to Image, Compress PDF, Passport Crop, Background Remover, MP3 & Video editors.',
+    keywords: [
+      'all media tools',
+      'png to jpg',
+      'jpg to pdf',
+      'pdf to image',
+      'compress pdf',
+      'background remover',
+      'passport size photo cropper',
+    ],
     path: '/tools',
   });
 }
@@ -105,7 +114,8 @@ function MediaToolsPage() {
           tool.name.toLowerCase().includes(q) ||
           tool.description.toLowerCase().includes(q) ||
           tool.inputs.some((i) => i.toLowerCase().includes(q)) ||
-          tool.outputs.some((o) => o.toLowerCase().includes(q))
+          tool.outputs.some((o) => o.toLowerCase().includes(q)) ||
+          Boolean(tool.keywords?.some((kw) => kw.toLowerCase().includes(q)))
         );
       }
       return true;

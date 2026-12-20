@@ -2,19 +2,19 @@
   "faqs": [
     {
       "question": "Are my files uploaded to a server?",
-      "answer": "Not for browser-based tools. MP3 Cutter, Audio Extractor, and Mute Video execute locally inside your browser using Web Audio API and FFmpeg.wasm. Only platform URL utilities (/youtube and /instagram) use a stateless server relay."
+      "answer": "Not for browser-based tools. All 41 audio, video, image, PDF, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, MediaPipe Vision, and FFmpeg.wasm. Only platform URL utilities (/youtube and /instagram) use a stateless server relay."
     },
     {
-      "question": "Which audio and video formats are supported?",
-      "answer": "Phase 1 local tools accept MP3, WAV, AAC, M4A, OGG for audio and MP4, WebM, MOV, MKV for video, exporting MP3, WAV, AAC, MP4, or WebM depending on the tool."
+      "question": "Which audio, video, image, and PDF formats are supported?",
+      "answer": "Browser tools support MP3, WAV, AAC, M4A, OGG, FLAC for audio; MP4, WebM, MOV, MKV, GIF for video; PNG, JPG, WebP, SVG, BMP for images (including PNG/JPG/WebP conversion and Passport cropping); and full PDF creation, compression, PDF-to-image export, merge, split, and page reordering."
     },
     {
       "question": "Is there a file size limit?",
-      "answer": "Because browser tools process files inside local RAM/WASM memory, we recommend files up to 250 MB for smooth performance across desktop and mobile browsers."
+      "answer": "Because browser tools process files inside local RAM/WASM memory, we recommend up to 250 MB for audio/video tools and up to 50 MB per image or PDF for smooth performance across desktop and mobile browsers."
     },
     {
       "question": "Do I need an account or installation?",
-      "answer": "No account or sign-up is required. All web tools run directly in modern Chrome, Firefox, Edge, and Safari browsers."
+      "answer": "No account, watermark, or sign-up is required. All web tools run directly in modern Chrome, Firefox, Edge, and Safari browsers."
     },
     {
       "question": "What happens if processing fails on a large or unusual file?",
@@ -22,10 +22,37 @@
     },
     {
       "question": "What does the RazTool browser extension do?",
-      "answer": "The upcoming Manifest V3 companion extension will provide toolbar shortcuts into RazTool audio, video, and local file tools without broad permissions."
+      "answer": "The upcoming Manifest V3 companion extension will provide toolbar shortcuts into RazTool workflows with minimal activeTab and downloads permissions."
     }
   ],
   "popularTools": [
+    {
+      "title": "Background Remover & Changer",
+      "description": "Cut out subjects with local AI or Backdrop Key and swap in Transparent PNG, Passport Blue, Blur, or custom photos.",
+      "category": "Image",
+      "mode": "Runs in browser",
+      "isLocal": true,
+      "icon": "fileImage",
+      "to": "/tools/image-background"
+    },
+    {
+      "title": "Image Format Converter",
+      "description": "Convert PNG to JPG, JPG to PNG, PNG to WebP, or batch up to 30 images to ZIP locally.",
+      "category": "Image",
+      "mode": "Runs in browser",
+      "isLocal": true,
+      "icon": "fileImage",
+      "to": "/tools/image-converter"
+    },
+    {
+      "title": "Image to PDF & Compress",
+      "description": "Turn JPG, PNG, and WebP photos into multi-page PDFs with A4/Letter sizing and Target KB compression.",
+      "category": "PDF",
+      "mode": "Runs in browser",
+      "isLocal": true,
+      "icon": "fileText",
+      "to": "/tools/image-to-pdf"
+    },
     {
       "title": "MP3 Cutter / Trimmer",
       "description": "Visualize waveform peaks, pick exact start/end times, apply fades, and export MP3 or WAV.",
@@ -34,24 +61,6 @@
       "isLocal": true,
       "icon": "scissors",
       "to": "/tools/mp3-cutter"
-    },
-    {
-      "title": "Audio Extractor",
-      "description": "Pull clean MP3, WAV, or AAC audio directly out of a local MP4, WebM, or MOV video file.",
-      "category": "Audio / Video",
-      "mode": "Runs in browser",
-      "isLocal": true,
-      "icon": "audioLines",
-      "to": "/tools/audio-extractor"
-    },
-    {
-      "title": "Mute Video",
-      "description": "Strip audio tracks from video clips with zero-loss stream copy (-c:v copy -an).",
-      "category": "Video",
-      "mode": "Runs in browser",
-      "isLocal": true,
-      "icon": "volumeX",
-      "to": "/tools/mute-video"
     },
     {
       "title": "YouTube Suite",
@@ -70,51 +79,42 @@
       "isLocal": false,
       "icon": "instagram",
       "to": "/instagram"
-    },
-    {
-      "title": "Video Trimmer",
-      "description": "Cut start and end points on MP4 and WebM clips locally with timeline handles.",
-      "category": "Video",
-      "mode": "Runs in browser",
-      "isLocal": true,
-      "icon": "film",
-      "to": "/tools/video-cutter"
     }
   ],
   "categories": [
     {
       "title": "Audio Tools",
-      "subtitle": "Cut, extract, convert, merge, adjust speed or volume, and manage silence ranges.",
-      "formats": ["MP3", "WAV", "AAC", "OGG"],
+      "subtitle": "Cut, extract, convert, merge, normalize LUFS, adjust speed/volume, and edit silence ranges.",
+      "formats": ["MP3", "WAV", "M4A", "OGG", "FLAC"],
       "icon": "audioLines",
       "to": "/tools?category=audio"
     },
     {
       "title": "Video Tools",
-      "subtitle": "Mute tracks, trim clips, compress, resize, crop, convert formats, and build GIFs.",
+      "subtitle": "Mute tracks, trim clips, change speed, compress, resize, crop, convert formats, and build GIFs.",
       "formats": ["MP4", "WEBM", "MOV", "GIF"],
       "icon": "film",
       "to": "/tools?category=video"
     },
     {
       "title": "Image Tools",
-      "subtitle": "Compress, resize, crop, enhance, upscale, watermark, and convert images locally.",
+      "subtitle": "Crop (including Passport 35×45mm & 2×2 in), compress to KB, remove backgrounds, convert PNG/JPG/WebP, combine & upscale.",
       "formats": ["PNG", "JPG", "WEBP", "ZIP"],
       "icon": "fileImage",
       "to": "/tools?category=image"
     },
     {
       "title": "PDF & Utilities",
-      "subtitle": "Convert images to PDF, compress PDF files to target KB, and inspect media metadata.",
-      "formats": ["PDF", "KB", "JSON", "TAGS"],
+      "subtitle": "Convert JPG/PNG to PDF, PDF to JPG/PNG, compress PDF to KB, merge, split/rotate, swap pages, and inspect metadata.",
+      "formats": ["PDF", "PNG", "JPG", "JSON"],
       "icon": "fileText",
       "to": "/tools?category=pdf"
     }
   ],
   "howItWorks": [
-    { "num": "01", "title": "Choose a tool", "desc": "Pick an audio, video, or URL utility from the directory with no sign-up." },
+    { "num": "01", "title": "Choose a tool", "desc": "Pick any audio, video, image, PDF, or URL utility from the directory with no sign-up." },
     { "num": "02", "title": "Add file or link", "desc": "Drop a local media file into your browser or paste a supported link." },
-    { "num": "03", "title": "Adjust & preview", "desc": "Set trim handles, pick output formats, and preview before exporting." },
-    { "num": "04", "title": "Export result", "desc": "Save your processed file directly with object URLs cleaned up afterward." }
+    { "num": "03", "title": "Adjust & preview", "desc": "Tune crop boxes, background cutouts, trim handles, or compression targets live." },
+    { "num": "04", "title": "Export result", "desc": "Save your processed file or ZIP directly with object URLs cleaned up afterward." }
   ]
 }

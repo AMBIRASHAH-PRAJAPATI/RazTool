@@ -12,6 +12,7 @@ interface SearchEntry {
   id: string;
   title: string;
   subtitle: string;
+  keywords: string;
   badge: string;
   to: string;
 }
@@ -31,6 +32,7 @@ const SearchModal = ({ open, onClose }: SearchModalProps) => {
       id: `media-${t.slug}`,
       title: t.name,
       subtitle: t.description,
+      keywords: [t.slug, ...t.inputs, ...t.outputs, ...(t.keywords || [])].join(' ').toLowerCase(),
       badge: getExecutionLabel(t.processingMode),
       to: `/tools/${t.slug}`,
     }));
@@ -38,6 +40,7 @@ const SearchModal = ({ open, onClose }: SearchModalProps) => {
       id: `yt-${c.id}`,
       title: c.title,
       subtitle: c.description,
+      keywords: 'youtube download mp3 mp4 shorts',
       badge: `YouTube · ${getExecutionLabel('server')}`,
       to: `/youtube?tool=${c.id}`,
     }));
@@ -46,6 +49,7 @@ const SearchModal = ({ open, onClose }: SearchModalProps) => {
         id: 'platform-instagram',
         title: 'Instagram Reels & Posts Downloader',
         subtitle: 'Preview and save public Instagram reels, videos, and photos.',
+        keywords: 'instagram reels video photo story downloader',
         badge: `Instagram · ${getExecutionLabel('server')}`,
         to: '/instagram',
       },
@@ -53,6 +57,7 @@ const SearchModal = ({ open, onClose }: SearchModalProps) => {
         id: 'platform-extension',
         title: 'Browser Extension',
         subtitle: 'Companion Manifest V3 extension coming soon.',
+        keywords: 'chrome extension companion manifest v3',
         badge: 'Coming soon',
         to: '/extension',
       },
@@ -67,6 +72,7 @@ const SearchModal = ({ open, onClose }: SearchModalProps) => {
       (item) =>
         item.title.toLowerCase().includes(q) ||
         item.subtitle.toLowerCase().includes(q) ||
+        item.keywords.includes(q) ||
         item.badge.toLowerCase().includes(q)
     );
   }, [query, allEntries]);

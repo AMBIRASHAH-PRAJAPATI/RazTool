@@ -21,8 +21,9 @@ export function meta({ params }: { params: { slug?: string } }) {
     });
   }
   return buildRouteMeta({
-    title: `${tool.name} — Free Online Tool | RazTool`,
-    description: tool.description,
+    title: tool.seoTitle || `${tool.name} — Free Online Tool | RazTool`,
+    description: tool.seoDescription || tool.description,
+    keywords: tool.keywords,
     path: `/tools/${tool.slug}`,
   });
 }
@@ -117,10 +118,11 @@ function ToolDetailPage() {
       {
         '@type': 'WebApplication',
         name: tool.name,
-        description: tool.description,
+        description: tool.seoDescription || tool.description,
         url: toolUrl,
         applicationCategory: 'MultimediaApplication',
         operatingSystem: 'Any',
+        ...(tool.keywords && tool.keywords.length > 0 ? { keywords: tool.keywords.join(', ') } : {}),
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       },
       {
@@ -250,6 +252,19 @@ function ToolDetailPage() {
               <li key={idx}>{lim}</li>
             ))}
           </ul>
+          {tool.keywords && tool.keywords.length > 0 && (
+            <div className="pt-2 border-t border-border/60 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-mono text-muted-foreground mr-1">Common uses:</span>
+              {tool.keywords.map((kw) => (
+                <span
+                  key={kw}
+                  className="text-[11px] font-mono px-2 py-0.5 rounded bg-secondary text-muted-foreground border border-border"
+                >
+                  {kw}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

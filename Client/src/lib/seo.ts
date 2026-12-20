@@ -6,6 +6,7 @@ interface RouteMetaInput {
   title: string;
   description: string;
   path: string;
+  keywords?: string[];
   noIndex?: boolean;
 }
 
@@ -18,7 +19,7 @@ export function withTrailingSlash(path: string): string {
 /**
  * Builds React Router v7 meta descriptors including Open Graph, Twitter, and canonical link.
  */
-export function buildRouteMeta({ title, description, path, noIndex = false }: RouteMetaInput): MetaDescriptor[] {
+export function buildRouteMeta({ title, description, path, keywords, noIndex = false }: RouteMetaInput): MetaDescriptor[] {
   const normalizedPath = withTrailingSlash(path);
   const canonicalUrl = `${SITE_URL}${normalizedPath}`;
   const ogImageUrl = `${SITE_URL}/og-image.png`;
@@ -26,6 +27,7 @@ export function buildRouteMeta({ title, description, path, noIndex = false }: Ro
   return [
     { title },
     { name: 'description', content: description },
+    ...(keywords && keywords.length > 0 ? [{ name: 'keywords', content: keywords.join(', ') }] : []),
     { name: 'robots', content: noIndex ? 'noindex, nofollow' : 'index, follow' },
     { tagName: 'link', rel: 'canonical', href: canonicalUrl },
     { property: 'og:type', content: 'website' },

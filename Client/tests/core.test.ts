@@ -265,3 +265,16 @@ test('backgroundMatte helpers remove edge-connected backdrops while preserving i
   assert.equal(probMask[1], 128);
   assert.equal(probMask[2], 255);
 });
+
+test('high-intent conversion SEO keywords map to target catalog tools', () => {
+  const byId = new Map(MEDIA_TOOLS.map((t) => [t.id, t]));
+  assert.ok(byId.get('image-converter')?.keywords?.includes('png to jpg'));
+  assert.ok(byId.get('image-converter')?.keywords?.includes('png to webp'));
+  assert.ok(byId.get('image-converter')?.keywords?.includes('jpg to png'));
+  assert.ok(byId.get('image-to-pdf')?.keywords?.includes('jpg to pdf'));
+  assert.ok(byId.get('image-to-pdf')?.keywords?.includes('png to pdf'));
+  assert.ok(byId.get('pdf-to-image')?.keywords?.includes('pdf to jpg'));
+  assert.ok(byId.get('pdf-to-image')?.keywords?.includes('pdf to png'));
+  assert.ok(byId.get('image-cropper')?.keywords?.includes('passport size photo maker'));
+  assert.ok(byId.get('image-background')?.keywords?.includes('background remover'));
+});
