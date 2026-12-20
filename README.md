@@ -6,7 +6,7 @@ A privacy-first web media studio and multi-platform downloader combining **brows
 
 RazTool consists of three main components plus architecture/scope documentation:
 
-- **Client (`Client/`)**: React 19 + React Router v7 + TypeScript web application featuring an Editorial Utility + Swiss Grid UI, 36 live in-browser media tools, and YouTube/Instagram URL utilities (`https://raztool.pages.dev`).
+- **Client (`Client/`)**: React 19 + React Router v7 + TypeScript web application featuring an Editorial Utility + Swiss Grid UI, 38 live in-browser media tools, and YouTube/Instagram URL utilities (`https://raztool.pages.dev`).
 - **Server (`server/`)**: Node.js/Express/TypeScript backend API for YouTube format resolution/muxing/MP3 transcoding and Instagram media extraction/proxying (`https://raztool.duckdns.org`).
 - **Extension (`extension/`)**: Chrome Manifest V3 browser extension (React + TypeScript — upcoming).
 

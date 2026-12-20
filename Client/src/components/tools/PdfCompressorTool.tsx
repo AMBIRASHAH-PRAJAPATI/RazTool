@@ -3,6 +3,11 @@ import { triggerDownload } from '@/lib/utils';
 import { Download, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { assemblePdfFromJpegPages, type PdfPageImage } from '@/lib/pdfBuilder';
+import {
+  MAX_PDF_PAGES,
+  loadPdfJs,
+  validatePdfFile,
+} from '@/lib/pdfJsLoader';
 import { computePerPageBudgetBytes, findBlobUnderTargetBytes } from '@/lib/targetSizeSearch';
 import { useToolJob } from '@/lib/useToolJob';
 import {
@@ -17,9 +22,6 @@ import {
   formatBytes,
 } from './ToolWorkspaceShell';
 
-const MAX_PDF_BYTES = 50 * 1024 * 1024;
-const MAX_PDF_PAGES = 80;
-
 const MAX_PAGE_WIDTH_OPTIONS = [
   { label: 'Crisp (1800 px)', value: 1800 },
   { label: 'Standard (1400 px)', value: 1400 },
@@ -28,15 +30,6 @@ const MAX_PAGE_WIDTH_OPTIONS = [
 ];
 
 const TARGET_KB_PRESETS = [200, 500, 1000, 2000];
-
-async function loadPdfJs() {
-  const [pdfjs, workerModule] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-  ]);
-  pdfjs.GlobalWorkerOptions.workerSrc = workerModule.default;
-  return pdfjs;
-}
 
 const PdfCompressorTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
@@ -71,16 +64,9 @@ const PdfCompressorTool = () => {
   }, [job.syncSettingsKey, settingsKey]);
 
   const handleFileSelected = async (file: File) => {
-    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
-      job.setError(`"${file.name}": Unsupported file type. Choose a PDF (.pdf) file.`);
-      return;
-    }
-    if (file.size === 0) {
-      job.setError(`"${file.name}": Selected PDF is empty (0 bytes).`);
-      return;
-    }
-    if (file.size > MAX_PDF_BYTES) {
-      job.setError(`"${file.name}": PDF exceeds the 50 MB browser limit.`);
+    const err = validatePdfFile(file);
+    if (err) {
+      job.setError(`"${file.name}": ${err}`);
       return;
     }
 
