@@ -10,6 +10,7 @@ import {
   getFileExtension,
 } from '../src/lib/audioUtils.ts';
 import { buildZipBlob, dedupeFilenames } from '../src/lib/zipBuilder.ts';
+import { findBlobUnderTargetBytes } from '../src/lib/targetSizeSearch.ts';
 import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
 import { MEDIA_TOOLS, getRegistrySummary } from '../src/data/toolsCatalog.ts';
 
@@ -169,4 +170,14 @@ test('imageEnhance smooths skin-tone spots while leaving non-skin backgrounds an
   const capped = computeTargetDimensions(2000, 1000, 4);
   assert.deepEqual(capped, { width: 6000, height: 3000, capped: true });
   assert.deepEqual(computeTargetDimensions(800, 600, 2), { width: 1600, height: 1200, capped: false });
+});
+
+test('findBlobUnderTargetBytes converges below target and falls back safely when unreachable', async () => {
+  const mockEncode = async (q: number) => new Blob([new Uint8Array(Math.round(q * 1000))]);
+
+  const under = await findBlobUnderTargetBytes(420, mockEncode);
+  assert.ok(under.size <= 420 && under.size >= 380, `Expected <= 420 bytes near optimal quality, got ${under.size}`);
+
+  const tinyFloor = await findBlobUnderTargetBytes(20, mockEncode);
+  assert.equal(tinyFloor.size, 60, 'Expected minQ fallback (60 bytes) when target is below floor');
 });

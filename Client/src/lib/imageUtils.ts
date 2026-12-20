@@ -1,3 +1,4 @@
+import { findBlobUnderTargetBytes } from './targetSizeSearch';
 import { triggerDownload } from './utils';
 
 export type ImageOutputMime = 'image/png' | 'image/jpeg' | 'image/webp';
@@ -75,7 +76,8 @@ export async function renderImageToBlob(
   file: File,
   outputMime: ImageOutputMime,
   quality: number,
-  draw: (img: HTMLImageElement, helpers: { createCanvas: (w: number, h: number) => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } }) => HTMLCanvasElement | Promise<HTMLCanvasElement>
+  draw: (img: HTMLImageElement, helpers: { createCanvas: (w: number, h: number) => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } }) => HTMLCanvasElement | Promise<HTMLCanvasElement>,
+  targetBytes?: number
 ): Promise<Blob> {
   let tempUrl = '';
   try {
@@ -84,6 +86,9 @@ export async function renderImageToBlob(
     const canvas = await draw(img, {
       createCanvas: (w, h) => createOutputCanvas(w, h, outputMime === 'image/jpeg'),
     });
+    if (targetBytes && targetBytes > 0 && outputMime !== 'image/png') {
+      return await findBlobUnderTargetBytes(targetBytes, (q) => canvasToBlob(canvas, outputMime, q));
+    }
     return await canvasToBlob(canvas, outputMime, quality);
   } finally {
     if (tempUrl) URL.revokeObjectURL(tempUrl);

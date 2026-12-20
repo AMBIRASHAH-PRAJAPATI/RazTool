@@ -28,6 +28,8 @@ const MAX_WIDTH_OPTIONS = [
   { label: '800 px', value: 800 },
 ];
 
+const TARGET_KB_PRESETS = [50, 100, 200, 500];
+
 const ImageCompressorTool = () => {
   const {
     sourceFile,
@@ -49,12 +51,22 @@ const ImageCompressorTool = () => {
   const batch = useImageBatch();
   const promoteInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [compressMode, setCompressMode] = useState<'quality' | 'target'>('quality');
   const [quality, setQuality] = useState(0.75);
+  const [targetKb, setTargetKb] = useState(200);
+  const [targetKbDraft, setTargetKbDraft] = useState('200');
   const [maxWidth, setMaxWidth] = useState(0);
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/webp');
 
   const isBatch = batch.items.length > 0;
-  const activeSettingsHash = `${outputMime}:${outputMime === 'image/png' ? 'lossless' : quality.toFixed(2)}:${maxWidth}`;
+  const activeSettingsHash = `${compressMode}:${outputMime}:${
+    compressMode === 'target'
+      ? `${targetKb}kb`
+      : outputMime === 'image/png'
+        ? 'lossless'
+        : quality.toFixed(2)
+  }:${maxWidth}`;
+
   const settingsKey = isBatch
     ? `batch:${batch.items.map((i) => `${i.id}:${i.file.size}`).join('|')}:${activeSettingsHash}`
     : sourceFile
@@ -87,6 +99,17 @@ const ImageCompressorTool = () => {
     }
   };
 
+  const commitTargetKb = (raw: string) => {
+    const parsed = parseInt(raw.trim(), 10);
+    if (!Number.isFinite(parsed)) {
+      setTargetKbDraft(String(targetKb));
+      return;
+    }
+    const clean = Math.max(10, Math.min(10240, parsed));
+    setTargetKb(clean);
+    setTargetKbDraft(String(clean));
+  };
+
   const compressDraw = (
     img: HTMLImageElement,
     { createCanvas }: { createCanvas: (w: number, h: number) => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } }
@@ -99,6 +122,9 @@ const ImageCompressorTool = () => {
     return canvas;
   };
 
+  const effectiveTargetBytes =
+    compressMode === 'target' && outputMime !== 'image/png' ? targetKb * 1024 : undefined;
+
   const handleCompress = () => {
     if (isBatch) {
       const ext = formatExtForMime(outputMime);
@@ -106,16 +132,27 @@ const ImageCompressorTool = () => {
         settingsKey,
         outputMime,
         quality,
+        targetBytes: effectiveTargetBytes,
         zipName: `raztool_compressed_${batch.items.length}.zip`,
         filenameFor: (file) => `${stripExtension(file.name)}_compressed.${ext}`,
         draw: compressDraw,
       });
     }
-    return exportImage(outputMime, quality, compressDraw, 'Compression failed.', settingsKey);
+    return exportImage(
+      outputMime,
+      quality,
+      compressDraw,
+      'Compression failed.',
+      settingsKey,
+      effectiveTargetBytes
+    );
   };
 
   const handleResetSettings = () => {
+    setCompressMode('quality');
     setQuality(0.75);
+    setTargetKb(200);
+    setTargetKbDraft('200');
     setMaxWidth(0);
     setOutputMime(sourceFile?.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp');
   };
@@ -129,6 +166,9 @@ const ImageCompressorTool = () => {
   const estW = dims.w > 0 ? Math.max(1, Math.round(dims.w * targetScale)) : 0;
   const estH = dims.h > 0 ? Math.max(1, Math.round(dims.h * targetScale)) : 0;
   const outputIsLarger = Boolean(sourceFile && resultSnapshot && resultSnapshot.size > sourceFile.size);
+  const missedTarget = Boolean(
+    effectiveTargetBytes && resultSnapshot && resultSnapshot.size > effectiveTargetBytes
+  );
   const deltaPct =
     sourceFile && resultSnapshot
       ? Math.round(((sourceFile.size - resultSnapshot.size) / sourceFile.size) * 100)
@@ -142,7 +182,7 @@ const ImageCompressorTool = () => {
         <MediaDropzone
           kind="image"
           accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-          title="Drop 1 or multiple images to compress locally (supports batch ZIP)"
+          title="Drop 1 or multiple images to compress by quality or target KB (supports batch ZIP)"
           formatsLabel="JPG, PNG, WebP, GIF, BMP"
           maxSizeLabel="Max 50 MB per image (up to 30 images in batch)"
           onFileSelected={handleFileSelected}
@@ -196,26 +236,107 @@ const ImageCompressorTool = () => {
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-md bg-background border border-border space-y-2.5">
-              <div className="flex justify-between text-xs font-mono">
-                <span className="text-muted-foreground">Quality</span>
-                <span className="font-semibold text-foreground">
-                  {outputMime === 'image/png' ? 'Lossless (PNG)' : `${Math.round(quality * 100)}%`}
-                </span>
+            <div className="p-4 rounded-md bg-background border border-border space-y-3">
+              <div className="grid grid-cols-2 gap-1 rounded border border-border bg-card p-1">
+                {[
+                  { id: 'quality' as const, label: 'Quality (%)' },
+                  { id: 'target' as const, label: 'Target Size (KB)' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={compressMode === m.id}
+                    disabled={busy}
+                    onClick={() => {
+                      setCompressMode(m.id);
+                      if (m.id === 'target' && outputMime === 'image/png') {
+                        setOutputMime('image/webp');
+                      }
+                    }}
+                    className={`min-h-[36px] text-xs font-mono rounded-sm transition-colors ${
+                      compressMode === m.id
+                        ? 'bg-primary text-primary-foreground font-semibold'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
               </div>
-              <input
-                type="range"
-                min={0.1}
-                max={0.95}
-                step={0.05}
-                disabled={outputMime === 'image/png' || busy}
-                value={quality}
-                onChange={(e) => setQuality(parseFloat(e.target.value))}
-                className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                WebP and JPG support lossy compression. PNG exports lossless; use WebP or Max Width to shrink PNGs.
-              </p>
+
+              {compressMode === 'quality' ? (
+                <div className="space-y-2">
+                  <div className="flex justify-between text-xs font-mono">
+                    <span className="text-muted-foreground">Quality</span>
+                    <span className="font-semibold text-foreground">
+                      {outputMime === 'image/png' ? 'Lossless (PNG)' : `${Math.round(quality * 100)}%`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={0.95}
+                    step={0.05}
+                    disabled={outputMime === 'image/png' || busy}
+                    value={quality}
+                    onChange={(e) => setQuality(parseFloat(e.target.value))}
+                    className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    WebP and JPG support lossy compression. PNG exports lossless; use WebP or Max Width to shrink PNGs.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {TARGET_KB_PRESETS.map((kb) => (
+                      <button
+                        key={kb}
+                        type="button"
+                        aria-pressed={targetKb === kb}
+                        disabled={busy}
+                        onClick={() => {
+                          setTargetKb(kb);
+                          setTargetKbDraft(String(kb));
+                        }}
+                        className={`min-h-[36px] text-xs font-mono rounded border transition-colors ${
+                          targetKb === kb
+                            ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
+                            : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                        }`}
+                      >
+                        {kb} KB
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label htmlFor="target-kb-input" className="text-xs font-mono text-muted-foreground shrink-0">
+                      Max KB:
+                    </label>
+                    <input
+                      id="target-kb-input"
+                      type="number"
+                      inputMode="numeric"
+                      min={10}
+                      max={10240}
+                      disabled={busy}
+                      value={targetKbDraft}
+                      onChange={(e) => setTargetKbDraft(e.target.value)}
+                      onBlur={(e) => commitTargetKb(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitTargetKb(e.currentTarget.value);
+                        }
+                      }}
+                      className="w-full h-10 px-3 text-xs font-mono bg-card border border-border rounded-md"
+                    />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Auto-tunes lossy {outputMime === 'image/jpeg' ? 'JPG' : 'WebP'} quality cleanly to stay under {targetKb} KB.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="p-4 rounded-md bg-background border border-border space-y-3">
@@ -253,9 +374,9 @@ const ImageCompressorTool = () => {
                       key={fmt.id}
                       type="button"
                       aria-pressed={outputMime === fmt.id}
-                      disabled={busy}
+                      disabled={busy || (compressMode === 'target' && fmt.id === 'image/png')}
                       onClick={() => setOutputMime(fmt.id)}
-                      className={`min-h-[38px] px-3 py-1 text-xs font-mono rounded-sm transition-colors ${
+                      className={`min-h-[38px] px-3 py-1 text-xs font-mono rounded-sm transition-colors disabled:opacity-40 ${
                         outputMime === fmt.id
                           ? 'bg-primary text-primary-foreground font-semibold'
                           : 'text-muted-foreground hover:text-foreground'
@@ -281,7 +402,12 @@ const ImageCompressorTool = () => {
               },
               {
                 label: 'Compression',
-                value: outputMime === 'image/png' ? 'Lossless PNG' : `Lossy ${Math.round(quality * 100)}%`,
+                value:
+                  compressMode === 'target'
+                    ? `Target ≤ ${targetKb} KB`
+                    : outputMime === 'image/png'
+                      ? 'Lossless PNG'
+                      : `Lossy ${Math.round(quality * 100)}%`,
               },
               {
                 label: isBatch ? 'Batch count' : 'Source size',
@@ -335,7 +461,9 @@ const ImageCompressorTool = () => {
                 ? 'Compressing...'
                 : isBatch
                   ? `Compress ${batch.items.length} Images (ZIP)`
-                  : 'Compress Image'}
+                  : compressMode === 'target'
+                    ? `Compress ≤ ${targetKb} KB`
+                    : 'Compress Image'}
             </Button>
           </div>
         </div>
@@ -356,7 +484,12 @@ const ImageCompressorTool = () => {
               ({deltaPct >= 0 ? `${deltaPct}% smaller` : `${Math.abs(deltaPct)}% larger`})
             </span>
           </p>
-          {outputIsLarger && (
+          {missedTarget && (
+            <WarningBanner
+              message={`Smallest size at ${resultSnapshot.width}×${resultSnapshot.height} is ${formatBytes(resultSnapshot.size)} (above ${targetKb} KB). Lower Max width (e.g. 1280 px or 800 px) to hit smaller KB targets.`}
+            />
+          )}
+          {outputIsLarger && !missedTarget && (
             <WarningBanner
               message={`Compressed file (${formatBytes(resultSnapshot.size)}) ended up larger than the original (${formatBytes(sourceFile.size)}). Lower Quality, set Max width, or pick WebP.`}
             />

@@ -102,7 +102,8 @@ export function useImageWorkspace() {
       quality: number,
       draw: Parameters<typeof renderImageToBlob>[3],
       fallbackError = 'Image export failed.',
-      settingsKey?: string
+      settingsKey?: string,
+      targetBytes?: number
     ) => {
       if (!sourceFile) return null;
       const thisRun = ++runIdRef.current;
@@ -113,7 +114,7 @@ export function useImageWorkspace() {
       setResultSnapshot(null);
 
       try {
-        const blob = await renderImageToBlob(sourceFile, outputMime, quality, draw);
+        const blob = await renderImageToBlob(sourceFile, outputMime, quality, draw, targetBytes);
         if (runIdRef.current !== thisRun) return null;
         if (!blob || blob.size === 0) {
           throw new Error('Exported image is empty (0 bytes).');

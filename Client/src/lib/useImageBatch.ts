@@ -130,6 +130,7 @@ export function useImageBatch() {
       settingsKey: string;
       outputMime: ImageOutputMime;
       quality: number;
+      targetBytes?: number;
       zipName: string;
       filenameFor: (file: File) => string;
       draw: (
@@ -161,7 +162,13 @@ export function useImageBatch() {
             return;
           }
           const q = queue[i];
-          const blob = await renderImageToBlob(q.file, opts.outputMime, opts.quality, opts.draw);
+          const blob = await renderImageToBlob(
+            q.file,
+            opts.outputMime,
+            opts.quality,
+            opts.draw,
+            opts.targetBytes
+          );
           if (runIdRef.current !== myRunId) {
             revokeResults(outItems);
             return;

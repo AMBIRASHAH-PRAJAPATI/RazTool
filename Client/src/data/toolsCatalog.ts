@@ -703,12 +703,12 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'PNG output is lossless; choose WebP or JPG (or lower Max Width) for maximum size reduction.',
     ],
     steps: [
-      'Drop or choose an image file.',
-      'Adjust quality slider, optional max width, and output format.',
-      'Click Compress Image to compare original vs. compressed size.',
-      'Download the compressed image.',
+      'Drop 1 or multiple images (up to 30 for batch ZIP).',
+      'Pick Quality (%) or Target Size (KB), optional max width, and output format.',
+      'Click Compress Image to compare original vs. compressed size or export a ZIP.',
+      'Download your compressed file or ZIP archive.',
     ],
-    faqs: [{ question: 'Are my photos uploaded?', answer: 'No, compression happens inside your browser via HTML5 Canvas.' }],
+    faqs: [{ question: 'Can I compress to an exact KB limit?', answer: 'Yes, switch to Target Size (KB) with WebP or JPG to automatically tune quality under your target size.' }],
   },
   {
     id: 'image-resizer',
@@ -722,8 +722,8 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 6,
     phaseLabel: 'Available',
     inputs: ['PNG', 'JPG', 'WebP', 'SVG', 'GIF', 'BMP'],
-    outputs: ['PNG', 'JPG', 'WEBP'],
-    limitations: ['Maximum supported output dimension: 8192 px.'],
+    outputs: ['PNG', 'JPG', 'WEBP', 'ZIP'],
+    limitations: ['Maximum supported output dimension: 8192 px; supports up to 30 images in batch ZIP mode.'],
     steps: [
       'Load an image.',
       'Choose By Pixels (with Aspect Lock) or By Percentage.',

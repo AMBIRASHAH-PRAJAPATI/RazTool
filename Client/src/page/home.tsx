@@ -32,10 +32,10 @@ export default function HomePage() {
         '@type': 'FAQPage',
         mainEntity: homeData.faqs.map((faq) => ({
           '@type': 'Question',
-          name: faq.q,
+          name: faq.question,
           acceptedAnswer: {
             '@type': 'Answer',
-            text: faq.a,
+            text: faq.answer,
           },
         })),
       },
