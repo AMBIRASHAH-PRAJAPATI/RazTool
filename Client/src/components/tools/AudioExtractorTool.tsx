@@ -4,12 +4,14 @@ import { AudioLines, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   AUDIO_FORMAT_META,
+  type AudioOutputFormat,
   formatTimeSeconds,
   getAudioCodecArgs,
   getFileExtension,
 } from '@/lib/audioUtils';
 import { validateVideoFile } from '@/lib/videoUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
+import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import {
   ImageFileHeader,
@@ -21,12 +23,14 @@ import {
   formatBytes,
 } from './ToolWorkspaceShell';
 
-type AudioFormat = 'mp3' | 'wav' | 'aac';
+const EXTRACT_FORMATS: AudioOutputFormat[] = ['mp3', 'wav', 'aac', 'ogg', 'flac'];
 
 const AudioExtractorTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [outputFormat, setOutputFormat] = useState<AudioFormat>('mp3');
-  const job = useToolJob<{ format: AudioFormat }>();
+  const sourceUrl = useObjectUrl();
+  const [videoMeta, setVideoMeta] = useState<{ w: number; h: number; duration: number } | null>(null);
+  const [outputFormat, setOutputFormat] = useState<AudioOutputFormat>('mp3');
+  const job = useToolJob<{ format: AudioOutputFormat }>();
 
   const settingsKey = sourceFile
     ? `${sourceFile.name}:${sourceFile.size}:${sourceFile.lastModified}:${outputFormat}`
@@ -44,6 +48,8 @@ const AudioExtractorTool = () => {
     }
     job.clearResult();
     job.setError('');
+    setVideoMeta(null);
+    sourceUrl.setFromBlob(file);
     setSourceFile(file);
   };
 
@@ -83,6 +89,8 @@ const AudioExtractorTool = () => {
   const handleReset = () => {
     job.clearResult();
     job.setError('');
+    sourceUrl.clear();
+    setVideoMeta(null);
     setSourceFile(null);
   };
 
@@ -104,30 +112,50 @@ const AudioExtractorTool = () => {
         <div className="border border-border rounded-lg bg-card p-5 space-y-4">
           <ImageFileHeader
             fileName={sourceFile.name}
-            metaText={formatBytes(sourceFile.size)}
+            metaText={`${formatBytes(sourceFile.size)}${
+              videoMeta ? ` · ${videoMeta.w}×${videoMeta.h} · ${formatTimeSeconds(videoMeta.duration)}` : ''
+            }`}
             onReset={handleReset}
             accept="video/*,.mp4,.webm,.mov,.mkv"
             onFileSelected={handleFileSelected}
           />
 
+          {sourceUrl.url && (
+            <div className="flex justify-center bg-black rounded-md overflow-hidden">
+              <video
+                controls
+                playsInline
+                preload="metadata"
+                src={sourceUrl.url}
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  if (v.videoWidth && Number.isFinite(v.duration)) {
+                    setVideoMeta({ w: v.videoWidth, h: v.videoHeight, duration: v.duration });
+                  }
+                }}
+                className="w-auto max-w-full max-h-[260px]"
+              />
+            </div>
+          )}
+
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Output audio format</span>
               <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
-                {(['mp3', 'wav', 'aac'] as const).map((fmt) => (
+                {EXTRACT_FORMATS.map((fmt) => (
                   <button
                     key={fmt}
                     type="button"
                     aria-pressed={outputFormat === fmt}
                     disabled={job.processing}
                     onClick={() => setOutputFormat(fmt)}
-                    className={`min-h-[40px] px-4 text-xs font-mono uppercase rounded-sm transition-colors ${
+                    className={`min-h-[40px] px-3.5 text-xs font-mono uppercase rounded-sm transition-colors ${
                       outputFormat === fmt
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    {fmt === 'aac' ? 'M4A' : fmt}
+                    {fmt === 'aac' ? 'M4A' : AUDIO_FORMAT_META[fmt].label}
                   </button>
                 ))}
               </div>

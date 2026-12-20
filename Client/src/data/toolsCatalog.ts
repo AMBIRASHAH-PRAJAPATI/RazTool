@@ -137,21 +137,21 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     slug: 'audio-extractor',
     name: 'Audio Extractor from Video',
     category: 'audio',
-    description: 'Pull the audio track out of a local MP4, WebM, or MOV video into MP3, WAV, or AAC.',
+    description: 'Pull the audio track out of a local MP4, WebM, or MOV video into MP3, WAV, M4A, OGG, or FLAC.',
     engine: 'FFmpeg.wasm',
     processingMode: 'browser',
     status: 'available',
     phase: 1,
     phaseLabel: 'Available',
     inputs: ['MP4', 'WebM', 'MOV', 'MKV'],
-    outputs: ['MP3', 'WAV', 'M4A'],
+    outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: [
       'Max recommended file size: 250 MB.',
       'Videos that contain no audio stream will report an extraction error.',
     ],
     steps: [
       'Select or drop your local video file.',
-      'Choose your output audio format (MP3, WAV, or M4A/AAC).',
+      'Choose your output audio format (MP3, WAV, M4A, OGG, or FLAC).',
       'Click Extract Audio and watch real-time FFmpeg progress.',
       'Preview the extracted audio and download it.',
     ],
@@ -233,7 +233,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     status: 'available',
     phase: 2,
     phaseLabel: 'Available',
-    inputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
+    inputs: ['MP3', 'WAV', 'AAC', 'M4A', 'OGG', 'FLAC'],
     outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Combined size of all tracks should stay under 250 MB.'],
     steps: [
@@ -255,7 +255,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     status: 'available',
     phase: 2,
     phaseLabel: 'Available',
-    inputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
+    inputs: ['MP3', 'WAV', 'AAC', 'M4A', 'OGG', 'FLAC'],
     outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Supports 0.50x to 2.00x tempo range; max 250 MB file size.'],
     steps: [
@@ -277,7 +277,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     status: 'available',
     phase: 2,
     phaseLabel: 'Available',
-    inputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
+    inputs: ['MP3', 'WAV', 'AAC', 'M4A', 'OGG', 'FLAC'],
     outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Extreme positive gain (+10 dB or higher) on already-loud audio may clip; max 250 MB.'],
     steps: [
@@ -299,7 +299,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     status: 'available',
     phase: 2,
     phaseLabel: 'Available',
-    inputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
+    inputs: ['MP3', 'WAV', 'AAC', 'M4A', 'OGG', 'FLAC'],
     outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Fade durations are capped at half the track length; max 250 MB.'],
     steps: [
@@ -321,7 +321,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     status: 'available',
     phase: 2,
     phaseLabel: 'Available',
-    inputs: ['MP3', 'WAV', 'AAC', 'OGG', 'FLAC'],
+    inputs: ['MP3', 'WAV', 'AAC', 'M4A', 'OGG', 'FLAC'],
     outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     limitations: ['Max 250 MB; Mute keeps total duration while Remove shortens the track.'],
     steps: [
@@ -441,7 +441,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     slug: 'video-compressor',
     name: 'Video Compressor',
     category: 'video',
-    description: 'Reduce video file size using CRF quality presets or 720p downscaling in-browser.',
+    description: 'Reduce video file size using source-aware bitrate presets or Web 480p downscaling in-browser.',
     engine: 'FFmpeg.wasm',
     processingMode: 'browser',
     status: 'available',
@@ -455,11 +455,11 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     ],
     steps: [
       'Drop or choose a local video file.',
-      'Select a compression preset (Light, Balanced, Strong, or Web 720p).',
+      'Select a compression preset (Light, Balanced, Strong, or Web 480p).',
       'Click Compress Video and monitor real-time progress.',
       'Compare output size and download.',
     ],
-    faqs: [{ question: 'How much smaller will my video be?', answer: 'Balanced (CRF 28) typically cuts size by 30–60% with minimal visual loss.' }],
+    faqs: [{ question: 'How much smaller will my video be?', answer: 'Balanced targets roughly 48% of the source bitrate to shrink files significantly with minimal visual loss.' }],
   },
   {
     id: 'video-merger',
@@ -548,7 +548,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     status: 'available',
     phase: 5,
     phaseLabel: 'Available',
-    inputs: ['MP4', 'WebM', 'MOV'],
+    inputs: ['MP4', 'WebM', 'MOV', 'MKV'],
     outputs: ['PNG', 'JPG'],
     limitations: [
       'Browser must support decoding the source video codec (H.264/VP8/VP9/AV1).',
@@ -601,7 +601,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     inputs: ['MP4', 'WebM', 'MOV', 'MKV'],
     outputs: ['JSON', 'Inspect'],
     limitations: [
-      'Max recommended file size: 500 MB.',
+      'Max file size limit: 250 MB in browser memory.',
       'Stream parsing reads FFmpeg container headers locally without uploading.',
     ],
     steps: [
@@ -622,7 +622,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     status: 'available',
     phase: 5,
     phaseLabel: 'Available',
-    inputs: ['MP3', 'M4A', 'OGG', 'FLAC', 'WAV'],
+    inputs: ['MP3', 'WAV', 'AAC', 'M4A', 'OGG', 'FLAC'],
     outputs: ['MP3', 'M4A', 'OGG', 'FLAC', 'WAV'],
     limitations: [
       'Streams are copied losslessly (-c copy) without re-encoding audio.',
@@ -631,7 +631,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     steps: [
       'Upload an audio file to read existing tags.',
       'Edit Title, Artist, Album, Year, Track, Genre, or Comment.',
-      'Click Save Updated Tags to remux without re-encoding.',
+      'Click Save Metadata & Export to remux without re-encoding.',
       'Download the updated audio file.',
     ],
     faqs: [{ question: 'Does editing tags re-encode my audio?', answer: 'No, FFmpeg remuxes with -c copy so audio quality stays untouched.' }],
@@ -674,7 +674,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     status: 'available',
     phase: 6,
     phaseLabel: 'Available',
-    inputs: ['PNG', 'JPG', 'WebP', 'SVG', 'GIF'],
+    inputs: ['PNG', 'JPG', 'WebP', 'SVG', 'GIF', 'BMP'],
     outputs: ['PNG', 'JPG', 'WEBP'],
     limitations: ['Maximum supported output dimension: 8192 px.'],
     steps: [
@@ -695,7 +695,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     status: 'available',
     phase: 6,
     phaseLabel: 'Available',
-    inputs: ['PNG', 'JPG', 'WebP', 'SVG', 'GIF'],
+    inputs: ['PNG', 'JPG', 'WebP', 'SVG', 'GIF', 'BMP'],
     outputs: ['PNG', 'JPG', 'WEBP'],
     limitations: ['Preview overlay updates in real time before Canvas export.'],
     steps: [
@@ -804,8 +804,10 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 6,
     phaseLabel: 'Available',
     inputs: ['PNG', 'JPG', 'WebP', 'GIF'],
-    outputs: ['PNG', 'JPG'],
-    limitations: ['Large grids (e.g. 6×6) produce 36 individual downloadable tile PNGs.'],
+    outputs: ['JPG', 'PNG', 'WEBP', 'ZIP'],
+    limitations: [
+      'Combine exports JPG, PNG, or WebP; Split exports individual tile PNGs plus a one-click ZIP archive.',
+    ],
     steps: [
       'Switch between Combine Images and Split Image tabs.',
       'Set layout/gap or rows×columns grid.',
@@ -845,7 +847,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 6,
     phaseLabel: 'Available',
     inputs: ['PNG', 'JPG', 'WebP', 'GIF', 'BMP'],
-    outputs: ['PNG', 'JPG', 'WebP'],
+    outputs: ['PNG', 'JPG', 'WEBP'],
     limitations: [
       'Drop shadow transparency is preserved on PNG and WebP; JPG fills the backdrop color.',
       'Very large images may take a moment to render on lower-power devices.',
@@ -860,6 +862,36 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       {
         question: 'Does the preview match the downloaded frame?',
         answer: 'Yes, both the live preview and full-resolution export share the exact same Canvas frame renderer.',
+      },
+    ],
+  },
+  {
+    id: 'image-enhancer',
+    slug: 'image-enhancer',
+    name: 'Image Enhancer',
+    category: 'image-pdf',
+    description: 'Sharpen, auto-balance contrast, reduce grain, boost vibrance, and upscale images locally.',
+    engine: 'HTML5 Canvas',
+    processingMode: 'browser',
+    status: 'available',
+    phase: 6,
+    phaseLabel: 'Available',
+    inputs: ['PNG', 'JPG', 'WebP', 'GIF', 'BMP'],
+    outputs: ['PNG', 'JPG', 'WEBP'],
+    limitations: [
+      'Uses deterministic local Canvas pixel processing (not cloud/AI generative reconstruction).',
+      'Export resolution is capped at 6000 px on the longest side to keep browser memory safe.',
+    ],
+    steps: [
+      'Drop a local photo onto the workspace.',
+      'Choose a preset (Original Color, Auto Enhance, Crisp & Sharp, Bright & Vivid, Low-Light Clean) or tune sliders.',
+      'Drag the before/after divider to inspect improvements side by side.',
+      'Export as PNG, JPG, or WebP.',
+    ],
+    faqs: [
+      {
+        question: 'Does Image Enhancer upload my photos to a server?',
+        answer: 'No, all sharpening, contrast balancing, denoising, and upscaling run locally inside your browser using HTML5 Canvas.',
       },
     ],
   },

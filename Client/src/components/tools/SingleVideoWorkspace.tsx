@@ -41,6 +41,8 @@ interface SingleVideoWorkspaceProps {
   /** Return an error string to block processing before starting FFmpeg. */
   validateBeforeProcess?: (meta: LoadedVideoMeta) => string | null;
   onVideoLoaded?: (meta: LoadedVideoMeta) => void;
+  /** Optional handler to reset child tool controls while keeping the loaded video. */
+  onResetSettings?: (meta: LoadedVideoMeta) => void;
   buildFFmpegArgs: (params: {
     inputName: string;
     outputName: string;
@@ -68,6 +70,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
   settingsKey: childSettingsKey = '',
   validateBeforeProcess,
   onVideoLoaded,
+  onResetSettings,
   buildFFmpegArgs,
   renderPreviewOverlay,
   renderControls,
@@ -189,6 +192,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
               meta ? ` · ${meta.width}×${meta.height} · ${formatTimeSeconds(meta.duration)}` : ' · Reading metadata...'
             }`}
             onReset={handleReset}
+            onResetSettings={meta && onResetSettings ? () => onResetSettings(meta) : undefined}
             accept="video/*,.mp4,.webm,.mov,.mkv"
             onFileSelected={handleFileSelected}
           />

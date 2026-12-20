@@ -199,6 +199,46 @@ export const StaleResultNotice: React.FC<{ message?: string }> = ({
   </div>
 );
 
+export interface EstimateItem {
+  label: string;
+  value: string;
+}
+
+export const EstimatePanel: React.FC<{
+  title?: string;
+  items: EstimateItem[];
+}> = ({ title = 'Estimated output', items }) => (
+  <div className="p-3 rounded-md border border-border bg-secondary/40 space-y-2 text-xs font-mono">
+    <span className="text-[11px] uppercase tracking-wider text-muted-foreground block">
+      {title}
+    </span>
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      {items.map((item) => (
+        <div key={item.label} className="min-w-0">
+          <span className="text-[11px] text-muted-foreground block truncate">{item.label}</span>
+          <span className="font-semibold text-foreground block truncate" title={item.value}>
+            {item.value}
+          </span>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+export const WarningBanner: React.FC<{
+  message: React.ReactNode;
+  className?: string;
+}> = ({ message, className = '' }) => (
+  <div
+    className={`p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-start gap-2 text-xs font-medium text-amber-900 dark:text-amber-200 ${className}`}
+    role="status"
+    aria-live="polite"
+  >
+    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+    <div className="min-w-0 flex-1">{message}</div>
+  </div>
+);
+
 interface ResultHeaderProps {
   formatLabel: string;
   sizeBytes: number;
@@ -234,6 +274,8 @@ interface FileCardHeaderProps {
   fileName: string;
   metaText: string;
   onReset: () => void;
+  /** Optional reset-settings handler that keeps the loaded file intact. */
+  onResetSettings?: () => void;
   /** Optional safe replacement handler: opens file picker without wiping workspace first. */
   accept?: string;
   onFileSelected?: (file: File) => void;
@@ -243,51 +285,71 @@ export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({
   fileName,
   metaText,
   onReset,
+  onResetSettings,
   accept,
   onFileSelected,
 }) => {
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 pb-3 border-b border-border">
+    <div
+      className={
+        onResetSettings
+          ? 'flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border'
+          : 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 pb-3 border-b border-border'
+      }
+    >
       <div className="min-w-0">
         <p className="text-sm font-mono font-semibold text-foreground line-clamp-2 break-all" title={fileName}>
           {fileName}
         </p>
         <p className="text-xs text-muted-foreground mt-0.5">{metaText}</p>
       </div>
-      {onFileSelected && accept ? (
-        <div className="shrink-0">
-          <input
-            ref={replaceInputRef}
-            type="file"
-            accept={accept}
-            tabIndex={-1}
-            aria-hidden="true"
-            className="sr-only"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onFileSelected(file);
-              e.target.value = '';
-            }}
-          />
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {onResetSettings && (
           <Button
             type="button"
             size="sm"
-            variant="outline"
-            onClick={() => replaceInputRef.current?.click()}
-            className="min-h-[44px]"
+            variant="ghost"
+            onClick={onResetSettings}
+            className="min-h-[44px] text-muted-foreground hover:text-foreground"
           >
+            Reset settings
+          </Button>
+        )}
+        {onFileSelected && accept ? (
+          <div>
+            <input
+              ref={replaceInputRef}
+              type="file"
+              accept={accept}
+              tabIndex={-1}
+              aria-hidden="true"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onFileSelected(file);
+                e.target.value = '';
+              }}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => replaceInputRef.current?.click()}
+              className="min-h-[44px]"
+            >
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              Change file
+            </Button>
+          </div>
+        ) : (
+          <Button type="button" size="sm" variant="outline" onClick={onReset} className="min-h-[44px]">
             <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
             Change file
           </Button>
-        </div>
-      ) : (
-        <Button type="button" size="sm" variant="outline" onClick={onReset} className="min-h-[44px] shrink-0">
-          <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-          Change file
-        </Button>
-      )}
+        )}
+      </div>
     </div>
   );
 };

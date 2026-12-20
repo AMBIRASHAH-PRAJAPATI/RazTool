@@ -6,7 +6,7 @@ import {
   getCategoryLabel,
   getExecutionLabel,
 } from '@/data/toolsCatalog';
-import { buildRouteMeta, SITE_URL } from '@/lib/seo';
+import { buildRouteMeta, SITE_URL, withTrailingSlash } from '@/lib/seo';
 import FAQSection from '@/components/FAQSection';
 import NotFoundPage from '@/page/notFound';
 
@@ -57,6 +57,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'image-filters': lazy(() => import('@/components/tools/ImageFiltersTool')),
   'image-transform': lazy(() => import('@/components/tools/ImageTransformTool')),
   'image-frames': lazy(() => import('@/components/tools/ImageFramesTool')),
+  'image-enhancer': lazy(() => import('@/components/tools/ImageEnhancerTool')),
   'image-combine-split': lazy(() => import('@/components/tools/ImageCombineSplitTool')),
   'image-metadata': lazy(() => import('@/components/tools/ImageMetadataTool')),
 };
@@ -87,7 +88,7 @@ function ToolDetailPage() {
 
   const workspace = renderWorkspace(tool.slug);
   const relatedTools = MEDIA_TOOLS.filter((t) => t.category === tool.category && t.slug !== tool.slug).slice(0, 3);
-  const toolUrl = `${SITE_URL}/tools/${tool.slug}`;
+  const toolUrl = `${SITE_URL}${withTrailingSlash(`/tools/${tool.slug}`)}`;
   const structuredData = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -104,10 +105,25 @@ function ToolDetailPage() {
         '@type': 'BreadcrumbList',
         itemListElement: [
           { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_URL}/` },
-          { '@type': 'ListItem', position: 2, name: 'Tools', item: `${SITE_URL}/tools` },
+          { '@type': 'ListItem', position: 2, name: 'Tools', item: `${SITE_URL}/tools/` },
           { '@type': 'ListItem', position: 3, name: tool.name, item: toolUrl },
         ],
       },
+      ...(tool.faqs.length > 0
+        ? [
+            {
+              '@type': 'FAQPage',
+              mainEntity: tool.faqs.map((faq) => ({
+                '@type': 'Question',
+                name: faq.question,
+                acceptedAnswer: {
+                  '@type': 'Answer',
+                  text: faq.answer,
+                },
+              })),
+            },
+          ]
+        : []),
     ],
   };
 

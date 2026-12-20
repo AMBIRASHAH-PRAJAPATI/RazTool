@@ -28,7 +28,7 @@ Client/
 │   │   ├── home/                  # HomeHero, HomeToolsOverview, HomeWorkflowAndFaq
 │   │   ├── layout/
 │   │   │   └── downloaderLayout.tsx
-│   │   ├── tools/                 # 31 browser media tool workspaces + shared shell
+│   │   ├── tools/                 # 32 browser media tool workspaces + shared shell
 │   │   │   ├── AudioConverterTool.tsx
 │   │   │   ├── AudioCutterTool.tsx
 │   │   │   ├── AudioExtractorTool.tsx

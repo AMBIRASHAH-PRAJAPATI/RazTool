@@ -50,6 +50,7 @@ function MediaToolsPage() {
   const [search, setSearch] = useState('');
   const [formatFilter, setFormatFilter] = useState('ALL');
   const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [showAllFavorites, setShowAllFavorites] = useState(false);
   const [favorites, setFavorites] = useState<string[]>([]);
 
   useEffect(() => {
@@ -108,7 +109,8 @@ function MediaToolsPage() {
   const favoriteTools = useMemo(() => {
     return MEDIA_TOOLS.filter((t) => favorites.includes(t.id));
   }, [favorites]);
-  const visibleFavoriteTools = favoriteTools.slice(0, 4);
+  const visibleFavoriteTools = showAllFavorites ? favoriteTools : favoriteTools.slice(0, 4);
+  const hiddenFavoriteCount = Math.max(0, favoriteTools.length - 4);
   const { localCount } = getRegistrySummary();
 
   return (
@@ -126,7 +128,7 @@ function MediaToolsPage() {
         </p>
       </div>
 
-      {/* Favorites Strip — only rendered when user has favorites, capped at 4 */}
+      {/* Favorites Strip — only rendered when user has favorites */}
       {favoriteTools.length > 0 && !onlyFavorites && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -135,17 +137,16 @@ function MediaToolsPage() {
               Favorites ({favoriteTools.length})
             </h2>
 
-            {favoriteTools.length > 4 && (
+            {hiddenFavoriteCount > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  setOnlyFavorites(true);
-                  document.getElementById('directory-search')?.scrollIntoView({ behavior: 'smooth' });
-                }}
+                aria-expanded={showAllFavorites}
+                onClick={() => setShowAllFavorites((prev) => !prev)}
                 className="cursor-pointer inline-flex items-center gap-1.5 min-h-[40px] text-xs font-mono font-semibold text-foreground hover:underline px-3 py-1 rounded-md border border-border bg-card hover:border-foreground/40 transition-colors"
               >
-                <span>View all {favoriteTools.length} (+{favoriteTools.length - 4} more)</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <span>
+                  {showAllFavorites ? 'Show less' : `Show more (${hiddenFavoriteCount})`}
+                </span>
               </button>
             )}
           </div>
@@ -243,14 +244,14 @@ function MediaToolsPage() {
 
         {/* Category Tabs + Result Count */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap">
             {CATEGORY_TABS.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 aria-pressed={category === tab.id}
                 onClick={() => handleCategoryChange(tab.id)}
-                className={`cursor-pointer min-h-[40px] px-3.5 py-1.5 text-xs font-mono rounded-md border transition-colors ${
+                className={`cursor-pointer shrink-0 min-h-[40px] px-3.5 py-1.5 text-xs font-mono rounded-md border transition-colors ${
                   category === tab.id
                     ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
                     : 'bg-card text-muted-foreground border-border hover:text-foreground'

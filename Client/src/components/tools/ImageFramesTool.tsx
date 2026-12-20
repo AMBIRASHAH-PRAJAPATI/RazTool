@@ -331,6 +331,17 @@ const ImageFramesTool = () => {
       settingsKey
     );
 
+  const handleResetSettings = () => {
+    setStyle('polaroid');
+    setThicknessPct(8);
+    setRadiusPct(2);
+    setFrameColor('#141413');
+    setMatColor('#f7f6f2');
+    setCaption('');
+    setCaptionColor('#141413');
+    setOutputMime('image/png');
+  };
+
   const handleReset = () =>
     reset(() => {
       setCaption('');
@@ -362,6 +373,7 @@ const ImageFramesTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
             onReset={handleReset}
+            onResetSettings={handleResetSettings}
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
             onFileSelected={handleFileSelected}
           />

@@ -31,6 +31,60 @@ const AudioFadeTool = () => {
           ...(filters.length > 0 ? ['-af', filters.join(',')] : []),
         ];
       }}
+      renderWaveformOverlay={({ duration }) => {
+        const dur = Math.max(0.2, duration);
+        const safeIn = Math.min(fadeIn, dur / 2);
+        const safeOut = Math.min(fadeOut, dur / 2);
+        const inPct = Math.min(50, (safeIn / dur) * 100);
+        const outPct = Math.min(50, (safeOut / dur) * 100);
+        return (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full pointer-events-none"
+          >
+            {inPct > 0 && (
+              <>
+                <polygon
+                  points={`0,0 ${inPct},0 0,100`}
+                  fill="currentColor"
+                  className="text-background/75"
+                />
+                <line
+                  x1={0}
+                  y1={100}
+                  x2={inPct}
+                  y2={0}
+                  stroke="currentColor"
+                  strokeWidth={1.5}
+                  vectorEffect="non-scaling-stroke"
+                  className="text-foreground/70"
+                />
+              </>
+            )}
+            {outPct > 0 && (
+              <>
+                <polygon
+                  points={`${100 - outPct},0 100,0 100,100`}
+                  fill="currentColor"
+                  className="text-background/75"
+                />
+                <line
+                  x1={100 - outPct}
+                  y1={0}
+                  x2={100}
+                  y2={100}
+                  stroke="currentColor"
+                  strokeWidth={1.5}
+                  vectorEffect="non-scaling-stroke"
+                  className="text-foreground/70"
+                />
+              </>
+            )}
+          </svg>
+        );
+      }}
       renderControls={({ meta, processing }) => (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-md bg-background border border-border">
           <div className="space-y-1.5">

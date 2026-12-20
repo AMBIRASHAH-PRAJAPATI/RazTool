@@ -69,6 +69,10 @@ const VideoCropperTool = () => {
       formats={['mp4', 'webm']}
       settingsKey={`${safeX}:${safeY}:${safeW}:${safeH}:${smallerFile}`}
       onVideoLoaded={handleLoaded}
+      onResetSettings={(meta) => {
+        handleLoaded(meta);
+        setSmallerFile(true);
+      }}
       buildFFmpegArgs={({ inputName, outputName, outputFormat }) => [
         '-i',
         inputName,

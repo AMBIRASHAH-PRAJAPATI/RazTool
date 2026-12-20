@@ -26,6 +26,10 @@ const VideoCutterTool = () => {
       formats={['mp4', 'webm']}
       settingsKey={`${startSec.toFixed(1)}:${endSec.toFixed(1)}:${accurateMode}`}
       onVideoLoaded={handleLoaded}
+      onResetSettings={(meta) => {
+        handleLoaded(meta);
+        setAccurateMode(true);
+      }}
       buildFFmpegArgs={({ inputName, outputName, outputFormat }) => {
         const clipDuration = Math.max(0.2, endSec - startSec);
         if (!accurateMode && outputFormat === 'mp4') {

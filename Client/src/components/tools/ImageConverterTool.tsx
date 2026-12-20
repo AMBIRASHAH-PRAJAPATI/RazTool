@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRightLeft, Download } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
@@ -68,6 +68,12 @@ const ImageConverterTool = () => {
   const handleReset = () => reset();
 
   const ext = formatExtForMime(outputMime);
+  const lossyToPng = Boolean(
+    sourceFile && outputMime === 'image/png' && (sourceFile.type === 'image/jpeg' || sourceFile.type === 'image/webp')
+  );
+  const outputIsLarger = Boolean(
+    sourceFile && resultSnapshot && resultSnapshot.size > sourceFile.size * 1.1
+  );
 
   return (
     <div className="space-y-5">
@@ -101,7 +107,7 @@ const ImageConverterTool = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Target format</span>
-              <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+              <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
                 {([
                   { id: 'image/jpeg', label: 'JPG' },
                   { id: 'image/png', label: 'PNG' },
@@ -110,8 +116,9 @@ const ImageConverterTool = () => {
                   <button
                     key={fmt.id}
                     type="button"
+                    aria-pressed={outputMime === fmt.id}
                     onClick={() => setOutputMime(fmt.id)}
-                    className={`px-3.5 py-1.5 text-xs font-mono rounded-sm transition-colors ${
+                    className={`min-h-[40px] px-3.5 text-xs font-mono rounded-sm transition-colors ${
                       outputMime === fmt.id
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
@@ -143,12 +150,18 @@ const ImageConverterTool = () => {
             </div>
           </div>
 
+          {lossyToPng && (
+            <p className="text-[11px] font-mono text-muted-foreground">
+              Converting a compressed JPG/WebP to lossless PNG usually produces a much larger file without recovering lost detail.
+            </p>
+          )}
+
           <div className="flex justify-end">
             <Button
               type="button"
               disabled={isProcessing}
               onClick={handleConvert}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <ArrowRightLeft className="w-4 h-4 mr-1.5" />
               {isProcessing ? 'Converting...' : `Convert to ${ext.toUpperCase()}`}
@@ -166,6 +179,14 @@ const ImageConverterTool = () => {
             sizeBytes={resultSnapshot.size}
             onReset={handleReset}
           />
+          {outputIsLarger && (
+            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Converted {resultSnapshot.ext.toUpperCase()} ({formatBytes(resultSnapshot.size)}) is larger than the original ({formatBytes(sourceFile.size)}). Try WebP or lower JPG quality for a smaller file.
+              </span>
+            </div>
+          )}
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Converted preview" className="max-h-[280px] w-auto rounded border border-border" />
           </div>

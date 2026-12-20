@@ -18,6 +18,7 @@ import {
 
 const MuteVideoTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const [videoMeta, setVideoMeta] = useState<{ w: number; h: number; duration: number } | null>(null);
   const sourceUrl = useObjectUrl();
   const job = useToolJob<{ ext: string }>();
 
@@ -35,6 +36,7 @@ const MuteVideoTool = () => {
     }
     job.clearResult();
     job.setError('');
+    setVideoMeta(null);
     setSourceFile(file);
     sourceUrl.setFromBlob(file);
   };
@@ -77,6 +79,7 @@ const MuteVideoTool = () => {
     job.clearResult();
     job.setError('');
     sourceUrl.clear();
+    setVideoMeta(null);
     setSourceFile(null);
   };
 
@@ -98,7 +101,9 @@ const MuteVideoTool = () => {
         <div className="border border-border rounded-lg bg-card p-5 space-y-4">
           <ImageFileHeader
             fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · Stream copy (-c:v copy -an)`}
+            metaText={`${formatBytes(sourceFile.size)}${
+              videoMeta ? ` · ${videoMeta.w}×${videoMeta.h} · ${formatTimeSeconds(videoMeta.duration)}` : ''
+            } · Stream copy (-c:v copy -an)`}
             onReset={handleReset}
             accept="video/*,.mp4,.webm,.mov,.mkv"
             onFileSelected={handleFileSelected}
@@ -106,7 +111,19 @@ const MuteVideoTool = () => {
 
           {sourceUrl.url && !job.snapshot && (
             <div className="flex justify-center bg-black rounded-md overflow-hidden">
-              <video controls src={sourceUrl.url} className="w-auto max-w-full max-h-[300px]" />
+              <video
+                controls
+                playsInline
+                preload="metadata"
+                src={sourceUrl.url}
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  if (v.videoWidth && Number.isFinite(v.duration)) {
+                    setVideoMeta({ w: v.videoWidth, h: v.videoHeight, duration: v.duration });
+                  }
+                }}
+                className="w-auto max-w-full max-h-[300px]"
+              />
             </div>
           )}
 

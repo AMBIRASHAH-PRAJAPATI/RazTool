@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Minimize2 } from 'lucide-react';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
-import { formatBytes } from './ToolWorkspaceShell';
+import { EstimatePanel, WarningBanner, formatBytes } from './ToolWorkspaceShell';
 
 interface CompressionPreset {
   id: string;
@@ -37,6 +37,7 @@ const VideoCompressorTool = () => {
       outputSuffix="compressed"
       formats={['mp4', 'webm']}
       settingsKey={presetId}
+      onResetSettings={() => setPresetId('balanced')}
       buildFFmpegArgs={({ inputName, outputName, outputFormat, meta }) => {
         const videoKbps = computeTargetVideoKbps(meta, activePreset);
         const maxRate = Math.round(videoKbps * 1.25);
@@ -104,35 +105,60 @@ const VideoCompressorTool = () => {
           outputName,
         ];
       }}
-      renderControls={({ meta, processing }) => {
+      renderControls={({ meta, outputFormat, processing }) => {
         const videoKbps = computeTargetVideoKbps(meta, activePreset);
         const estBytes = Math.round(((videoKbps + activePreset.audioKbps) * 1000 * Math.max(1, meta.duration)) / 8);
+        const deltaPct = meta.file.size > 0 ? Math.round(((meta.file.size - estBytes) / meta.file.size) * 100) : 0;
+
+        let outDims = meta.width > 0 ? `${Math.floor(meta.width / 2) * 2}×${Math.floor(meta.height / 2) * 2}` : 'Source';
+        if (activePreset.maxShortSide && meta.width > 0 && meta.height > 0) {
+          const short = Math.min(meta.width, meta.height);
+          if (short > activePreset.maxShortSide) {
+            const scale = activePreset.maxShortSide / short;
+            const sw = Math.max(2, Math.round((meta.width * scale) / 2) * 2);
+            const sh = Math.max(2, Math.round((meta.height * scale) / 2) * 2);
+            outDims = `${sw}×${sh}`;
+          }
+        }
 
         return (
-          <div className="p-4 rounded-md bg-background border border-border space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-              <span>Compression preset (source-aware bitrate)</span>
-              <span>
-                Target: <strong className="text-foreground">{videoKbps} kbps</strong> (~{formatBytes(estBytes)} vs {formatBytes(meta.file.size)})
+          <div className="space-y-3">
+            <div className="p-4 rounded-md bg-background border border-border space-y-3">
+              <span className="text-xs font-mono text-muted-foreground block">
+                Compression preset (source-aware bitrate)
               </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {COMPRESSION_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={presetId === preset.id}
+                    disabled={processing}
+                    onClick={() => setPresetId(preset.id)}
+                    className={`min-h-[44px] text-left px-3 py-2 text-xs font-mono rounded border transition-colors ${
+                      presetId === preset.id
+                        ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
+                        : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {COMPRESSION_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  disabled={processing}
-                  onClick={() => setPresetId(preset.id)}
-                  className={`text-left px-3 py-2 text-xs font-mono rounded border transition-colors ${
-                    presetId === preset.id
-                      ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                      : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
+
+            <EstimatePanel
+              items={[
+                { label: 'Target bitrate', value: `${videoKbps} + ${activePreset.audioKbps} kbps` },
+                { label: 'Output size', value: `~${formatBytes(estBytes)} (${outputFormat.toUpperCase()})` },
+                { label: 'Est. savings', value: deltaPct > 0 ? `~${deltaPct}% smaller` : 'Near bitrate floor' },
+                { label: 'Dimensions', value: outDims },
+              ]}
+            />
+
+            {estBytes >= meta.file.size * 0.95 && (
+              <WarningBanner message="This clip is already tightly compressed near the 120 kbps floor — choose Web 480p for additional file size savings." />
+            )}
           </div>
         );
       }}

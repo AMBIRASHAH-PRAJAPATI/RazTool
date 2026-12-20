@@ -273,16 +273,20 @@ const ImageTransformTool = () => {
     if (blob && usePng !== outputMime) setOutputMime(usePng);
   };
 
-  const handleReset = () =>
-    reset(() => {
-      setRotation(0);
-      setFlipH(false);
-      setFlipV(false);
-      setCircleCrop(false);
-      setCornerRadiusPct(0);
-      setBorderPct(0);
-      setStrokePct(0);
-    });
+  const handleResetSettings = () => {
+    setRotation(0);
+    setFlipH(false);
+    setFlipV(false);
+    setCircleCrop(false);
+    setCornerRadiusPct(0);
+    setBorderPct(0);
+    setStrokePct(0);
+    setBorderColor('#ffffff');
+    setStrokeColor('#141413');
+    setOutputMime('image/png');
+  };
+
+  const handleReset = () => reset(handleResetSettings);
 
   const srcMinSide = Math.min(dims.w, dims.h);
   const actualCornerPx = Math.round((srcMinSide * cornerRadiusPct) / 100);
@@ -316,6 +320,7 @@ const ImageTransformTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
             onReset={handleReset}
+            onResetSettings={handleResetSettings}
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
             onFileSelected={handleFileSelected}
           />
