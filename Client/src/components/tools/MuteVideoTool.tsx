@@ -8,6 +8,7 @@ import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
@@ -127,6 +128,20 @@ const MuteVideoTool = () => {
             </div>
           )}
 
+          {(() => {
+            const outExt = sourceFile.name.toLowerCase().endsWith('.webm') ? 'WEBM' : 'MP4';
+            return (
+              <EstimatePanel
+                items={[
+                  { label: 'Resolution', value: videoMeta ? `${videoMeta.w}×${videoMeta.h}` : 'Detecting...' },
+                  { label: 'Duration', value: videoMeta ? formatTimeSeconds(videoMeta.duration) : 'Detecting...' },
+                  { label: 'Video track', value: `${outExt} stream copy` },
+                  { label: 'Audio track', value: 'Removed (-an)' },
+                ]}
+              />
+            );
+          })()}
+
           <div className="flex justify-end">
             <Button
               type="button"
@@ -160,6 +175,7 @@ const MuteVideoTool = () => {
           <div className="flex justify-center bg-black rounded-md overflow-hidden">
             <video controls src={job.snapshot.url} className="w-auto max-w-full max-h-[320px]" />
           </div>
+
           <div className="flex justify-end">
             <Button
               type="button"

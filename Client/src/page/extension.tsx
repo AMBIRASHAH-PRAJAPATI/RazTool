@@ -52,7 +52,7 @@ function ExtensionPage() {
               <span>Permissions &amp; Privacy</span>
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              The extension will not collect browsing history or extract private cookies. Heavy media processing stays inside the RazTool web workspace.
+              The Manifest V3 extension requests only <code className="font-mono">activeTab</code> (to read the active tab URL on <code className="font-mono">youtube.com</code> when clicked) and <code className="font-mono">downloads</code> (to save chosen exports). It does not collect browsing history or extract private cookies, and heavy media processing stays inside the RazTool web workspace.
             </p>
           </div>
         </div>

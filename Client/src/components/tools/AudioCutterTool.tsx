@@ -13,6 +13,7 @@ import {
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useToolJob } from '@/lib/useToolJob';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
@@ -281,6 +282,24 @@ const AudioCutterTool = () => {
               </select>
             </label>
           </div>
+
+          {(() => {
+            const clipDur = Math.max(0.2, endTime - startTime);
+            const estBytes =
+              outputFormat === 'wav'
+                ? Math.round(clipDur * audioBuffer.sampleRate * Math.min(2, audioBuffer.numberOfChannels) * 2)
+                : Math.round((192000 * clipDur) / 8);
+            return (
+              <EstimatePanel
+                items={[
+                  { label: 'Clip range', value: `${formatTimeSeconds(startTime)} → ${formatTimeSeconds(endTime)}` },
+                  { label: 'Duration', value: formatTimeSeconds(clipDur) },
+                  { label: 'Format', value: outputFormat === 'wav' ? 'WAV (PCM 16-bit)' : 'MP3 (192 kbps)' },
+                  { label: 'Est. size', value: `~${formatBytes(estBytes)}` },
+                ]}
+              />
+            );
+          })()}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border">
             <span className="text-xs font-mono text-muted-foreground">

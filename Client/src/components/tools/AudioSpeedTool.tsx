@@ -14,6 +14,7 @@ const AudioSpeedTool = () => {
       actionIcon={<Gauge className="w-4 h-4 mr-1.5" />}
       outputSuffix={`speed_${speed.toFixed(2)}x`}
       settingsKey={speed.toFixed(2)}
+      getExpectedDurationSec={(meta) => meta.duration / speed}
       buildFFmpegArgs={({ inputName }) => [
         '-i',
         inputName,

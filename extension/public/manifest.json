@@ -1,14 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "YouTube Downloader",
+  "name": "RazTool Companion",
   "version": "1.0.0",
-  "description": "Download YouTube videos with a click.",
+  "description": "Launch RazTool media utilities and supported YouTube downloads with minimal permissions.",
   "permissions": [
     "downloads",
-    "storage",
-    "activeTab",
-    "tabs",
-    "scripting"
+    "activeTab"
   ],
   "host_permissions": [
     "https://www.youtube.com/*"

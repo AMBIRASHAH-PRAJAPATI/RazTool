@@ -4,6 +4,7 @@ import { formatTimeSeconds } from '@/lib/audioUtils';
 import { getVideoCodecArgs } from '@/lib/videoUtils';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
 import FilmstripTimeline from './FilmstripTimeline';
+import { EstimatePanel, formatBytes } from './ToolWorkspaceShell';
 
 const VideoCutterTool = () => {
   const [duration, setDuration] = useState(0);
@@ -58,8 +59,13 @@ const VideoCutterTool = () => {
           outputName,
         ];
       }}
-      renderControls={({ meta, videoRef, processing }) => {
+      renderControls={({ meta, videoRef, outputFormat, processing }) => {
         const safeDur = Math.max(0.5, duration || meta.duration);
+        const clipDur = Math.max(0.2, endSec - startSec);
+        const estCopyBytes =
+          !accurateMode && outputFormat === 'mp4' && safeDur > 0
+            ? Math.round(meta.file.size * Math.min(1, clipDur / safeDur))
+            : null;
 
         return (
           <div className="space-y-4 p-4 rounded-md bg-background border border-border">
@@ -197,6 +203,15 @@ const VideoCutterTool = () => {
                 ? 'Frame-accurate re-encoding cuts to the exact timestamp, but takes longer and can increase file size. Try Fast keyframe copy (MP4) to keep original size.'
                 : 'Fast keyframe copy (MP4) avoids re-encoding so original quality and file size are preserved; cut points snap to the nearest keyframe.'}
             </p>
+
+            <EstimatePanel
+              items={[
+                { label: 'Clip duration', value: formatTimeSeconds(clipDur) },
+                { label: 'Resolution', value: meta.width ? `${meta.width}×${meta.height}` : 'Source' },
+                { label: 'Mode', value: !accurateMode && outputFormat === 'mp4' ? 'Stream copy' : `${outputFormat.toUpperCase()} re-encode` },
+                { label: 'Est. size', value: estCopyBytes ? `~${formatBytes(estCopyBytes)}` : 'Varies by motion' },
+              ]}
+            />
           </div>
         );
       }}

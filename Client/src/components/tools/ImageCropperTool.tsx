@@ -8,6 +8,7 @@ import {
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
@@ -244,6 +245,15 @@ const ImageCropperTool = () => {
           {clampNote && (
             <p className="text-xs font-mono text-amber-800 dark:text-amber-300">{clampNote}</p>
           )}
+
+          <EstimatePanel
+            items={[
+              { label: 'Crop area', value: `${Math.max(1, crop.w)}×${Math.max(1, crop.h)}` },
+              { label: 'Source', value: `${dims.w}×${dims.h}` },
+              { label: 'Aspect', value: preset === 'free' ? 'Custom' : preset },
+              { label: 'Format', value: outputMime.split('/')[1]?.toUpperCase() || 'PNG' },
+            ]}
+          />
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">

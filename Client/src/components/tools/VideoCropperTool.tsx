@@ -3,6 +3,8 @@ import { Crop, Play } from 'lucide-react';
 import { getVideoCodecArgs, makeEven } from '@/lib/videoUtils';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
 import CropCanvasOverlay from './CropCanvas';
+import { EstimatePanel } from './ToolWorkspaceShell';
+import { formatTimeSeconds } from '@/lib/audioUtils';
 
 const ASPECT_PRESETS: { label: string; ratio: number | null }[] = [
   { label: 'Free', ratio: null },
@@ -97,7 +99,7 @@ const VideoCropperTool = () => {
           }}
         />
       )}
-      renderControls={({ videoRef, processing }) => (
+      renderControls={({ meta, videoRef, processing }) => (
         <div className="p-4 rounded-md bg-background border border-border space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -238,6 +240,15 @@ const VideoCropperTool = () => {
             <p className="text-[11px] font-mono text-muted-foreground">
               Cropping pixels always requires re-encoding (FFmpeg cannot combine crop with stream copy / Fast keyframe copy). Smaller file (CRF 28 + superfast) keeps MP4 size down; Higher quality (CRF 23) produces sharper output at a larger size.
             </p>
+
+            <EstimatePanel
+              items={[
+                { label: 'Crop dimensions', value: `${safeW}×${safeH}` },
+                { label: 'Source', value: `${srcWidth}×${srcHeight}` },
+                { label: 'Duration', value: meta.duration > 0 ? formatTimeSeconds(meta.duration) : '—' },
+                { label: 'Encoding', value: smallerFile ? 'CRF 28 (compact)' : 'CRF 23 (high)' },
+              ]}
+            />
           </div>
         </div>
       )}

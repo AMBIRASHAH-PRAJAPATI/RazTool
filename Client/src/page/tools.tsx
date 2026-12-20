@@ -131,6 +131,8 @@ function MediaToolsPage() {
   };
   const visibleFavoriteTools = showAllFavorites ? favoriteTools : favoriteTools.slice(0, 4);
   const hiddenFavoriteCount = Math.max(0, favoriteTools.length - 4);
+  const isDefaultBrowse =
+    !onlyFavorites && category === 'all' && formatFilter === 'ALL' && search.trim() === '';
   const { localCount } = getRegistrySummary();
 
   return (
@@ -148,8 +150,8 @@ function MediaToolsPage() {
         </p>
       </div>
 
-      {/* Favorites Strip — only rendered when user has favorites */}
-      {favoriteTools.length > 0 && !onlyFavorites && (
+      {/* Favorites Strip — only rendered in default browse mode so active filters show a clean, non-duplicated grid */}
+      {favoriteTools.length > 0 && isDefaultBrowse && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold text-foreground inline-flex items-center gap-2">
