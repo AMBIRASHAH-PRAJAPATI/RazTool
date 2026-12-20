@@ -109,6 +109,21 @@ function ToolDetailPage() {
           { '@type': 'ListItem', position: 3, name: tool.name, item: toolUrl },
         ],
       },
+      ...(tool.faqs.length > 0
+        ? [
+            {
+              '@type': 'FAQPage',
+              mainEntity: tool.faqs.map((faq) => ({
+                '@type': 'Question',
+                name: faq.question,
+                acceptedAnswer: {
+                  '@type': 'Answer',
+                  text: faq.answer,
+                },
+              })),
+            },
+          ]
+        : []),
     ],
   };
 
