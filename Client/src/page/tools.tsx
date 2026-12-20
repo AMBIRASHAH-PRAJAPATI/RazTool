@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, AudioLines, ChevronDown, FileImage, Film, Search, Star, Wrench } from 'lucide-react';
+import { ArrowRight, AudioLines, ChevronDown, Clock, FileImage, Film, Search, Star, Wrench } from 'lucide-react';
 import {
   MEDIA_TOOLS,
   getCategoryLabel,
@@ -52,11 +52,14 @@ function MediaToolsPage() {
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [showAllFavorites, setShowAllFavorites] = useState(false);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem('raztool-favorites');
-      if (raw) setFavorites(JSON.parse(raw));
+      const rawFavs = localStorage.getItem('raztool-favorites');
+      if (rawFavs) setFavorites(JSON.parse(rawFavs));
+      const rawRecent = localStorage.getItem('raztool-recent-tools');
+      if (rawRecent) setRecentIds(JSON.parse(rawRecent));
     } catch {
       // Ignore invalid localStorage data.
     }
@@ -109,6 +112,20 @@ function MediaToolsPage() {
   const favoriteTools = useMemo(() => {
     return MEDIA_TOOLS.filter((t) => favorites.includes(t.id));
   }, [favorites]);
+  const recentTools = useMemo(() => {
+    return recentIds
+      .map((id) => MEDIA_TOOLS.find((t) => t.id === id))
+      .filter((t): t is NonNullable<typeof t> => Boolean(t))
+      .slice(0, 4);
+  }, [recentIds]);
+  const clearRecentTools = () => {
+    setRecentIds([]);
+    try {
+      localStorage.removeItem('raztool-recent-tools');
+    } catch {
+      // Ignore storage errors.
+    }
+  };
   const visibleFavoriteTools = showAllFavorites ? favoriteTools : favoriteTools.slice(0, 4);
   const hiddenFavoriteCount = Math.max(0, favoriteTools.length - 4);
   const { localCount } = getRegistrySummary();
@@ -197,6 +214,32 @@ function MediaToolsPage() {
 
       {/* Search & Filters */}
       <section id="directory-search" className="space-y-5">
+        {recentTools.length > 0 && !onlyFavorites && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border border-border bg-card/70">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground shrink-0">
+                <Clock className="w-3.5 h-3.5" />
+                <span>Recently used:</span>
+              </span>
+              {recentTools.map((tool) => (
+                <Link
+                  key={tool.id}
+                  to={`/tools/${tool.slug}`}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border bg-background hover:border-foreground/40 text-xs font-mono text-foreground transition-colors"
+                >
+                  <span>{tool.name}</span>
+                </Link>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={clearRecentTools}
+              className="text-[11px] font-mono text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+            >
+              Clear
+            </button>
+          </div>
+        )}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-card border border-border rounded-lg p-4">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />

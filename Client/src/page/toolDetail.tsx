@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from 'react';
+import { lazy, Suspense, useEffect, type ComponentType } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowRight, ChevronRight, Clock, ShieldCheck } from 'lucide-react';
 import {
@@ -37,6 +37,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'audio-volume': lazy(() => import('@/components/tools/AudioVolumeTool')),
   'audio-fade': lazy(() => import('@/components/tools/AudioFadeTool')),
   'silence-sections': lazy(() => import('@/components/tools/SilenceSectionsTool')),
+  'audio-normalizer': lazy(() => import('@/components/tools/AudioNormalizerTool')),
   'video-cutter': lazy(() => import('@/components/tools/VideoCutterTool')),
   'video-converter': lazy(() => import('@/components/tools/VideoConverterTool')),
   'video-resizer': lazy(() => import('@/components/tools/VideoResizerTool')),
@@ -82,6 +83,19 @@ function renderWorkspace(slug: string) {
 function ToolDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const tool = MEDIA_TOOLS.find((t) => t.slug === slug);
+
+  useEffect(() => {
+    if (!tool || tool.status !== 'available') return;
+    try {
+      const raw = localStorage.getItem('raztool-recent-tools');
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      const prev = Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+      const next = [tool.id, ...prev.filter((id) => id !== tool.id)].slice(0, 6);
+      localStorage.setItem('raztool-recent-tools', JSON.stringify(next));
+    } catch {
+      // Ignore storage quota / privacy mode errors.
+    }
+  }, [tool]);
 
   if (!tool) {
     return <NotFoundPage />;
@@ -135,16 +149,18 @@ function ToolDetailPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
       {/* 1. Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-mono text-muted-foreground flex-wrap">
-        <Link to="/" className="hover:text-foreground">Home</Link>
+      <nav aria-label="Breadcrumb" className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-mono text-muted-foreground whitespace-nowrap overflow-hidden min-w-0">
+        <Link to="/" className="hover:text-foreground shrink-0">Home</Link>
         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-        <Link to="/tools" className="hover:text-foreground">Tools</Link>
+        <Link to="/tools" className="hover:text-foreground shrink-0">Tools</Link>
+        <span className="hidden sm:inline-flex items-center gap-1.5 shrink-0">
+          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          <Link to={`/tools?category=${tool.category}`} className="hover:text-foreground">
+            {getCategoryLabel(tool.category)}
+          </Link>
+        </span>
         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-        <Link to={`/tools?category=${tool.category}`} className="hover:text-foreground">
-          {getCategoryLabel(tool.category)}
-        </Link>
-        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-        <span className="text-foreground font-semibold truncate max-w-[200px] sm:max-w-none">{tool.name}</span>
+        <span className="text-foreground font-semibold truncate min-w-0">{tool.name}</span>
       </nav>
 
       {/* 2. Title + 3. Processing label */}

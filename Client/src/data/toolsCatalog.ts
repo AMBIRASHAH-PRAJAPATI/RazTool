@@ -332,6 +332,28 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     ],
     faqs: [{ question: 'What is the difference between Mute and Remove?', answer: 'Mute zeroes volume during the range (keeping sync); Remove cuts that segment out completely.' }],
   },
+  {
+    id: 'audio-normalizer',
+    slug: 'audio-normalizer',
+    name: 'Audio Normalizer (LUFS)',
+    category: 'audio',
+    description: 'Normalize volume to YouTube (-14 LUFS), Podcast (-16 LUFS), or Broadcast (-23 LUFS) loudness safely.',
+    engine: 'FFmpeg.wasm (loudnorm)',
+    processingMode: 'browser',
+    status: 'available',
+    phase: 2,
+    phaseLabel: 'Available',
+    inputs: ['MP3', 'WAV', 'AAC', 'M4A', 'OGG', 'FLAC'],
+    outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
+    limitations: ['Uses EBU R128 / ITU-R BS.1770 loudness normalization resampled at 44.1 kHz; max 250 MB.'],
+    steps: [
+      'Drop or choose a local audio file to inspect its waveform and detected peak.',
+      'Pick a target loudness preset (-14, -16, -18, or -23 LUFS) and true-peak ceiling.',
+      'Choose your output format and click Normalize.',
+      'Preview and download the balanced audio.',
+    ],
+    faqs: [{ question: 'Will normalizing cause clipping on loud peaks?', answer: 'No, the true-peak ceiling (-1.0 to -2.0 dBTP) keeps peaks safely below 0 dBFS.' }],
+  },
 
   // Video Tools — Phase 3 Live
   {
