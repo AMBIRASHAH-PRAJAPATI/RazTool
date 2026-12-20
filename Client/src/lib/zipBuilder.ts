@@ -25,6 +25,19 @@ export interface ZipEntryInput {
   blob: Blob;
 }
 
+export function dedupeFilenames(names: string[]): string[] {
+  const counts = new Map<string, number>();
+  return names.map((raw) => {
+    const key = raw.toLowerCase();
+    const seen = counts.get(key) ?? 0;
+    counts.set(key, seen + 1);
+    if (seen === 0) return raw;
+    const dot = raw.lastIndexOf('.');
+    if (dot <= 0) return `${raw}_${seen + 1}`;
+    return `${raw.slice(0, dot)}_${seen + 1}${raw.slice(dot)}`;
+  });
+}
+
 export async function buildZipBlob(entries: ZipEntryInput[]): Promise<Blob> {
   const encoder = new TextEncoder();
   const localParts: Uint8Array<ArrayBuffer>[] = [];

@@ -16,6 +16,9 @@ const SilenceSectionsTool = () => {
       actionIcon={<VolumeX className="w-4 h-4 mr-1.5" />}
       outputSuffix={mode === 'mute' ? 'silenced' : 'cut_range'}
       settingsKey={`${mode}:${startSec.toFixed(2)}:${endSec.toFixed(2)}`}
+      getExpectedDurationSec={(meta) =>
+        mode === 'remove' ? Math.max(0.1, meta.duration - Math.max(0, endSec - startSec)) : meta.duration
+      }
       validateBeforeProcess={(meta) => {
         if (mode === 'remove') {
           const remaining = meta.duration - Math.max(0, endSec - startSec);

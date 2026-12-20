@@ -9,6 +9,7 @@ import {
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
@@ -562,6 +563,25 @@ const ImageTransformTool = () => {
               />
             </div>
           </div>
+
+          <EstimatePanel
+            items={[
+              { label: 'Source', value: `${dims.w}×${dims.h}` },
+              {
+                label: 'Transform',
+                value: `${rotation}°${flipH ? ' · H' : ''}${flipV ? ' · V' : ''}`,
+              },
+              {
+                label: 'Shape',
+                value: circleCrop
+                  ? 'Round Avatar'
+                  : cornerRadiusPct > 0
+                    ? `Rounded (${cornerRadiusPct}%)`
+                    : 'Rectangle',
+              },
+              { label: 'Format', value: effectiveMime.split('/')[1]?.toUpperCase() || 'PNG' },
+            ]}
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="inline-flex rounded-md border border-border bg-background p-0.5">

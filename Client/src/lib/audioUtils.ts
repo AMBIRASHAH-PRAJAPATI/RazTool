@@ -128,3 +128,24 @@ export function encodeAudioBufferToWav(
 
   return new Blob([arrayBuffer], { type: 'audio/wav' });
 }
+
+/**
+ * FFmpeg's `atempo` filter only accepts [0.5, 2.0] per stage.
+ * Chain stages cleanly to support any speed multiplier from 0.25x to 4.0x.
+ */
+export function buildAtempoChain(speed: number): string {
+  const clamped = Math.max(0.25, Math.min(4.0, Number.isFinite(speed) ? speed : 1));
+  const stages: string[] = [];
+  let rem = clamped;
+
+  while (rem < 0.5 - 1e-6) {
+    stages.push('atempo=0.5');
+    rem /= 0.5;
+  }
+  while (rem > 2.0 + 1e-6) {
+    stages.push('atempo=2.0');
+    rem /= 2.0;
+  }
+  stages.push(`atempo=${rem.toFixed(4).replace(/\.?0+$/, '')}`);
+  return stages.join(',');
+}

@@ -6,9 +6,23 @@ import HomeWorkflowAndFaq from '@/components/home/HomeWorkflowAndFaq';
 
 export function meta() {
   return buildRouteMeta({
-    title: 'RazTool — Useful Media Tools & Browser Utilities',
+    title: 'RazTool — Free Online Audio, Video, Image & PDF Tools',
     description:
-      'Privacy-first browser media tools for cutting, converting, compressing, and inspecting audio, video, and images.',
+      '41 local browser media tools: PNG to JPG/WebP, Image to PDF, PDF to Image, Compress PDF, Passport Size Cropper, Background Remover, MP3 Cutter, and Video tools.',
+    keywords: [
+      'online media tools',
+      'png to jpg',
+      'jpg to png',
+      'image to pdf',
+      'jpg to pdf',
+      'pdf to image',
+      'pdf to jpg',
+      'compress pdf',
+      'background remover',
+      'passport size photo maker',
+      'mp3 cutter',
+      'video compressor',
+    ],
     path: '/',
   });
 }
@@ -32,10 +46,10 @@ export default function HomePage() {
         '@type': 'FAQPage',
         mainEntity: homeData.faqs.map((faq) => ({
           '@type': 'Question',
-          name: faq.q,
+          name: faq.question,
           acceptedAnswer: {
             '@type': 'Answer',
-            text: faq.a,
+            text: faq.answer,
           },
         })),
       },

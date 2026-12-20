@@ -14,6 +14,7 @@ import {
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useToolJob } from '@/lib/useToolJob';
 import {
+  EstimatePanel,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
@@ -286,6 +287,33 @@ const AudioMergerTool = () => {
               </li>
             ))}
           </ul>
+
+          <EstimatePanel
+            items={[
+              { label: 'Tracks', value: `${tracks.length}` },
+              {
+                label: 'Output format',
+                value: outputFormat === 'aac' ? 'M4A' : AUDIO_FORMAT_META[outputFormat].label,
+              },
+              {
+                label: 'Total duration',
+                value: allDurationsKnown ? formatTimeSeconds(totalDurationSec) : 'Detecting...',
+              },
+              {
+                label: 'Est. size',
+                value:
+                  allDurationsKnown && totalDurationSec > 0
+                    ? `~${formatBytes(
+                        outputFormat === 'wav'
+                          ? Math.round(44100 * 2 * 2 * totalDurationSec)
+                          : outputFormat === 'flac'
+                            ? Math.round(44100 * 2 * 2 * 0.58 * totalDurationSec)
+                            : Math.round((192 * 1000 * totalDurationSec) / 8)
+                      )}`
+                    : formatBytes(totalInputBytes),
+              },
+            ]}
+          />
 
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-1">
             <div className="space-y-1.5">

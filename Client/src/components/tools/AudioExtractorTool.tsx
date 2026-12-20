@@ -14,6 +14,7 @@ import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
@@ -137,6 +138,21 @@ const AudioExtractorTool = () => {
               />
             </div>
           )}
+
+          {(() => {
+            const estKbps = outputFormat === 'wav' ? 1411 : outputFormat === 'flac' ? 900 : 192;
+            const estBytes = videoMeta ? Math.round((estKbps * 1000 * Math.max(1, videoMeta.duration)) / 8) : 0;
+            return (
+              <EstimatePanel
+                items={[
+                  { label: 'Source video', value: videoMeta ? `${videoMeta.w}×${videoMeta.h}` : 'Detecting...' },
+                  { label: 'Duration', value: videoMeta ? formatTimeSeconds(videoMeta.duration) : 'Detecting...' },
+                  { label: 'Output', value: AUDIO_FORMAT_META[outputFormat].label },
+                  { label: 'Est. audio size', value: estBytes > 0 ? `~${formatBytes(estBytes)}` : '—' },
+                ]}
+              />
+            );
+          })()}
 
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-1.5">

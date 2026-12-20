@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Gauge } from 'lucide-react';
-import { formatTimeSeconds } from '@/lib/audioUtils';
+import { buildAtempoChain, formatTimeSeconds } from '@/lib/audioUtils';
 import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
 
 const PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
@@ -14,12 +14,13 @@ const AudioSpeedTool = () => {
       actionIcon={<Gauge className="w-4 h-4 mr-1.5" />}
       outputSuffix={`speed_${speed.toFixed(2)}x`}
       settingsKey={speed.toFixed(2)}
+      getExpectedDurationSec={(meta) => meta.duration / speed}
       buildFFmpegArgs={({ inputName }) => [
         '-i',
         inputName,
         '-vn',
         '-af',
-        `atempo=${speed.toFixed(2)}`,
+        buildAtempoChain(speed),
       ]}
       renderControls={({ meta, processing }) => (
         <div className="space-y-3 p-4 rounded-md bg-background border border-border">

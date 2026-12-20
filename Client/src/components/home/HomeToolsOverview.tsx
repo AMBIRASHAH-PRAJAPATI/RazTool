@@ -3,6 +3,7 @@ import {
   ArrowRight,
   AudioLines,
   FileImage,
+  FileText,
   Film,
   Instagram,
   Scissors,
@@ -21,6 +22,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   instagram: Instagram,
   film: Film,
   fileImage: FileImage,
+  fileText: FileText,
   zap: Zap,
 };
 

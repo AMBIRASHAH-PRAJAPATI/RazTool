@@ -8,6 +8,7 @@ import {
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
@@ -240,6 +241,18 @@ const ImageFiltersTool = () => {
               </div>
             </div>
           </div>
+
+          <EstimatePanel
+            items={[
+              { label: 'Dimensions', value: `${dims.w}×${dims.h}` },
+              { label: 'Preset', value: activePreset.toUpperCase() },
+              {
+                label: 'Pixelate / Blur',
+                value: `${pixelate > 1 ? `${pixelate}px` : 'Off'} / ${blur > 0 ? `${blur}px` : '0px'}`,
+              },
+              { label: 'Format', value: outputMime.split('/')[1]?.toUpperCase() || 'PNG' },
+            ]}
+          />
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">

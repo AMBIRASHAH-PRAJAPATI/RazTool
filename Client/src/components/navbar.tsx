@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   AudioLines,
   FileImage,
+  FileText,
   Film,
   Instagram,
   Menu,
@@ -20,7 +21,8 @@ const NAV_ITEMS = [
   { to: '/tools', label: 'Tools', icon: Wrench },
   { to: '/tools?category=audio', label: 'Audio', icon: AudioLines },
   { to: '/tools?category=video', label: 'Video', icon: Film },
-  { to: '/tools?category=image-pdf', label: 'Image & PDF', icon: FileImage },
+  { to: '/tools?category=image', label: 'Image', icon: FileImage },
+  { to: '/tools?category=pdf', label: 'PDF', icon: FileText },
   { to: '/youtube', label: 'YouTube', icon: Youtube },
   { to: '/instagram', label: 'Instagram', icon: Instagram },
   { to: '/extension', label: 'Extension', icon: Puzzle },

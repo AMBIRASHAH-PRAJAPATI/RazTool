@@ -8,6 +8,7 @@ import { useToolJob } from '@/lib/useToolJob';
 import { validateVideoFile } from '@/lib/videoUtils';
 import FilmstripTimeline from './FilmstripTimeline';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
@@ -225,6 +226,15 @@ const VideoThumbnailTool = () => {
               </div>
             )}
           </div>
+
+          <EstimatePanel
+            items={[
+              { label: 'Frame dimensions', value: dimensions.w > 0 ? `${dimensions.w}×${dimensions.h}` : 'Detecting...' },
+              { label: 'Timestamp', value: formatTimeSeconds(seekSec) },
+              { label: 'Format', value: format === 'png' ? 'PNG (Lossless)' : `JPG (${jpgQuality}%)` },
+              { label: 'Target', value: 'Full source frame' },
+            ]}
+          />
 
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-1.5">

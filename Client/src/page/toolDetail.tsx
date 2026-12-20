@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from 'react';
+import { lazy, Suspense, useEffect, type ComponentType } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowRight, ChevronRight, Clock, ShieldCheck } from 'lucide-react';
 import {
@@ -21,8 +21,9 @@ export function meta({ params }: { params: { slug?: string } }) {
     });
   }
   return buildRouteMeta({
-    title: `${tool.name} — Free Online Tool | RazTool`,
-    description: tool.description,
+    title: tool.seoTitle || `${tool.name} — Free Online Tool | RazTool`,
+    description: tool.seoDescription || tool.description,
+    keywords: tool.keywords,
     path: `/tools/${tool.slug}`,
   });
 }
@@ -37,6 +38,8 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'audio-volume': lazy(() => import('@/components/tools/AudioVolumeTool')),
   'audio-fade': lazy(() => import('@/components/tools/AudioFadeTool')),
   'silence-sections': lazy(() => import('@/components/tools/SilenceSectionsTool')),
+  'audio-normalizer': lazy(() => import('@/components/tools/AudioNormalizerTool')),
+  'video-speed': lazy(() => import('@/components/tools/VideoSpeedTool')),
   'video-cutter': lazy(() => import('@/components/tools/VideoCutterTool')),
   'video-converter': lazy(() => import('@/components/tools/VideoConverterTool')),
   'video-resizer': lazy(() => import('@/components/tools/VideoResizerTool')),
@@ -47,17 +50,24 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'gif-to-mp4': lazy(() => import('@/components/tools/GifToMp4Tool')),
   'video-thumbnail': lazy(() => import('@/components/tools/VideoThumbnailTool')),
   'image-to-pdf': lazy(() => import('@/components/tools/ImageToPdfTool')),
+  'compress-pdf': lazy(() => import('@/components/tools/PdfCompressorTool')),
+  'pdf-to-image': lazy(() => import('@/components/tools/PdfToImageTool')),
+  'merge-pdf': lazy(() => import('@/components/tools/MergePdfTool')),
+  'split-pdf': lazy(() => import('@/components/tools/SplitPdfTool')),
+  'reorder-pdf': lazy(() => import('@/components/tools/ReorderPdfTool')),
   'video-metadata': lazy(() => import('@/components/tools/VideoMetadataTool')),
   'audio-metadata': lazy(() => import('@/components/tools/AudioMetadataTool')),
   'image-compressor': lazy(() => import('@/components/tools/ImageCompressorTool')),
   'image-resizer': lazy(() => import('@/components/tools/ImageResizerTool')),
   'image-cropper': lazy(() => import('@/components/tools/ImageCropperTool')),
+  'image-background': lazy(() => import('@/components/tools/ImageBackgroundTool')),
   'image-converter': lazy(() => import('@/components/tools/ImageConverterTool')),
   'image-watermark': lazy(() => import('@/components/tools/ImageWatermarkTool')),
   'image-filters': lazy(() => import('@/components/tools/ImageFiltersTool')),
   'image-transform': lazy(() => import('@/components/tools/ImageTransformTool')),
   'image-frames': lazy(() => import('@/components/tools/ImageFramesTool')),
   'image-enhancer': lazy(() => import('@/components/tools/ImageEnhancerTool')),
+  'image-upscaler': lazy(() => import('@/components/tools/ImageUpscalerTool')),
   'image-combine-split': lazy(() => import('@/components/tools/ImageCombineSplitTool')),
   'image-metadata': lazy(() => import('@/components/tools/ImageMetadataTool')),
 };
@@ -82,6 +92,19 @@ function ToolDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const tool = MEDIA_TOOLS.find((t) => t.slug === slug);
 
+  useEffect(() => {
+    if (!tool || tool.status !== 'available') return;
+    try {
+      const raw = localStorage.getItem('raztool-recent-tools');
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      const prev = Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+      const next = [tool.id, ...prev.filter((id) => id !== tool.id)].slice(0, 6);
+      localStorage.setItem('raztool-recent-tools', JSON.stringify(next));
+    } catch {
+      // Ignore storage quota / privacy mode errors.
+    }
+  }, [tool]);
+
   if (!tool) {
     return <NotFoundPage />;
   }
@@ -95,10 +118,11 @@ function ToolDetailPage() {
       {
         '@type': 'WebApplication',
         name: tool.name,
-        description: tool.description,
+        description: tool.seoDescription || tool.description,
         url: toolUrl,
         applicationCategory: 'MultimediaApplication',
         operatingSystem: 'Any',
+        ...(tool.keywords && tool.keywords.length > 0 ? { keywords: tool.keywords.join(', ') } : {}),
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       },
       {
@@ -134,16 +158,18 @@ function ToolDetailPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
       {/* 1. Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-mono text-muted-foreground flex-wrap">
-        <Link to="/" className="hover:text-foreground">Home</Link>
+      <nav aria-label="Breadcrumb" className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-mono text-muted-foreground whitespace-nowrap overflow-hidden min-w-0">
+        <Link to="/" className="hover:text-foreground shrink-0">Home</Link>
         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-        <Link to="/tools" className="hover:text-foreground">Tools</Link>
+        <Link to="/tools" className="hover:text-foreground shrink-0">Tools</Link>
+        <span className="hidden sm:inline-flex items-center gap-1.5 shrink-0">
+          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          <Link to={`/tools?category=${tool.category}`} className="hover:text-foreground">
+            {getCategoryLabel(tool.category)}
+          </Link>
+        </span>
         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-        <Link to={`/tools?category=${tool.category}`} className="hover:text-foreground">
-          {getCategoryLabel(tool.category)}
-        </Link>
-        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-        <span className="text-foreground font-semibold truncate max-w-[200px] sm:max-w-none">{tool.name}</span>
+        <span className="text-foreground font-semibold truncate min-w-0">{tool.name}</span>
       </nav>
 
       {/* 2. Title + 3. Processing label */}
@@ -226,6 +252,19 @@ function ToolDetailPage() {
               <li key={idx}>{lim}</li>
             ))}
           </ul>
+          {tool.keywords && tool.keywords.length > 0 && (
+            <div className="pt-2 border-t border-border/60 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-mono text-muted-foreground mr-1">Common uses:</span>
+              {tool.keywords.map((kw) => (
+                <span
+                  key={kw}
+                  className="text-[11px] font-mono px-2 py-0.5 rounded bg-secondary text-muted-foreground border border-border"
+                >
+                  {kw}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

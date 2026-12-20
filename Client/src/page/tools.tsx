@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, AudioLines, ChevronDown, FileImage, Film, Search, Star, Wrench } from 'lucide-react';
+import { ArrowRight, AudioLines, ChevronDown, Clock, FileImage, FileText, Film, Search, Star, Wrench } from 'lucide-react';
 import {
   MEDIA_TOOLS,
   getCategoryLabel,
@@ -11,9 +11,18 @@ import { buildRouteMeta } from '@/lib/seo';
 
 export function meta() {
   return buildRouteMeta({
-    title: 'All Media Tools — RazTool',
+    title: 'All 41 Media Tools — Audio, Video, Image & PDF | RazTool',
     description:
-      'Browse audio, video, image, and PDF utilities that run locally in your browser with FFmpeg.wasm and Web APIs.',
+      'Browse 41 in-browser audio, video, image, and PDF tools: PNG to JPG/WebP, Image to PDF, PDF to Image, Compress PDF, Passport Crop, Background Remover, MP3 & Video editors.',
+    keywords: [
+      'all media tools',
+      'png to jpg',
+      'jpg to pdf',
+      'pdf to image',
+      'compress pdf',
+      'background remover',
+      'passport size photo cropper',
+    ],
     path: '/tools',
   });
 }
@@ -22,11 +31,12 @@ const CATEGORY_TABS: { id: 'all' | ToolCategory; label: string }[] = [
   { id: 'all', label: 'All Tools' },
   { id: 'audio', label: 'Audio' },
   { id: 'video', label: 'Video' },
-  { id: 'image-pdf', label: 'Image & PDF' },
+  { id: 'image', label: 'Image' },
+  { id: 'pdf', label: 'PDF' },
   { id: 'utilities', label: 'Utilities' },
 ];
 
-const FORMAT_OPTIONS = ['ALL', 'MP3', 'WAV', 'M4A', 'MP4', 'WEBM', 'GIF', 'PNG', 'PDF'];
+const FORMAT_OPTIONS = ['ALL', 'MP3', 'WAV', 'M4A', 'MP4', 'WEBM', 'GIF', 'PNG', 'JPG', 'WEBP', 'PDF'];
 
 function categoryIcon(cat: ToolCategory) {
   switch (cat) {
@@ -34,8 +44,10 @@ function categoryIcon(cat: ToolCategory) {
       return AudioLines;
     case 'video':
       return Film;
-    case 'image-pdf':
+    case 'image':
       return FileImage;
+    case 'pdf':
+      return FileText;
     default:
       return Wrench;
   }
@@ -52,11 +64,14 @@ function MediaToolsPage() {
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [showAllFavorites, setShowAllFavorites] = useState(false);
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem('raztool-favorites');
-      if (raw) setFavorites(JSON.parse(raw));
+      const rawFavs = localStorage.getItem('raztool-favorites');
+      if (rawFavs) setFavorites(JSON.parse(rawFavs));
+      const rawRecent = localStorage.getItem('raztool-recent-tools');
+      if (rawRecent) setRecentIds(JSON.parse(rawRecent));
     } catch {
       // Ignore invalid localStorage data.
     }
@@ -99,7 +114,8 @@ function MediaToolsPage() {
           tool.name.toLowerCase().includes(q) ||
           tool.description.toLowerCase().includes(q) ||
           tool.inputs.some((i) => i.toLowerCase().includes(q)) ||
-          tool.outputs.some((o) => o.toLowerCase().includes(q))
+          tool.outputs.some((o) => o.toLowerCase().includes(q)) ||
+          Boolean(tool.keywords?.some((kw) => kw.toLowerCase().includes(q)))
         );
       }
       return true;
@@ -109,8 +125,24 @@ function MediaToolsPage() {
   const favoriteTools = useMemo(() => {
     return MEDIA_TOOLS.filter((t) => favorites.includes(t.id));
   }, [favorites]);
+  const recentTools = useMemo(() => {
+    return recentIds
+      .map((id) => MEDIA_TOOLS.find((t) => t.id === id))
+      .filter((t): t is NonNullable<typeof t> => Boolean(t))
+      .slice(0, 4);
+  }, [recentIds]);
+  const clearRecentTools = () => {
+    setRecentIds([]);
+    try {
+      localStorage.removeItem('raztool-recent-tools');
+    } catch {
+      // Ignore storage errors.
+    }
+  };
   const visibleFavoriteTools = showAllFavorites ? favoriteTools : favoriteTools.slice(0, 4);
   const hiddenFavoriteCount = Math.max(0, favoriteTools.length - 4);
+  const isDefaultBrowse =
+    !onlyFavorites && category === 'all' && formatFilter === 'ALL' && search.trim() === '';
   const { localCount } = getRegistrySummary();
 
   return (
@@ -128,8 +160,8 @@ function MediaToolsPage() {
         </p>
       </div>
 
-      {/* Favorites Strip — only rendered when user has favorites */}
-      {favoriteTools.length > 0 && !onlyFavorites && (
+      {/* Favorites Strip — only rendered in default browse mode so active filters show a clean, non-duplicated grid */}
+      {favoriteTools.length > 0 && isDefaultBrowse && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold text-foreground inline-flex items-center gap-2">
@@ -197,6 +229,32 @@ function MediaToolsPage() {
 
       {/* Search & Filters */}
       <section id="directory-search" className="space-y-5">
+        {recentTools.length > 0 && !onlyFavorites && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border border-border bg-card/70">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground shrink-0">
+                <Clock className="w-3.5 h-3.5" />
+                <span>Recently used:</span>
+              </span>
+              {recentTools.map((tool) => (
+                <Link
+                  key={tool.id}
+                  to={`/tools/${tool.slug}`}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border bg-background hover:border-foreground/40 text-xs font-mono text-foreground transition-colors"
+                >
+                  <span>{tool.name}</span>
+                </Link>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={clearRecentTools}
+              className="text-[11px] font-mono text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+            >
+              Clear
+            </button>
+          </div>
+        )}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-card border border-border rounded-lg p-4">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />

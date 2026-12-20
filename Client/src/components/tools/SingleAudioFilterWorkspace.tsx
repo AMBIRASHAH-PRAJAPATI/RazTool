@@ -15,6 +15,7 @@ import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
@@ -38,6 +39,8 @@ interface SingleAudioFilterWorkspaceProps {
   formats?: AudioOutputFormat[];
   /** Extra serialized settings from child tool so changing any control invalidates old results. */
   settingsKey?: string;
+  /** Optional predicted output duration override (used by speed/silence cut tools). */
+  getExpectedDurationSec?: (meta: LoadedAudioMeta) => number;
   /** Return an error string to block processing before starting FFmpeg. */
   validateBeforeProcess?: (meta: LoadedAudioMeta) => string | null;
   onAudioLoaded?: (meta: LoadedAudioMeta) => void;
@@ -63,6 +66,7 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
   outputSuffix,
   formats = DEFAULT_FORMATS,
   settingsKey: childSettingsKey = '',
+  getExpectedDurationSec,
   validateBeforeProcess,
   onAudioLoaded,
   buildFFmpegArgs,
@@ -221,6 +225,36 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
           )}
 
           {renderControls({ meta, processing: job.processing })}
+
+          {(() => {
+            const outDur = Math.max(0.1, getExpectedDurationSec ? getExpectedDurationSec(meta) : meta.duration);
+            const estKbps =
+              outputFormat === 'wav'
+                ? Math.round((meta.sampleRate * 32) / 1000)
+                : outputFormat === 'flac'
+                  ? 900
+                  : 192;
+            const estBytes = Math.round((estKbps * 1000 * outDur) / 8);
+            const outLabel = outputFormat === 'aac' ? 'M4A (AAC)' : AUDIO_FORMAT_META[outputFormat].label;
+            const encodingLabel =
+              outputFormat === 'wav'
+                ? 'PCM 16-bit lossless'
+                : outputFormat === 'flac'
+                  ? 'FLAC lossless'
+                  : outputFormat === 'ogg'
+                    ? 'Vorbis ~192k'
+                    : '192 kbps';
+            return (
+              <EstimatePanel
+                items={[
+                  { label: 'Format', value: outLabel },
+                  { label: 'Encoding', value: encodingLabel },
+                  { label: 'Out duration', value: formatTimeSeconds(outDur) },
+                  { label: 'Est. size', value: `~${formatBytes(estBytes)}` },
+                ]}
+              />
+            );
+          })()}
 
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-3 border-t border-border">
             <div className="space-y-1.5">

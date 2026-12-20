@@ -4,11 +4,24 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import {
   AUDIO_FORMAT_META,
+  buildAtempoChain,
   formatTimeSeconds,
   getAudioCodecArgs,
   getFileExtension,
 } from '../src/lib/audioUtils.ts';
-import { buildZipBlob } from '../src/lib/zipBuilder.ts';
+import { buildZipBlob, dedupeFilenames } from '../src/lib/zipBuilder.ts';
+import {
+  computePerPageBudgetBytes,
+  findBlobUnderTargetBytes,
+} from '../src/lib/targetSizeSearch.ts';
+import { formatPageListCompact, moveArrayItem, parsePageRanges, swapArrayItems } from '../src/lib/pdfPageRanges.ts';
+import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
+import {
+  buildColorKeyAlphaMask,
+  parseHexRgb,
+  refineProbabilityMask,
+  sampleCornerBackdropColor,
+} from '../src/lib/backgroundMatte.ts';
 import { MEDIA_TOOLS, getRegistrySummary } from '../src/data/toolsCatalog.ts';
 
 const CLIENT_ROOT = resolve(import.meta.dirname, '..');
@@ -17,7 +30,7 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   const summary = getRegistrySummary();
   const ids = new Set<string>();
   const slugs = new Set<string>();
-  const validCategories = new Set(['audio', 'video', 'image-pdf', 'utilities']);
+  const validCategories = new Set(['audio', 'video', 'image', 'pdf', 'utilities']);
 
   const toolDetailSource = readFileSync(resolve(CLIENT_ROOT, 'src/page/toolDetail.tsx'), 'utf8');
 
@@ -40,7 +53,21 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   }
 
   assert.equal(summary.localCount, MEDIA_TOOLS.filter((t) => t.processingMode === 'browser').length);
-  assert.ok(summary.localCount >= 32, `Expected at least 32 local browser tools, got ${summary.localCount}`);
+  assert.ok(summary.localCount >= 41, `Expected at least 41 local browser tools, got ${summary.localCount}`);
+
+  const imageIds = MEDIA_TOOLS.filter((t) => t.category === 'image').map((t) => t.id);
+  assert.deepEqual(
+    imageIds.slice(0, 6),
+    [
+      'image-cropper',
+      'image-compressor',
+      'image-background',
+      'image-converter',
+      'image-combine-split',
+      'image-upscaler',
+    ],
+    'Image tools should follow prioritized ordering'
+  );
 });
 
 test('audio codec args keep M4A faststart and Vorbis VBR quality safe', () => {
@@ -66,6 +93,9 @@ test('audio formatting and extension helpers handle edge cases', () => {
   assert.equal(formatTimeSeconds(65.4), '1:05.4');
   assert.equal(getFileExtension('clip.MP4'), 'mp4');
   assert.equal(getFileExtension('noext', 'wav'), 'wav');
+  assert.equal(buildAtempoChain(0.25), 'atempo=0.5,atempo=0.5');
+  assert.equal(buildAtempoChain(4), 'atempo=2.0,atempo=2');
+  assert.equal(buildAtempoChain(1.25), 'atempo=1.25');
 });
 
 test('buildZipBlob outputs valid store-mode ZIP signatures and central directory', async () => {
@@ -92,6 +122,12 @@ test('buildZipBlob outputs valid store-mode ZIP signatures and central directory
   // First entry filename starts at offset 30
   const firstName = new TextDecoder().decode(bytes.subarray(30, 30 + 'tile_1.txt'.length));
   assert.equal(firstName, 'tile_1.txt');
+  assert.deepEqual(dedupeFilenames(['photo.webp', 'photo.webp', 'PHOTO.webp', 'pic.png']), [
+    'photo.webp',
+    'photo_2.webp',
+    'PHOTO_3.webp',
+    'pic.png',
+  ]);
 });
 
 test('video/error utility contracts stay intact', () => {
@@ -118,4 +154,127 @@ test('SEO and public branding assets exist in Client/public', () => {
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/favicon.svg'), 'utf8').includes('<svg'));
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/manifest.webmanifest'), 'utf8').includes('RazTool'));
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/og-image.png')).byteLength > 1024);
+});
+
+test('imageEnhance smooths skin-tone spots while leaving non-skin backgrounds and hard edges intact', () => {
+  const w = 9;
+  const h = 9;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      if (x < 5) {
+        // Warm skin patch (R=215, G=162, B=135) with a mild reddish blemish spot at (2, 4)
+        const isSpot = x === 2 && y === 4;
+        data[idx] = isSpot ? 195 : 215;
+        data[idx + 1] = isSpot ? 132 : 162;
+        data[idx + 2] = isSpot ? 115 : 135;
+      } else {
+        // Cool sky/shirt patch (R=60, G=140, B=210) with a detail pixel at (7, 4)
+        const isDetail = x === 7 && y === 4;
+        data[idx] = isDetail ? 40 : 60;
+        data[idx + 1] = isDetail ? 110 : 140;
+        data[idx + 2] = isDetail ? 185 : 210;
+      }
+      data[idx + 3] = 255;
+    }
+  }
+
+  applySurfaceSmooth(data, w, h, 80, true);
+
+  const skinSpotGreen = data[(4 * w + 2) * 4 + 1];
+  const nonSkinDetailRed = data[(4 * w + 7) * 4];
+  const skinEdgeRed = data[(4 * w + 4) * 4];
+  const skyEdgeRed = data[(4 * w + 5) * 4];
+  assert.ok(skinSpotGreen > 142, `Expected skin spot G to soften toward 162, got ${skinSpotGreen}`);
+  assert.equal(nonSkinDetailRed, 40, 'Expected non-skin detail pixel to remain completely untouched');
+  assert.ok(skinEdgeRed >= 205, `Expected skin/background edge preserved on skin side, got ${skinEdgeRed}`);
+  assert.equal(skyEdgeRed, 60, 'Expected skin/background edge preserved on sky side');
+
+  const capped = computeTargetDimensions(2000, 1000, 4);
+  assert.deepEqual(capped, { width: 6000, height: 3000, capped: true });
+  assert.deepEqual(computeTargetDimensions(800, 600, 2), { width: 1600, height: 1200, capped: false });
+});
+
+test('findBlobUnderTargetBytes converges below target and falls back safely when unreachable', async () => {
+  const mockEncode = async (q: number) => new Blob([new Uint8Array(Math.round(q * 1000))]);
+
+  const under = await findBlobUnderTargetBytes(420, mockEncode);
+  assert.ok(under.size <= 420 && under.size >= 380, `Expected <= 420 bytes near optimal quality, got ${under.size}`);
+
+  const tinyFloor = await findBlobUnderTargetBytes(20, mockEncode);
+  assert.equal(tinyFloor.size, 60, 'Expected minQ fallback (60 bytes) when target is below floor');
+
+  const firstPageBudget = computePerPageBudgetBytes(500 * 1024, 5, 0, 0);
+  const rolledBudget = computePerPageBudgetBytes(500 * 1024, 5, 40 * 1024, 1);
+  assert.ok(rolledBudget > firstPageBudget, 'Unused page budget should roll forward to remaining pages');
+});
+
+test('parsePageRanges and formatPageListCompact handle ranges, dedupe, and bounds', () => {
+  assert.deepEqual(parsePageRanges('1-3, 5, 3, 7-8', 10), { pages: [1, 2, 3, 5, 7, 8] });
+  assert.equal(formatPageListCompact([1, 2, 3, 5, 7, 8]), '1-3, 5, 7-8');
+  assert.ok(parsePageRanges('0, 2', 5).error, 'Should reject page 0');
+  assert.ok(parsePageRanges('5-2', 5).error, 'Should reject reversed range');
+  assert.ok(parsePageRanges('2-9', 5).error, 'Should reject page above max');
+});
+
+test('swapArrayItems and moveArrayItem preserve immutability and guard bounds', () => {
+  const initial = ['p1', 'p2', 'p3', 'p4'];
+  assert.deepEqual(swapArrayItems(initial, 0, 3), ['p4', 'p2', 'p3', 'p1']);
+  assert.deepEqual(swapArrayItems(initial, 1, 1), initial);
+  assert.deepEqual(swapArrayItems(initial, -1, 2), initial);
+  assert.deepEqual(swapArrayItems(initial, 1, 9), initial);
+  assert.deepEqual(moveArrayItem(initial, 3, 1), ['p1', 'p4', 'p2', 'p3']);
+  assert.deepEqual(moveArrayItem(initial, 0, 2), ['p2', 'p3', 'p1', 'p4']);
+  assert.deepEqual(moveArrayItem(initial, -1, 2), initial);
+  assert.deepEqual(moveArrayItem(initial, 0, 8), initial);
+  assert.deepEqual(initial, ['p1', 'p2', 'p3', 'p4']);
+});
+
+test('backgroundMatte helpers remove edge-connected backdrops while preserving interior subjects', () => {
+  assert.deepEqual(parseHexRgb('#2563eb'), { r: 37, g: 99, b: 235 });
+  assert.deepEqual(parseHexRgb('invalid'), { r: 255, g: 255, b: 255 });
+
+  // 5x5 image with white border background and a dark subject containing a white center pixel
+  const w = 5;
+  const h = 5;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const isBorder = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+      const isCenterSpot = x === 2 && y === 2;
+      const val = isBorder || isCenterSpot ? 250 : 30;
+      rgba[i] = val;
+      rgba[i + 1] = val;
+      rgba[i + 2] = val;
+      rgba[i + 3] = 255;
+    }
+  }
+
+  const corner = sampleCornerBackdropColor(rgba, w, h);
+  assert.deepEqual(corner, { r: 250, g: 250, b: 250 });
+
+  const edgeMask = buildColorKeyAlphaMask(rgba, w, h, corner, 15, 10, true);
+  assert.equal(edgeMask[0], 0, 'Border background pixel should be transparent');
+  assert.equal(edgeMask[1 * w + 1], 255, 'Subject ring pixel should stay opaque');
+  assert.equal(edgeMask[2 * w + 2], 255, 'Enclosed white interior highlight should stay opaque');
+
+  const probMask = refineProbabilityMask([0.1, 0.5, 0.9], 0.5, 0.2);
+  assert.equal(probMask[0], 0);
+  assert.equal(probMask[1], 128);
+  assert.equal(probMask[2], 255);
+});
+
+test('high-intent conversion SEO keywords map to target catalog tools', () => {
+  const byId = new Map(MEDIA_TOOLS.map((t) => [t.id, t]));
+  assert.ok(byId.get('image-converter')?.keywords?.includes('png to jpg'));
+  assert.ok(byId.get('image-converter')?.keywords?.includes('png to webp'));
+  assert.ok(byId.get('image-converter')?.keywords?.includes('jpg to png'));
+  assert.ok(byId.get('image-to-pdf')?.keywords?.includes('jpg to pdf'));
+  assert.ok(byId.get('image-to-pdf')?.keywords?.includes('png to pdf'));
+  assert.ok(byId.get('pdf-to-image')?.keywords?.includes('pdf to jpg'));
+  assert.ok(byId.get('pdf-to-image')?.keywords?.includes('pdf to png'));
+  assert.ok(byId.get('image-cropper')?.keywords?.includes('passport size photo maker'));
+  assert.ok(byId.get('image-background')?.keywords?.includes('background remover'));
 });
