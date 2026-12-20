@@ -357,6 +357,31 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
 
   // Video Tools — Phase 3 Live
   {
+    id: 'video-speed',
+    slug: 'video-speed',
+    name: 'Video Speed Changer',
+    category: 'video',
+    description: 'Create 0.25× slow-motion or up to 4.0× timelapse videos with pitch-preserved audio or mute.',
+    engine: 'FFmpeg.wasm (setpts + atempo)',
+    processingMode: 'browser',
+    status: 'available',
+    phase: 3,
+    phaseLabel: 'Available',
+    inputs: ['MP4', 'WebM', 'MOV', 'MKV'],
+    outputs: ['MP4', 'WebM'],
+    limitations: [
+      'Supports 0.25× slow-motion to 4.0× speed-up; max recommended file size: 250 MB.',
+      'Offers Smaller file (CRF 28), Higher quality (CRF 23), and Fast MP4 copy (no video re-encode).',
+    ],
+    steps: [
+      'Drop or choose a local video clip.',
+      'Pick a speed preset (0.25×–4.0×) or drag the speed slider to preview playback.',
+      'Choose whether to keep pitch-preserved audio or mute the output.',
+      'Select MP4 or WebM and export directly to your device.',
+    ],
+    faqs: [{ question: 'Does speeding up or slowing down change audio pitch?', answer: 'No. Chained FFmpeg atempo filters preserve natural pitch, or you can mute audio cleanly.' }],
+  },
+  {
     id: 'video-cutter',
     slug: 'video-cutter',
     name: 'Video Cutter / Trimmer',

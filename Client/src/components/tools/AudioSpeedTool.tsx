@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Gauge } from 'lucide-react';
-import { formatTimeSeconds } from '@/lib/audioUtils';
+import { buildAtempoChain, formatTimeSeconds } from '@/lib/audioUtils';
 import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
 
 const PRESETS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
@@ -19,7 +19,7 @@ const AudioSpeedTool = () => {
         inputName,
         '-vn',
         '-af',
-        `atempo=${speed.toFixed(2)}`,
+        buildAtempoChain(speed),
       ]}
       renderControls={({ meta, processing }) => (
         <div className="space-y-3 p-4 rounded-md bg-background border border-border">

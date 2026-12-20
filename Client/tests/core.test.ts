@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import {
   AUDIO_FORMAT_META,
+  buildAtempoChain,
   formatTimeSeconds,
   getAudioCodecArgs,
   getFileExtension,
@@ -41,7 +42,7 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   }
 
   assert.equal(summary.localCount, MEDIA_TOOLS.filter((t) => t.processingMode === 'browser').length);
-  assert.ok(summary.localCount >= 34, `Expected at least 34 local browser tools, got ${summary.localCount}`);
+  assert.ok(summary.localCount >= 35, `Expected at least 35 local browser tools, got ${summary.localCount}`);
 });
 
 test('audio codec args keep M4A faststart and Vorbis VBR quality safe', () => {
@@ -67,6 +68,9 @@ test('audio formatting and extension helpers handle edge cases', () => {
   assert.equal(formatTimeSeconds(65.4), '1:05.4');
   assert.equal(getFileExtension('clip.MP4'), 'mp4');
   assert.equal(getFileExtension('noext', 'wav'), 'wav');
+  assert.equal(buildAtempoChain(0.25), 'atempo=0.5,atempo=0.5');
+  assert.equal(buildAtempoChain(4), 'atempo=2.0,atempo=2');
+  assert.equal(buildAtempoChain(1.25), 'atempo=1.25');
 });
 
 test('buildZipBlob outputs valid store-mode ZIP signatures and central directory', async () => {

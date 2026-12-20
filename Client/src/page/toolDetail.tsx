@@ -38,6 +38,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'audio-fade': lazy(() => import('@/components/tools/AudioFadeTool')),
   'silence-sections': lazy(() => import('@/components/tools/SilenceSectionsTool')),
   'audio-normalizer': lazy(() => import('@/components/tools/AudioNormalizerTool')),
+  'video-speed': lazy(() => import('@/components/tools/VideoSpeedTool')),
   'video-cutter': lazy(() => import('@/components/tools/VideoCutterTool')),
   'video-converter': lazy(() => import('@/components/tools/VideoConverterTool')),
   'video-resizer': lazy(() => import('@/components/tools/VideoResizerTool')),
