@@ -697,9 +697,9 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 6,
     phaseLabel: 'Available',
     inputs: ['JPG', 'PNG', 'WebP', 'GIF', 'BMP'],
-    outputs: ['WEBP', 'JPG', 'PNG'],
+    outputs: ['WEBP', 'JPG', 'PNG', 'ZIP'],
     limitations: [
-      'Max recommended image size: 50 MB.',
+      'Max 50 MB per image (up to 30 images in batch ZIP mode).',
       'PNG output is lossless; choose WebP or JPG (or lower Max Width) for maximum size reduction.',
     ],
     steps: [
@@ -764,9 +764,9 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 6,
     phaseLabel: 'Available',
     inputs: ['PNG', 'JPG', 'WebP', 'SVG', 'GIF', 'BMP'],
-    outputs: ['JPG', 'PNG', 'WEBP'],
+    outputs: ['JPG', 'PNG', 'WEBP', 'ZIP'],
     limitations: [
-      'Animated GIFs convert to a static first-frame PNG/JPG/WebP.',
+      'Animated GIFs convert to a static first-frame PNG/JPG/WebP; supports up to 30 images in batch ZIP mode.',
       'Transparent backgrounds flatten to white when converting to JPG.',
     ],
     steps: [

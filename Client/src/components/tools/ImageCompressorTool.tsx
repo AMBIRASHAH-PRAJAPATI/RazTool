@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Download, Minimize2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, Minimize2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
+  formatExtForMime,
   stripExtension,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useImageBatch } from '@/lib/useImageBatch';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
+import { BatchImagePanel } from './BatchImagePanel';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -42,38 +45,74 @@ const ImageCompressorTool = () => {
     exportImage,
     reset,
   } = useImageWorkspace();
+
+  const batch = useImageBatch();
+  const promoteInputRef = useRef<HTMLInputElement | null>(null);
+
   const [quality, setQuality] = useState(0.75);
   const [maxWidth, setMaxWidth] = useState(0);
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/webp');
 
-  const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${outputMime}:${outputMime === 'image/png' ? 'lossless' : quality.toFixed(2)}:${maxWidth}`
-    : '';
+  const isBatch = batch.items.length > 0;
+  const activeSettingsHash = `${outputMime}:${outputMime === 'image/png' ? 'lossless' : quality.toFixed(2)}:${maxWidth}`;
+  const settingsKey = isBatch
+    ? `batch:${batch.items.map((i) => `${i.id}:${i.file.size}`).join('|')}:${activeSettingsHash}`
+    : sourceFile
+      ? `${sourceFile.name}:${sourceFile.size}:${activeSettingsHash}`
+      : '';
 
   useEffect(() => {
     syncSettingsKey(settingsKey);
-  }, [settingsKey, syncSettingsKey]);
+    batch.syncSettingsKey(settingsKey);
+  }, [settingsKey, syncSettingsKey, batch.syncSettingsKey]);
 
   const handleFileSelected = (file: File) =>
     selectFile(file, ({ file: loaded }) => {
       setOutputMime(loaded.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp');
     });
 
-  const handleCompress = () =>
-    exportImage(
-      outputMime,
-      quality,
-      (img, { createCanvas }) => {
-        const scale = maxWidth > 0 && img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
-        const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
-        const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
-        const { canvas, ctx } = createCanvas(targetW, targetH);
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-        return canvas;
-      },
-      'Compression failed.',
-      settingsKey
-    );
+  const handleFilesSelected = (files: File[]) => {
+    reset();
+    batch.addFiles(files);
+  };
+
+  const promoteToBatch = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const picked = Array.from(files);
+    if (sourceFile) {
+      reset();
+      batch.addFiles([sourceFile, ...picked]);
+    } else {
+      batch.addFiles(picked);
+    }
+  };
+
+  const compressDraw = (
+    img: HTMLImageElement,
+    { createCanvas }: { createCanvas: (w: number, h: number) => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } }
+  ) => {
+    const scale = maxWidth > 0 && img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
+    const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
+    const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
+    const { canvas, ctx } = createCanvas(targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+    return canvas;
+  };
+
+  const handleCompress = () => {
+    if (isBatch) {
+      const ext = formatExtForMime(outputMime);
+      return batch.runBatch({
+        settingsKey,
+        outputMime,
+        quality,
+        zipName: `raztool_compressed_${batch.items.length}.zip`,
+        filenameFor: (file) => `${stripExtension(file.name)}_compressed.${ext}`,
+        draw: compressDraw,
+      });
+    }
+    return exportImage(outputMime, quality, compressDraw, 'Compression failed.', settingsKey);
+  };
 
   const handleResetSettings = () => {
     setQuality(0.75);
@@ -81,49 +120,80 @@ const ImageCompressorTool = () => {
     setOutputMime(sourceFile?.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp');
   };
 
-  const handleReset = () => reset();
+  const handleReset = () => {
+    batch.clearAll();
+    reset();
+  };
 
   const targetScale = maxWidth > 0 && dims.w > maxWidth ? maxWidth / dims.w : 1;
   const estW = dims.w > 0 ? Math.max(1, Math.round(dims.w * targetScale)) : 0;
   const estH = dims.h > 0 ? Math.max(1, Math.round(dims.h * targetScale)) : 0;
   const outputIsLarger = Boolean(sourceFile && resultSnapshot && resultSnapshot.size > sourceFile.size);
-
   const deltaPct =
     sourceFile && resultSnapshot
       ? Math.round(((sourceFile.size - resultSnapshot.size) / sourceFile.size) * 100)
       : 0;
+  const activeError = isBatch ? batch.error : error;
+  const busy = isBatch ? batch.processing : isProcessing;
 
   return (
     <div className="space-y-5">
-      {!sourceFile && (
+      {!sourceFile && !isBatch && (
         <MediaDropzone
           kind="image"
           accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-          title="Drop an image to compress locally"
+          title="Drop 1 or multiple images to compress locally (supports batch ZIP)"
           formatsLabel="JPG, PNG, WebP, GIF, BMP"
-          maxSizeLabel="Recommended max: 50 MB"
+          maxSizeLabel="Max 50 MB per image (up to 30 images in batch)"
           onFileSelected={handleFileSelected}
+          onFilesSelected={handleFilesSelected}
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {activeError && (
+        <ToolErrorBanner
+          message={activeError}
+          onRetry={() => (isBatch ? batch.setError('') : setError(''))}
+        />
+      )}
 
-      {sourceFile && previewUrl && (
+      {(isBatch || (sourceFile && previewUrl)) && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}${
-              estW > 0 && estW < dims.w ? ` → ${estW}×${estH}` : ''
-            }`}
-            onReset={handleReset}
-            onResetSettings={handleResetSettings}
-            accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-            onFileSelected={handleFileSelected}
-          />
+          {isBatch ? (
+            <BatchImagePanel
+              items={batch.items}
+              results={batch.results}
+              zipBlob={batch.zipBlob}
+              zipFilename={batch.zipFilename}
+              processing={batch.processing}
+              progress={batch.progress}
+              isStale={batch.isStale}
+              accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+              onAddFiles={batch.addFiles}
+              onRemoveItem={batch.removeItem}
+              onClearAll={handleReset}
+            />
+          ) : (
+            sourceFile &&
+            previewUrl && (
+              <>
+                <ImageFileHeader
+                  fileName={sourceFile.name}
+                  metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}${
+                    estW > 0 && estW < dims.w ? ` → ${estW}×${estH}` : ''
+                  }`}
+                  onReset={handleReset}
+                  onResetSettings={handleResetSettings}
+                  accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+                  onFileSelected={handleFileSelected}
+                />
 
-          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img src={previewUrl} alt="Source preview" className="max-h-[260px] w-auto rounded border border-border" />
-          </div>
+                <div className="flex justify-center bg-secondary/40 rounded-md p-3">
+                  <img src={previewUrl} alt="Source preview" className="max-h-[260px] w-auto rounded border border-border" />
+                </div>
+              </>
+            )
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-4 rounded-md bg-background border border-border space-y-2.5">
@@ -138,7 +208,7 @@ const ImageCompressorTool = () => {
                 min={0.1}
                 max={0.95}
                 step={0.05}
-                disabled={outputMime === 'image/png'}
+                disabled={outputMime === 'image/png' || busy}
                 value={quality}
                 onChange={(e) => setQuality(parseFloat(e.target.value))}
                 className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
@@ -157,6 +227,7 @@ const ImageCompressorTool = () => {
                       key={opt.value}
                       type="button"
                       aria-pressed={maxWidth === opt.value}
+                      disabled={busy}
                       onClick={() => setMaxWidth(opt.value)}
                       className={`min-h-[38px] px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
                         maxWidth === opt.value
@@ -182,6 +253,7 @@ const ImageCompressorTool = () => {
                       key={fmt.id}
                       type="button"
                       aria-pressed={outputMime === fmt.id}
+                      disabled={busy}
                       onClick={() => setOutputMime(fmt.id)}
                       className={`min-h-[38px] px-3 py-1 text-xs font-mono rounded-sm transition-colors ${
                         outputMime === fmt.id
@@ -204,37 +276,74 @@ const ImageCompressorTool = () => {
                 value: outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG',
               },
               {
-                label: 'Dimensions',
-                value: dims.w > 0 ? `${estW}×${estH}` : '—',
+                label: isBatch ? 'Max width' : 'Dimensions',
+                value: isBatch ? (maxWidth > 0 ? `≤ ${maxWidth}px` : 'Original') : dims.w > 0 ? `${estW}×${estH}` : '—',
               },
               {
                 label: 'Compression',
                 value: outputMime === 'image/png' ? 'Lossless PNG' : `Lossy ${Math.round(quality * 100)}%`,
               },
               {
-                label: 'Source size',
-                value: formatBytes(sourceFile.size),
+                label: isBatch ? 'Batch count' : 'Source size',
+                value: isBatch
+                  ? `${batch.items.length} ${batch.items.length === 1 ? 'image' : 'images'}`
+                  : sourceFile
+                    ? formatBytes(sourceFile.size)
+                    : '—',
               },
             ]}
           />
 
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {!isBatch && (
+              <>
+                <input
+                  ref={promoteInputRef}
+                  type="file"
+                  multiple
+                  accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="sr-only"
+                  onChange={(e) => {
+                    promoteToBatch(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => promoteInputRef.current?.click()}
+                  className="min-h-[40px]"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1" />
+                  Add more for Batch ZIP
+                </Button>
+              </>
+            )}
+
             <Button
               type="button"
-              disabled={isProcessing}
+              disabled={busy}
               onClick={handleCompress}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto sm:ml-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <Minimize2 className="w-4 h-4 mr-1.5" />
-              {isProcessing ? 'Compressing...' : 'Compress Image'}
+              {busy
+                ? 'Compressing...'
+                : isBatch
+                  ? `Compress ${batch.items.length} Images (ZIP)`
+                  : 'Compress Image'}
             </Button>
           </div>
         </div>
       )}
 
-      {isResultStale && <StaleResultNotice />}
+      {((!isBatch && isResultStale) || (isBatch && batch.isStale)) && <StaleResultNotice />}
 
-      {resultBlob && resultUrl && resultSnapshot && sourceFile && (
+      {!isBatch && resultBlob && resultUrl && resultSnapshot && sourceFile && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <ToolResultHeader
             formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
@@ -255,27 +364,6 @@ const ImageCompressorTool = () => {
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Compressed preview" className="max-h-[280px] w-auto rounded border border-border" />
           </div>
-          <EstimatePanel
-            items={[
-              {
-                label: 'Format',
-                value: outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG',
-              },
-              {
-                label: 'Dimensions',
-                value: dims.w > 0 ? `${estW}×${estH}` : '—',
-              },
-              {
-                label: 'Compression',
-                value: outputMime === 'image/png' ? 'Lossless PNG' : `Lossy ${Math.round(quality * 100)}%`,
-              },
-              {
-                label: 'Source size',
-                value: formatBytes(sourceFile.size),
-              },
-            ]}
-          />
-
           <div className="flex justify-end">
             <Button
               type="button"

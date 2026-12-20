@@ -27,6 +27,8 @@ interface DropzoneProps {
   kind: 'audio' | 'video' | 'image';
   disabled?: boolean;
   onFileSelected: (file: File) => void;
+  /** When supplied, permits picking or dropping multiple files at once. */
+  onFilesSelected?: (files: File[]) => void;
 }
 
 export const MediaDropzone: React.FC<DropzoneProps> = ({
@@ -37,6 +39,7 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
   kind,
   disabled = false,
   onFileSelected,
+  onFilesSelected,
 }) => {
   const [dragActive, setDragActive] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -49,8 +52,12 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
     e.preventDefault();
     setDragActive(false);
     if (disabled) return;
-    const file = e.dataTransfer.files?.[0];
-    if (file) onFileSelected(file);
+    const dropped = Array.from(e.dataTransfer.files ?? []);
+    if (dropped.length > 1 && onFilesSelected) {
+      onFilesSelected(dropped);
+      return;
+    }
+    if (dropped[0]) onFileSelected(dropped[0]);
   };
 
   return (
@@ -101,13 +108,18 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
         ref={inputRef}
         type="file"
         accept={accept}
+        multiple={Boolean(onFilesSelected)}
         disabled={disabled}
         tabIndex={-1}
         aria-hidden="true"
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) onFileSelected(file);
+          const picked = Array.from(e.target.files ?? []);
+          if (picked.length > 1 && onFilesSelected) {
+            onFilesSelected(picked);
+          } else if (picked[0]) {
+            onFileSelected(picked[0]);
+          }
           e.target.value = '';
         }}
         className="sr-only"

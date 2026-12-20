@@ -9,7 +9,7 @@ import {
   getAudioCodecArgs,
   getFileExtension,
 } from '../src/lib/audioUtils.ts';
-import { buildZipBlob } from '../src/lib/zipBuilder.ts';
+import { buildZipBlob, dedupeFilenames } from '../src/lib/zipBuilder.ts';
 import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
 import { MEDIA_TOOLS, getRegistrySummary } from '../src/data/toolsCatalog.ts';
 
@@ -97,6 +97,12 @@ test('buildZipBlob outputs valid store-mode ZIP signatures and central directory
   // First entry filename starts at offset 30
   const firstName = new TextDecoder().decode(bytes.subarray(30, 30 + 'tile_1.txt'.length));
   assert.equal(firstName, 'tile_1.txt');
+  assert.deepEqual(dedupeFilenames(['photo.webp', 'photo.webp', 'PHOTO.webp', 'pic.png']), [
+    'photo.webp',
+    'photo_2.webp',
+    'PHOTO_3.webp',
+    'pic.png',
+  ]);
 });
 
 test('video/error utility contracts stay intact', () => {
