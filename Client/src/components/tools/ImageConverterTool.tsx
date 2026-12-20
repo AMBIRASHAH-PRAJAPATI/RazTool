@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, Download } from 'lucide-react';
+import { ArrowRightLeft, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
@@ -9,11 +9,13 @@ import {
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
+  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -150,10 +152,20 @@ const ImageConverterTool = () => {
             </div>
           </div>
 
+          <EstimatePanel
+            items={[
+              { label: 'Format', value: ext.toUpperCase() },
+              { label: 'Dimensions', value: dims.w > 0 ? `${dims.w}×${dims.h}` : '—' },
+              {
+                label: 'Encoding',
+                value: outputMime === 'image/png' ? 'Lossless PNG' : `Quality ${Math.round(quality * 100)}%`,
+              },
+              { label: 'Source size', value: formatBytes(sourceFile.size) },
+            ]}
+          />
+
           {lossyToPng && (
-            <p className="text-[11px] font-mono text-muted-foreground">
-              Converting a compressed JPG/WebP to lossless PNG usually produces a much larger file without recovering lost detail.
-            </p>
+            <WarningBanner message="Converting a compressed JPG/WebP to lossless PNG usually produces a larger file without recovering lost detail." />
           )}
 
           <div className="flex justify-end">
@@ -180,12 +192,9 @@ const ImageConverterTool = () => {
             onReset={handleReset}
           />
           {outputIsLarger && (
-            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                Converted {resultSnapshot.ext.toUpperCase()} ({formatBytes(resultSnapshot.size)}) is larger than the original ({formatBytes(sourceFile.size)}). Try WebP or lower JPG quality for a smaller file.
-              </span>
-            </div>
+            <WarningBanner
+              message={`Converted ${resultSnapshot.ext.toUpperCase()} (${formatBytes(resultSnapshot.size)}) is larger than the original (${formatBytes(sourceFile.size)}). Try WebP or lower JPG quality for a smaller file.`}
+            />
           )}
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Converted preview" className="max-h-[280px] w-auto rounded border border-border" />

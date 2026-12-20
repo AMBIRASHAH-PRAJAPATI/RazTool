@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { AlertTriangle, ArrowDown, ArrowUp, Download, Film, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Film, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MAX_MEDIA_FILE_BYTES, formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
@@ -11,10 +11,12 @@ import {
   validateVideoFile,
 } from '@/lib/videoUtils';
 import {
+  EstimatePanel,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
+  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -438,13 +440,22 @@ const VideoMergerTool = () => {
             </div>
           </div>
 
+          <EstimatePanel
+            items={[
+              { label: 'Clips', value: `${clips.length}` },
+              { label: 'Resolution', value: `${selectedRes.w}×${selectedRes.h}` },
+              {
+                label: 'Total duration',
+                value: allDurationsKnown ? formatTimeSeconds(totalDurationSec) : 'Detecting...',
+              },
+              { label: 'Audio', value: includeAudio ? 'Audio + video' : 'Video only' },
+            ]}
+          />
+
           {willUpscaleCount > 0 && (
-            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                {willUpscaleCount} {willUpscaleCount === 1 ? 'clip is' : 'clips are'} smaller than {selectedRes.w}×{selectedRes.h} and will be upscaled, which may soften quality and increase file size.
-              </span>
-            </div>
+            <WarningBanner
+              message={`${willUpscaleCount} ${willUpscaleCount === 1 ? 'clip is' : 'clips are'} smaller than ${selectedRes.w}×${selectedRes.h} and will be upscaled, which may soften quality and increase file size.`}
+            />
           )}
 
           <p className="text-[11px] font-mono text-muted-foreground">
@@ -484,12 +495,9 @@ const VideoMergerTool = () => {
             onReset={handleReset}
           />
           {outputIsLarger && (
-            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                Merged MP4 ({formatBytes(job.snapshot.size)}) is larger than combined inputs ({formatBytes(totalInputBytes)}) due to resolution scaling and re-encoding.
-              </span>
-            </div>
+            <WarningBanner
+              message={`Merged MP4 (${formatBytes(job.snapshot.size)}) is larger than combined inputs (${formatBytes(totalInputBytes)}) due to resolution scaling and re-encoding.`}
+            />
           )}
           <div className="flex justify-center bg-black rounded-md overflow-hidden">
             <video controls playsInline src={job.snapshot.url} className="w-auto max-w-full max-h-[340px]" />

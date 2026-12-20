@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Download, Lock, Maximize2, Unlock } from 'lucide-react';
+import { Download, Lock, Maximize2, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
@@ -8,11 +8,13 @@ import {
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
+  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -282,13 +284,25 @@ const ImageResizerTool = () => {
             </div>
           )}
 
+          <EstimatePanel
+            items={[
+              { label: 'Dimensions', value: estW > 0 ? `${estW}×${estH}` : '—' },
+              {
+                label: 'Scale',
+                value: origDims.w > 0 ? `${Math.round((estW / origDims.w) * 100)}%` : '100%',
+              },
+              {
+                label: 'Format',
+                value: outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG',
+              },
+              { label: 'Aspect ratio', value: lockAspect || mode === 'percent' ? 'Locked' : 'Custom' },
+            ]}
+          />
+
           {isUpscaling && (
-            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-start gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                Upscaling above {origDims.w}×{origDims.h} increases file size without adding real detail.
-              </span>
-            </div>
+            <WarningBanner
+              message={`Upscaling above ${origDims.w}×${origDims.h} increases file size without adding real detail.`}
+            />
           )}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -337,12 +351,9 @@ const ImageResizerTool = () => {
             onReset={handleReset}
           />
           {outputIsLarger && (
-            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                Resized {resultSnapshot.ext.toUpperCase()} ({formatBytes(resultSnapshot.size)}) is larger than the original ({formatBytes(sourceFile.size)}). Try WebP or JPG for a smaller file.
-              </span>
-            </div>
+            <WarningBanner
+              message={`Resized ${resultSnapshot.ext.toUpperCase()} (${formatBytes(resultSnapshot.size)}) is larger than the original (${formatBytes(sourceFile.size)}). Try WebP or JPG for a smaller file.`}
+            />
           )}
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Resized preview" className="max-h-[280px] w-auto rounded border border-border" />

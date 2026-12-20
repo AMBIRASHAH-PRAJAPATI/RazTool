@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { AlertTriangle, Download, Film } from 'lucide-react';
+import { Download, Film } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MAX_MEDIA_FILE_BYTES, formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
   ToolErrorBanner,
   ToolResultHeader,
+  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -143,8 +145,21 @@ const GifToMp4Tool = () => {
             />
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-            <span>Encodes H.264 MP4 (CRF 24 + superfast) for smoother playback and smaller files.</span>
+          <EstimatePanel
+            items={[
+              { label: 'Container', value: 'MP4 (faststart)' },
+              { label: 'Codec', value: 'H.264 (CRF 24)' },
+              {
+                label: 'Dimensions',
+                value: gifDims
+                  ? `${Math.max(2, Math.floor(gifDims.w / 2) * 2)}×${Math.max(2, Math.floor(gifDims.h / 2) * 2)}`
+                  : '—',
+              },
+              { label: 'Source GIF', value: formatBytes(sourceFile.size) },
+            ]}
+          />
+
+          <div className="flex justify-end">
             <Button
               type="button"
               onClick={handleConvert}
@@ -175,12 +190,9 @@ const GifToMp4Tool = () => {
             onReset={handleReset}
           />
           {outputIsLarger && sourceFile && (
-            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                MP4 output ({formatBytes(job.snapshot.size)}) is larger than the original GIF ({formatBytes(sourceFile.size)}) due to source frame rate and H.264 encoding.
-              </span>
-            </div>
+            <WarningBanner
+              message={`MP4 output (${formatBytes(job.snapshot.size)}) is larger than the original GIF (${formatBytes(sourceFile.size)}) due to source frame rate and H.264 encoding.`}
+            />
           )}
           <div className="flex justify-center bg-black rounded-md overflow-hidden">
             <video controls loop autoPlay muted playsInline src={job.snapshot.url} className="w-auto max-w-full max-h-[320px]" />

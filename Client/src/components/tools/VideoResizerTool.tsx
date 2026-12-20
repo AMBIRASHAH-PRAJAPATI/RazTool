@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { AlertTriangle, Lock, Maximize2, Unlock } from 'lucide-react';
+import { Lock, Maximize2, Unlock } from 'lucide-react';
+import { formatTimeSeconds } from '@/lib/audioUtils';
 import { getVideoCodecArgs, makeEven } from '@/lib/videoUtils';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
+import { EstimatePanel, WarningBanner } from './ToolWorkspaceShell';
 
 const MIN_DIM = 64;
 const MAX_DIM = 3840;
@@ -234,14 +236,27 @@ const VideoResizerTool = () => {
               ))}
             </div>
 
+            <EstimatePanel
+              items={[
+                { label: 'Target size', value: `${targetWidth}×${targetHeight}` },
+                {
+                  label: 'Fit mode',
+                  value: fitMode === 'contain' ? 'Fit (Pad)' : fitMode === 'cover' ? 'Fill (Crop)' : 'Stretch',
+                },
+                { label: 'Container', value: 'MP4 / WEBM' },
+                { label: 'Duration', value: formatTimeSeconds(meta.duration) },
+              ]}
+            />
+
             {(isUpscaling || (ratioMismatch && fitMode === 'stretch')) && (
-              <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-start gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>
-                  {isUpscaling && `Upscaling above ${meta.width}×${meta.height} increases file size without adding real detail. `}
-                  {ratioMismatch && fitMode === 'stretch' && 'Stretch mode will distort the image because the aspect ratio differs.'}
-                </span>
-              </div>
+              <WarningBanner
+                message={
+                  <>
+                    {isUpscaling && `Upscaling above ${meta.width}×${meta.height} increases file size without adding real detail. `}
+                    {ratioMismatch && fitMode === 'stretch' && 'Stretch mode will distort the image because the aspect ratio differs.'}
+                  </>
+                }
+              />
             )}
           </div>
         );
