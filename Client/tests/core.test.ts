@@ -10,7 +10,10 @@ import {
   getFileExtension,
 } from '../src/lib/audioUtils.ts';
 import { buildZipBlob, dedupeFilenames } from '../src/lib/zipBuilder.ts';
-import { findBlobUnderTargetBytes } from '../src/lib/targetSizeSearch.ts';
+import {
+  computePerPageBudgetBytes,
+  findBlobUnderTargetBytes,
+} from '../src/lib/targetSizeSearch.ts';
 import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
 import { MEDIA_TOOLS, getRegistrySummary } from '../src/data/toolsCatalog.ts';
 
@@ -20,7 +23,7 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   const summary = getRegistrySummary();
   const ids = new Set<string>();
   const slugs = new Set<string>();
-  const validCategories = new Set(['audio', 'video', 'image-pdf', 'utilities']);
+  const validCategories = new Set(['audio', 'video', 'image', 'pdf', 'utilities']);
 
   const toolDetailSource = readFileSync(resolve(CLIENT_ROOT, 'src/page/toolDetail.tsx'), 'utf8');
 
@@ -43,7 +46,7 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   }
 
   assert.equal(summary.localCount, MEDIA_TOOLS.filter((t) => t.processingMode === 'browser').length);
-  assert.ok(summary.localCount >= 35, `Expected at least 35 local browser tools, got ${summary.localCount}`);
+  assert.ok(summary.localCount >= 36, `Expected at least 36 local browser tools, got ${summary.localCount}`);
 });
 
 test('audio codec args keep M4A faststart and Vorbis VBR quality safe', () => {
@@ -180,4 +183,8 @@ test('findBlobUnderTargetBytes converges below target and falls back safely when
 
   const tinyFloor = await findBlobUnderTargetBytes(20, mockEncode);
   assert.equal(tinyFloor.size, 60, 'Expected minQ fallback (60 bytes) when target is below floor');
+
+  const firstPageBudget = computePerPageBudgetBytes(500 * 1024, 5, 0, 0);
+  const rolledBudget = computePerPageBudgetBytes(500 * 1024, 5, 40 * 1024, 1);
+  assert.ok(rolledBudget > firstPageBudget, 'Unused page budget should roll forward to remaining pages');
 });

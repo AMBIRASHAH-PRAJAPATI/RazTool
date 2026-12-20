@@ -33,3 +33,21 @@ export async function findBlobUnderTargetBytes(
 
   return best;
 }
+
+/**
+ * Splits a total PDF byte budget across remaining pages after reserving container overhead,
+ * rolling unused bytes from lighter pages into subsequent pages.
+ */
+export function computePerPageBudgetBytes(
+  totalTargetBytes: number,
+  pageCount: number,
+  spentImageBytes: number,
+  pageIndex: number
+): number {
+  const safeCount = Math.max(1, pageCount);
+  const overheadBytes = Math.max(2048, safeCount * 450);
+  const imagePool = Math.max(4096 * safeCount, totalTargetBytes - overheadBytes);
+  const remainingPages = Math.max(1, safeCount - pageIndex);
+  const remainingBudget = Math.max(4096 * remainingPages, imagePool - spentImageBytes);
+  return Math.floor(remainingBudget / remainingPages);
+}

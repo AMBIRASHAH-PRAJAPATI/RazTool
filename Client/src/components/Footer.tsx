@@ -27,7 +27,8 @@ const Footer = () => {
           <ul className="space-y-0.5 text-sm text-muted-foreground">
             <li><Link to="/tools?category=audio" className={linkClass}>Audio Tools</Link></li>
             <li><Link to="/tools?category=video" className={linkClass}>Video Tools</Link></li>
-            <li><Link to="/tools?category=image-pdf" className={linkClass}>Image &amp; PDF</Link></li>
+            <li><Link to="/tools?category=image" className={linkClass}>Image Tools</Link></li>
+            <li><Link to="/tools?category=pdf" className={linkClass}>PDF Tools</Link></li>
             <li><Link to="/tools/mp3-cutter" className={linkClass}>MP3 Cutter</Link></li>
             <li><Link to="/tools/mute-video" className={linkClass}>Mute Video</Link></li>
           </ul>

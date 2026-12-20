@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { Download, Move, RotateCw, Stamp } from 'lucide-react';
+import { Download, Move, Plus, RotateCw, Stamp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
+  formatExtForMime,
   loadImageElement,
   stripExtension,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useImageBatch } from '@/lib/useImageBatch';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
+import { BatchImagePanel } from './BatchImagePanel';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
@@ -59,6 +63,9 @@ const ImageWatermarkTool = () => {
     reset,
   } = useImageWorkspace();
 
+  const batch = useImageBatch();
+  const promoteInputRef = useRef<HTMLInputElement | null>(null);
+
   const [mode, setMode] = useState<'text' | 'image'>('text');
   const [text, setText] = useState('Sample Watermark');
   const [textColor, setTextColor] = useState('#ffffff');
@@ -73,10 +80,14 @@ const ImageWatermarkTool = () => {
   const [rotation, setRotation] = useState(0);
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
   const [previewWidth, setPreviewWidth] = useState(0);
+  const [batchFirstDims, setBatchFirstDims] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [isRotating, setIsRotating] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const isBatch = batch.items.length > 0;
+  const activePreviewUrl = isBatch ? batch.items[0]?.thumbUrl ?? '' : previewUrl;
+  const activeDims = isBatch ? batchFirstDims : dims;
 
   useEffect(() => {
     if (!logoFile) {
@@ -97,20 +108,40 @@ const ImageWatermarkTool = () => {
     const observer = new ResizeObserver(updateWidth);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [previewUrl]);
+  }, [activePreviewUrl]);
 
-  const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${mode}:${text}:${textColor}:${fontSize}:${logoFile?.name ?? ''}:${logoScale}:${opacity}:${posX.toFixed(3)}:${posY.toFixed(3)}:${rotation}:${outputMime}`
-    : '';
+  const watermarkKey = `${mode}:${text}:${textColor}:${fontSize}:${logoFile?.name ?? ''}:${logoScale}:${opacity}:${posX.toFixed(3)}:${posY.toFixed(3)}:${rotation}:${outputMime}`;
+  const settingsKey = isBatch
+    ? `batch:${batch.items.map((i) => `${i.id}:${i.file.size}`).join('|')}:${watermarkKey}`
+    : sourceFile
+      ? `${sourceFile.name}:${sourceFile.size}:${watermarkKey}`
+      : '';
 
   useEffect(() => {
     syncSettingsKey(settingsKey);
-  }, [settingsKey, syncSettingsKey]);
+    batch.syncSettingsKey(settingsKey);
+  }, [settingsKey, syncSettingsKey, batch.syncSettingsKey]);
 
   const handleFileSelected = (file: File) =>
     selectFile(file, ({ file: loaded }) => {
       setOutputMime(loaded.type === 'image/jpeg' ? 'image/jpeg' : 'image/png');
     });
+
+  const handleFilesSelected = (files: File[]) => {
+    reset();
+    batch.addFiles(files);
+  };
+
+  const promoteToBatch = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const picked = Array.from(files);
+    if (sourceFile) {
+      reset();
+      batch.addFiles([sourceFile, ...picked]);
+    } else {
+      batch.addFiles(picked);
+    }
+  };
 
   const handlePresetClick = (preset: Exclude<WatermarkPos, 'custom'>) => {
     setPosition(preset);
@@ -201,57 +232,71 @@ const ImageWatermarkTool = () => {
     setPosition('custom');
   };
 
+  const watermarkDraw = async (
+    img: HTMLImageElement,
+    { createCanvas }: { createCanvas: (w: number, h: number) => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } }
+  ) => {
+    const { canvas, ctx } = createCanvas(img.naturalWidth, img.naturalHeight);
+    ctx.drawImage(img, 0, 0);
+    ctx.save();
+    ctx.globalAlpha = opacity;
+
+    const centerX = posX * canvas.width;
+    const centerY = posY * canvas.height;
+    ctx.translate(centerX, centerY);
+    ctx.rotate((rotation * Math.PI) / 180);
+
+    if (mode === 'text') {
+      ctx.font = `bold ${fontSize}px sans-serif`;
+      ctx.fillStyle = textColor;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 4;
+      ctx.fillText(text, 0, 0);
+    } else if (logoFile) {
+      let logoUrl = '';
+      try {
+        const loadedLogo = await loadImageElement(logoFile);
+        logoUrl = loadedLogo.url;
+        const logoImg = loadedLogo.img;
+        const targetW = Math.max(16, Math.round((canvas.width * logoScale) / 100));
+        const targetH = Math.max(16, Math.round((targetW * logoImg.naturalHeight) / logoImg.naturalWidth));
+        ctx.drawImage(logoImg, -targetW / 2, -targetH / 2, targetW, targetH);
+      } finally {
+        if (logoUrl) URL.revokeObjectURL(logoUrl);
+      }
+    }
+
+    ctx.restore();
+    return canvas;
+  };
+
   const handleApply = () => {
     if (mode === 'text' && !text.trim()) {
-      setError('Enter watermark text first.');
+      const msg = 'Enter watermark text first.';
+      if (isBatch) batch.setError(msg);
+      else setError(msg);
       return;
     }
     if (mode === 'image' && !logoFile) {
-      setError('Choose a watermark logo image first.');
+      const msg = 'Choose a watermark logo image first.';
+      if (isBatch) batch.setError(msg);
+      else setError(msg);
       return;
     }
-    return exportImage(
-      outputMime,
-      0.92,
-      async (img, { createCanvas }) => {
-        const { canvas, ctx } = createCanvas(img.naturalWidth, img.naturalHeight);
-        ctx.drawImage(img, 0, 0);
-        ctx.save();
-        ctx.globalAlpha = opacity;
-
-        const centerX = posX * canvas.width;
-        const centerY = posY * canvas.height;
-        ctx.translate(centerX, centerY);
-        ctx.rotate((rotation * Math.PI) / 180);
-
-        if (mode === 'text') {
-          ctx.font = `bold ${fontSize}px sans-serif`;
-          ctx.fillStyle = textColor;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.shadowColor = 'rgba(0,0,0,0.45)';
-          ctx.shadowBlur = 4;
-          ctx.fillText(text, 0, 0);
-        } else if (logoFile) {
-          let logoUrl = '';
-          try {
-            const loadedLogo = await loadImageElement(logoFile);
-            logoUrl = loadedLogo.url;
-            const logoImg = loadedLogo.img;
-            const targetW = Math.max(16, Math.round((canvas.width * logoScale) / 100));
-            const targetH = Math.max(16, Math.round((targetW * logoImg.naturalHeight) / logoImg.naturalWidth));
-            ctx.drawImage(logoImg, -targetW / 2, -targetH / 2, targetW, targetH);
-          } finally {
-            if (logoUrl) URL.revokeObjectURL(logoUrl);
-          }
-        }
-
-        ctx.restore();
-        return canvas;
-      },
-      'Watermark failed.',
-      settingsKey
-    );
+    if (isBatch) {
+      const ext = formatExtForMime(outputMime);
+      return batch.runBatch({
+        settingsKey,
+        outputMime,
+        quality: 0.92,
+        zipName: `raztool_watermarked_${batch.items.length}.zip`,
+        filenameFor: (file) => `${stripExtension(file.name)}_watermarked.${ext}`,
+        draw: watermarkDraw,
+      });
+    }
+    return exportImage(outputMime, 0.92, watermarkDraw, 'Watermark failed.', settingsKey);
   };
 
   const handleResetSettings = () => {
@@ -267,52 +312,84 @@ const ImageWatermarkTool = () => {
     setPosY(PRESET_COORDS['bottom-right'].y);
     setRotation(0);
     setError('');
+    batch.setError('');
   };
 
-  const handleReset = () =>
+  const handleReset = () => {
+    batch.clearAll();
+    setBatchFirstDims({ w: 0, h: 0 });
     reset(() => {
       setLogoFile(null);
       setRotation(0);
     });
+  };
 
   const hasVisibleWatermark = (mode === 'text' && Boolean(text.trim())) || (mode === 'image' && Boolean(logoPreviewUrl));
 
   const previewFontSize =
-    dims.w > 0 && previewWidth > 0
-      ? Math.max(8, (fontSize * previewWidth) / dims.w)
+    activeDims.w > 0 && previewWidth > 0
+      ? Math.max(8, (fontSize * previewWidth) / activeDims.w)
       : Math.max(12, Math.round(fontSize * 0.45));
+
+  const activeError = isBatch ? batch.error : error;
+  const busy = isBatch ? batch.processing : isProcessing;
 
   return (
     <div className="space-y-5">
-      {!sourceFile && (
+      {!sourceFile && !isBatch && (
         <MediaDropzone
           kind="image"
           accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-          title="Drop an image to add a text or logo watermark"
+          title="Drop 1 or multiple images to add a text or logo watermark (supports batch ZIP)"
           formatsLabel="PNG, JPG, WebP, GIF, BMP"
-          maxSizeLabel="Recommended max: 50 MB"
+          maxSizeLabel="Recommended max: 50 MB per image (up to 30 images in batch)"
           onFileSelected={handleFileSelected}
+          onFilesSelected={handleFilesSelected}
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {activeError && (
+        <ToolErrorBanner
+          message={activeError}
+          onRetry={() => (isBatch ? batch.setError('') : setError(''))}
+        />
+      )}
 
-      {sourceFile && previewUrl && (
+      {(isBatch || (sourceFile && previewUrl)) && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
-            onReset={handleReset}
-            onResetSettings={handleResetSettings}
-            accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-            onFileSelected={handleFileSelected}
-          />
+          {isBatch ? (
+            <BatchImagePanel
+              items={batch.items}
+              results={batch.results}
+              zipBlob={batch.zipBlob}
+              zipFilename={batch.zipFilename}
+              processing={batch.processing}
+              progress={batch.progress}
+              isStale={batch.isStale}
+              accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+              onAddFiles={batch.addFiles}
+              onRemoveItem={batch.removeItem}
+              onClearAll={handleReset}
+            />
+          ) : (
+            sourceFile && (
+              <ImageFileHeader
+                fileName={sourceFile.name}
+                metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
+                onReset={handleReset}
+                onResetSettings={handleResetSettings}
+                accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+                onFileSelected={handleFileSelected}
+              />
+            )
+          )}
 
+          {activePreviewUrl && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <Move className="w-3.5 h-3.5" />
-                Drag watermark to move · drag top handle to rotate
+                {isBatch ? 'Placement preview (shown on first batch image) · drag to move/rotate' : 'Drag watermark to move · drag top handle to rotate'}
               </span>
               <span>
                 X {Math.round(posX * 100)}% · Y {Math.round(posY * 100)}% · {rotation}°
@@ -334,9 +411,17 @@ const ImageWatermarkTool = () => {
                 }`}
               >
                 <img
-                  src={previewUrl}
+                  src={activePreviewUrl}
                   alt="Watermark live preview"
                   draggable={false}
+                  onLoad={(e) => {
+                    if (isBatch && e.currentTarget.naturalWidth > 0) {
+                      setBatchFirstDims({
+                        w: e.currentTarget.naturalWidth,
+                        h: e.currentTarget.naturalHeight,
+                      });
+                    }
+                  }}
                   className="max-h-[360px] w-auto block rounded pointer-events-none"
                 />
                 {hasVisibleWatermark && (
@@ -396,6 +481,7 @@ const ImageWatermarkTool = () => {
               </div>
             </div>
           </div>
+          )}
 
           <div className="inline-flex rounded-md border border-border bg-background p-0.5">
             {(['text', 'image'] as const).map((m) => (
@@ -553,6 +639,21 @@ const ImageWatermarkTool = () => {
             </div>
           </div>
 
+          <EstimatePanel
+            items={[
+              { label: 'Type', value: mode === 'text' ? 'Text stamp' : 'Logo image' },
+              { label: 'Opacity / Rot.', value: `${Math.round(opacity * 100)}% · ${rotation}°` },
+              {
+                label: 'Format',
+                value: outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG',
+              },
+              {
+                label: isBatch ? 'Batch count' : 'Dimensions',
+                value: isBatch ? `${batch.items.length} images` : dims.w > 0 ? `${dims.w}×${dims.h}` : '—',
+              },
+            ]}
+          />
+
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="inline-flex rounded-md border border-border bg-background p-0.5">
               {([
@@ -564,6 +665,7 @@ const ImageWatermarkTool = () => {
                   key={fmt.id}
                   type="button"
                   aria-pressed={outputMime === fmt.id}
+                  disabled={busy}
                   onClick={() => setOutputMime(fmt.id)}
                   className={`min-h-[36px] px-3 py-1.5 text-xs font-mono rounded-sm transition-colors ${
                     outputMime === fmt.id ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'
@@ -574,22 +676,57 @@ const ImageWatermarkTool = () => {
               ))}
             </div>
 
-            <Button
-              type="button"
-              disabled={isProcessing}
-              onClick={handleApply}
-              className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Stamp className="w-4 h-4 mr-1.5" />
-              {isProcessing ? 'Applying...' : 'Apply Watermark'}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-auto justify-end">
+              {!isBatch && (
+                <>
+                  <input
+                    ref={promoteInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    className="sr-only"
+                    onChange={(e) => {
+                      promoteToBatch(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => promoteInputRef.current?.click()}
+                    className="min-h-[40px]"
+                  >
+                    <Plus className="w-3.5 h-3.5 mr-1" />
+                    Add more for Batch ZIP
+                  </Button>
+                </>
+              )}
+
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={handleApply}
+                className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              >
+                <Stamp className="w-4 h-4 mr-1.5" />
+                {busy
+                  ? 'Applying...'
+                  : isBatch
+                    ? `Watermark ${batch.items.length} Images (ZIP)`
+                    : 'Apply Watermark'}
+              </Button>
+            </div>
           </div>
         </div>
       )}
 
-      {isResultStale && <StaleResultNotice />}
+      {((!isBatch && isResultStale) || (isBatch && batch.isStale)) && <StaleResultNotice />}
 
-      {resultBlob && resultUrl && resultSnapshot && sourceFile && (
+      {!isBatch && resultBlob && resultUrl && resultSnapshot && sourceFile && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <ToolResultHeader
             formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}

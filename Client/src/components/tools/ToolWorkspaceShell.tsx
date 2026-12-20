@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   FileAudio,
   FileImage,
+  FileText,
   FileVideo,
   RotateCcw,
   Upload,
@@ -24,7 +25,7 @@ interface DropzoneProps {
   title: string;
   formatsLabel: string;
   maxSizeLabel?: string;
-  kind: 'audio' | 'video' | 'image';
+  kind: 'audio' | 'video' | 'image' | 'pdf';
   disabled?: boolean;
   onFileSelected: (file: File) => void;
   /** When supplied, permits picking or dropping multiple files at once. */
@@ -93,6 +94,8 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
           <FileAudio className="w-5 h-5" />
         ) : kind === 'image' ? (
           <FileImage className="w-5 h-5" />
+        ) : kind === 'pdf' ? (
+          <FileText className="w-5 h-5" />
         ) : (
           <FileVideo className="w-5 h-5" />
         )}

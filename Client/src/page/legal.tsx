@@ -16,7 +16,7 @@ export function meta() {
   });
 }
 
-const CATEGORY_ORDER: ToolCategory[] = ['audio', 'video', 'image-pdf', 'utilities'];
+const CATEGORY_ORDER: ToolCategory[] = ['audio', 'video', 'image', 'pdf', 'utilities'];
 const REPO_ISSUES_URL = 'https://github.com/AMBIRASHAH-PRAJAPATI/RazTool/issues';
 const LAST_UPDATED = '19 December 2026';
 

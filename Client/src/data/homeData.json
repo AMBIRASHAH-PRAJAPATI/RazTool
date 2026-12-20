@@ -97,18 +97,18 @@
       "to": "/tools?category=video"
     },
     {
-      "title": "Image & PDF",
-      "subtitle": "Extract crisp full-resolution video frames and assemble images into clean PDFs.",
-      "formats": ["PNG", "JPG", "WEBP", "PDF"],
+      "title": "Image Tools",
+      "subtitle": "Compress, resize, crop, enhance, upscale, watermark, and convert images locally.",
+      "formats": ["PNG", "JPG", "WEBP", "ZIP"],
       "icon": "fileImage",
-      "to": "/tools?category=image-pdf"
+      "to": "/tools?category=image"
     },
     {
-      "title": "Platform & File Utilities",
-      "subtitle": "YouTube & Instagram link tools plus local audio/video metadata inspectors.",
-      "formats": ["URL", "MP4", "MP3", "TAGS"],
-      "icon": "zap",
-      "to": "/youtube"
+      "title": "PDF & Utilities",
+      "subtitle": "Convert images to PDF, compress PDF files to target KB, and inspect media metadata.",
+      "formats": ["PDF", "KB", "JSON", "TAGS"],
+      "icon": "fileText",
+      "to": "/tools?category=pdf"
     }
   ],
   "howItWorks": [

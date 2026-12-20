@@ -1,9 +1,20 @@
+import { computePerPageBudgetBytes, findBlobUnderTargetBytes } from './targetSizeSearch';
+
 export type PdfPageSize = 'a4' | 'letter' | 'fit';
 
-interface PageImage {
+export interface PdfBuildOptions {
+  marginPt?: number;
+  quality?: number;
+  maxImageSide?: number;
+  targetBytes?: number;
+}
+
+export interface PdfPageImage {
   jpegBytes: Uint8Array;
   widthPx: number;
   heightPx: number;
+  boxWidthPt?: number;
+  boxHeightPt?: number;
 }
 
 const PAGE_DIMS_PT: Record<'a4' | 'letter', { w: number; h: number }> = {
@@ -11,7 +22,12 @@ const PAGE_DIMS_PT: Record<'a4' | 'letter', { w: number; h: number }> = {
   letter: { w: 612, h: 792 },
 };
 
-async function imageFileToJpeg(file: File): Promise<PageImage> {
+async function imageFileToJpeg(
+  file: File,
+  quality: number,
+  maxImageSide: number,
+  pageTargetBytes?: number
+): Promise<PdfPageImage> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -21,8 +37,15 @@ async function imageFileToJpeg(file: File): Promise<PageImage> {
       el.src = url;
     });
 
-    const w = img.naturalWidth || img.width;
-    const h = img.naturalHeight || img.height;
+    const natW = img.naturalWidth || img.width;
+    const natH = img.naturalHeight || img.height;
+    const scale =
+      maxImageSide > 0 && Math.max(natW, natH) > maxImageSide
+        ? maxImageSide / Math.max(natW, natH)
+        : 1;
+    const w = Math.max(1, Math.round(natW * scale));
+    const h = Math.max(1, Math.round(natH * scale));
+
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -32,15 +55,24 @@ async function imageFileToJpeg(file: File): Promise<PageImage> {
     // White background so transparent PNGs render cleanly in PDF
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, w, h);
 
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Failed to encode JPEG page.'))),
-        'image/jpeg',
-        0.92
-      );
-    });
+    const encodeAt = (q: number) =>
+      new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error('Failed to encode JPEG page.'))),
+          'image/jpeg',
+          q
+        );
+      });
+
+    const blob =
+      pageTargetBytes && pageTargetBytes > 0
+        ? await findBlobUnderTargetBytes(pageTargetBytes, encodeAt, 0.08, 0.92)
+        : await encodeAt(quality);
+
     const jpegBytes = new Uint8Array(await blob.arrayBuffer());
     return { jpegBytes, widthPx: w, heightPx: h };
   } finally {
@@ -51,9 +83,47 @@ async function imageFileToJpeg(file: File): Promise<PageImage> {
 export async function buildPdfFromImages(
   files: File[],
   pageSize: PdfPageSize,
-  marginPt = 24
+  marginPtOrOptions: number | PdfBuildOptions = 24
 ): Promise<Blob> {
-  const pages = await Promise.all(files.map(imageFileToJpeg));
+  const opts: PdfBuildOptions =
+    typeof marginPtOrOptions === 'number'
+      ? { marginPt: marginPtOrOptions }
+      : marginPtOrOptions;
+  const marginPt = opts.marginPt ?? 24;
+  const quality = opts.quality ?? 0.92;
+  const maxImageSide = opts.maxImageSide ?? 0;
+  const targetBytes = opts.targetBytes;
+
+  const pages: PdfPageImage[] = [];
+  if (targetBytes && targetBytes > 0) {
+    let spentImageBytes = 0;
+    for (let i = 0; i < files.length; i++) {
+      const pageBudget = computePerPageBudgetBytes(
+        targetBytes,
+        files.length,
+        spentImageBytes,
+        i
+      );
+      const encoded = await imageFileToJpeg(files[i], quality, maxImageSide, pageBudget);
+      spentImageBytes += encoded.jpegBytes.byteLength;
+      pages.push(encoded);
+    }
+  } else {
+    const encoded = await Promise.all(
+      files.map((f) => imageFileToJpeg(f, quality, maxImageSide))
+    );
+    pages.push(...encoded);
+  }
+
+  return assemblePdfFromJpegPages(pages, pageSize, marginPt);
+}
+
+export function assemblePdfFromJpegPages(
+  pages: PdfPageImage[],
+  pageSize: PdfPageSize,
+  marginPt = 24
+): Blob {
+
   const encoder = new TextEncoder();
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [0]; // obj 0 is free
@@ -68,14 +138,6 @@ export async function buildPdfFromImages(
   pushStr('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
 
   const pageCount = pages.length;
-  // Objects:
-  // 1: Catalog
-  // 2: Pages
-  // For each page i (0..N-1):
-  //   pageObj = 3 + i * 3
-  //   contentObj = 4 + i * 3
-  //   imgObj = 5 + i * 3
-
   const pageRefs: string[] = [];
   for (let i = 0; i < pageCount; i++) {
     pageRefs.push(`${3 + i * 3} 0 R`);
@@ -103,8 +165,8 @@ export async function buildPdfFromImages(
     let drawY: number;
 
     if (pageSize === 'fit') {
-      boxW = p.widthPx * 0.75;
-      boxH = p.heightPx * 0.75;
+      boxW = p.boxWidthPt ?? p.widthPx * 0.75;
+      boxH = p.boxHeightPt ?? p.heightPx * 0.75;
       drawW = boxW;
       drawH = boxH;
       drawX = 0;
@@ -124,17 +186,14 @@ export async function buildPdfFromImages(
 
     const contentStream = `q\n${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} ${drawX.toFixed(2)} ${drawY.toFixed(2)} cm\n/Im0 Do\nQ\n`;
 
-    // Page object
     offsets.push(bytePos);
     pushStr(
       `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${boxW.toFixed(2)} ${boxH.toFixed(2)}] /Resources << /XObject << /Im0 ${imgObjId} 0 R >> >> /Contents ${contentObjId} 0 R >>\nendobj\n`
     );
 
-    // Content stream object
     offsets.push(bytePos);
     pushStr(`${contentObjId} 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
 
-    // Image XObject
     offsets.push(bytePos);
     pushStr(
       `${imgObjId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${p.widthPx} /Height ${p.heightPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpegBytes.byteLength} >>\nstream\n`

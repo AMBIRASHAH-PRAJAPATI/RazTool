@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, AudioLines, ChevronDown, Clock, FileImage, Film, Search, Star, Wrench } from 'lucide-react';
+import { ArrowRight, AudioLines, ChevronDown, Clock, FileImage, FileText, Film, Search, Star, Wrench } from 'lucide-react';
 import {
   MEDIA_TOOLS,
   getCategoryLabel,
@@ -22,11 +22,12 @@ const CATEGORY_TABS: { id: 'all' | ToolCategory; label: string }[] = [
   { id: 'all', label: 'All Tools' },
   { id: 'audio', label: 'Audio' },
   { id: 'video', label: 'Video' },
-  { id: 'image-pdf', label: 'Image & PDF' },
+  { id: 'image', label: 'Image' },
+  { id: 'pdf', label: 'PDF' },
   { id: 'utilities', label: 'Utilities' },
 ];
 
-const FORMAT_OPTIONS = ['ALL', 'MP3', 'WAV', 'M4A', 'MP4', 'WEBM', 'GIF', 'PNG', 'PDF'];
+const FORMAT_OPTIONS = ['ALL', 'MP3', 'WAV', 'M4A', 'MP4', 'WEBM', 'GIF', 'PNG', 'JPG', 'WEBP', 'PDF'];
 
 function categoryIcon(cat: ToolCategory) {
   switch (cat) {
@@ -34,8 +35,10 @@ function categoryIcon(cat: ToolCategory) {
       return AudioLines;
     case 'video':
       return Film;
-    case 'image-pdf':
+    case 'image':
       return FileImage;
+    case 'pdf':
+      return FileText;
     default:
       return Wrench;
   }
