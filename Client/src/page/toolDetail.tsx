@@ -58,6 +58,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'image-transform': lazy(() => import('@/components/tools/ImageTransformTool')),
   'image-frames': lazy(() => import('@/components/tools/ImageFramesTool')),
   'image-enhancer': lazy(() => import('@/components/tools/ImageEnhancerTool')),
+  'image-upscaler': lazy(() => import('@/components/tools/ImageUpscalerTool')),
   'image-combine-split': lazy(() => import('@/components/tools/ImageCombineSplitTool')),
   'image-metadata': lazy(() => import('@/components/tools/ImageMetadataTool')),
 };

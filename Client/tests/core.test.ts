@@ -9,6 +9,7 @@ import {
   getFileExtension,
 } from '../src/lib/audioUtils.ts';
 import { buildZipBlob } from '../src/lib/zipBuilder.ts';
+import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
 import { MEDIA_TOOLS, getRegistrySummary } from '../src/data/toolsCatalog.ts';
 
 const CLIENT_ROOT = resolve(import.meta.dirname, '..');
@@ -40,7 +41,7 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   }
 
   assert.equal(summary.localCount, MEDIA_TOOLS.filter((t) => t.processingMode === 'browser').length);
-  assert.ok(summary.localCount >= 32, `Expected at least 32 local browser tools, got ${summary.localCount}`);
+  assert.ok(summary.localCount >= 33, `Expected at least 33 local browser tools, got ${summary.localCount}`);
 });
 
 test('audio codec args keep M4A faststart and Vorbis VBR quality safe', () => {
@@ -118,4 +119,44 @@ test('SEO and public branding assets exist in Client/public', () => {
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/favicon.svg'), 'utf8').includes('<svg'));
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/manifest.webmanifest'), 'utf8').includes('RazTool'));
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/og-image.png')).byteLength > 1024);
+});
+
+test('imageEnhance smooths skin-tone spots while leaving non-skin backgrounds and hard edges intact', () => {
+  const w = 9;
+  const h = 9;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      if (x < 5) {
+        // Warm skin patch (R=215, G=162, B=135) with a mild reddish blemish spot at (2, 4)
+        const isSpot = x === 2 && y === 4;
+        data[idx] = isSpot ? 195 : 215;
+        data[idx + 1] = isSpot ? 132 : 162;
+        data[idx + 2] = isSpot ? 115 : 135;
+      } else {
+        // Cool sky/shirt patch (R=60, G=140, B=210) with a detail pixel at (7, 4)
+        const isDetail = x === 7 && y === 4;
+        data[idx] = isDetail ? 40 : 60;
+        data[idx + 1] = isDetail ? 110 : 140;
+        data[idx + 2] = isDetail ? 185 : 210;
+      }
+      data[idx + 3] = 255;
+    }
+  }
+
+  applySurfaceSmooth(data, w, h, 80, true);
+
+  const skinSpotGreen = data[(4 * w + 2) * 4 + 1];
+  const nonSkinDetailRed = data[(4 * w + 7) * 4];
+  const skinEdgeRed = data[(4 * w + 4) * 4];
+  const skyEdgeRed = data[(4 * w + 5) * 4];
+  assert.ok(skinSpotGreen > 142, `Expected skin spot G to soften toward 162, got ${skinSpotGreen}`);
+  assert.equal(nonSkinDetailRed, 40, 'Expected non-skin detail pixel to remain completely untouched');
+  assert.ok(skinEdgeRed >= 205, `Expected skin/background edge preserved on skin side, got ${skinEdgeRed}`);
+  assert.equal(skyEdgeRed, 60, 'Expected skin/background edge preserved on sky side');
+
+  const capped = computeTargetDimensions(2000, 1000, 4);
+  assert.deepEqual(capped, { width: 6000, height: 3000, capped: true });
+  assert.deepEqual(computeTargetDimensions(800, 600, 2), { width: 1600, height: 1200, capped: false });
 });
