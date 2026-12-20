@@ -16,7 +16,7 @@ import {
   formatBytes,
 } from './ToolWorkspaceShell';
 
-type FilterPreset = 'normal' | 'bw' | 'sepia' | 'blur' | 'pixelate';
+type FilterPreset = 'normal' | 'bw' | 'sepia' | 'blur' | 'pixelate' | 'custom';
 
 const ImageFiltersTool = () => {
   const {
@@ -173,68 +173,72 @@ const ImageFiltersTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <canvas
-              ref={previewCanvasRef}
-              aria-label="Live filtered image preview"
-              className="max-h-[280px] max-w-full w-auto h-auto rounded border border-border"
-            />
-          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] gap-5 items-start">
+            <div className="lg:sticky lg:top-24 flex justify-center bg-secondary/40 rounded-md p-3 border border-border">
+              <canvas
+                ref={previewCanvasRef}
+                aria-label="Live filtered image preview"
+                className="max-h-[340px] max-w-full w-auto h-auto rounded border border-border"
+              />
+            </div>
 
-          <div className="flex flex-wrap gap-2">
-            {([
-              { id: 'normal', label: 'Reset Normal' },
-              { id: 'bw', label: 'Black & White' },
-              { id: 'sepia', label: 'Sepia' },
-              { id: 'blur', label: 'Soft Blur' },
-              { id: 'pixelate', label: 'Pixelate' },
-            ] as const).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                aria-pressed={activePreset === p.id}
-                onClick={() => applyPreset(p.id)}
-                className={`min-h-[40px] px-3 py-1.5 text-xs font-mono rounded-md border transition-colors ${
-                  activePreset === p.id
-                    ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                    : 'bg-background border-border hover:border-foreground'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {[
-              { label: 'Grayscale', val: grayscale, min: 0, max: 100, unit: '%', set: setGrayscale },
-              { label: 'Brightness', val: brightness, min: 50, max: 150, unit: '%', set: setBrightness },
-              { label: 'Contrast', val: contrast, min: 50, max: 150, unit: '%', set: setContrast },
-              { label: 'Saturation', val: saturate, min: 0, max: 200, unit: '%', set: setSaturate },
-              { label: 'Blur', val: blur, min: 0, max: 16, unit: 'px', set: setBlur },
-              { label: 'Pixelate', val: pixelate, min: 1, max: 32, unit: 'px', set: setPixelate },
-            ].map((s) => (
-              <div key={s.label} className="p-3 rounded-md bg-background border border-border space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">{s.label}</span>
-                  <span className="font-semibold text-foreground">
-                    {s.val}
-                    {s.unit}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={s.min}
-                  max={s.max}
-                  value={s.val}
-                  onChange={(e) => {
-                    setActivePreset('normal');
-                    s.set(parseInt(e.target.value, 10));
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer"
-                />
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {([
+                  { id: 'normal', label: 'Reset Normal' },
+                  { id: 'bw', label: 'Black & White' },
+                  { id: 'sepia', label: 'Sepia' },
+                  { id: 'blur', label: 'Soft Blur' },
+                  { id: 'pixelate', label: 'Pixelate' },
+                ] as const).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={activePreset === p.id}
+                    onClick={() => applyPreset(p.id)}
+                    className={`min-h-[40px] px-3 py-1.5 text-xs font-mono rounded-md border transition-colors ${
+                      activePreset === p.id
+                        ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
+                        : 'bg-background border-border hover:border-foreground'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
               </div>
-            ))}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  { label: 'Grayscale', val: grayscale, min: 0, max: 100, unit: '%', set: setGrayscale },
+                  { label: 'Brightness', val: brightness, min: 50, max: 150, unit: '%', set: setBrightness },
+                  { label: 'Contrast', val: contrast, min: 50, max: 150, unit: '%', set: setContrast },
+                  { label: 'Saturation', val: saturate, min: 0, max: 200, unit: '%', set: setSaturate },
+                  { label: 'Blur', val: blur, min: 0, max: 16, unit: 'px', set: setBlur },
+                  { label: 'Pixelate', val: pixelate, min: 1, max: 32, unit: 'px', set: setPixelate },
+                ].map((s) => (
+                  <div key={s.label} className="p-3 rounded-md bg-background border border-border space-y-1">
+                    <div className="flex justify-between text-xs font-mono">
+                      <span className="text-muted-foreground">{s.label}</span>
+                      <span className="font-semibold text-foreground">
+                        {s.val}
+                        {s.unit}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={s.min}
+                      max={s.max}
+                      value={s.val}
+                      onChange={(e) => {
+                        setActivePreset('custom');
+                        s.set(parseInt(e.target.value, 10));
+                      }}
+                      className="w-full accent-lime-600 cursor-pointer"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

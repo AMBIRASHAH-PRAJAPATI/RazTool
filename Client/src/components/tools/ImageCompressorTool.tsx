@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Download, Minimize2 } from 'lucide-react';
+import { Download, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
@@ -8,11 +8,13 @@ import {
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
+  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -195,6 +197,27 @@ const ImageCompressorTool = () => {
             </div>
           </div>
 
+          <EstimatePanel
+            items={[
+              {
+                label: 'Format',
+                value: outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG',
+              },
+              {
+                label: 'Dimensions',
+                value: dims.w > 0 ? `${estW}×${estH}` : '—',
+              },
+              {
+                label: 'Compression',
+                value: outputMime === 'image/png' ? 'Lossless PNG' : `Lossy ${Math.round(quality * 100)}%`,
+              },
+              {
+                label: 'Source size',
+                value: formatBytes(sourceFile.size),
+              },
+            ]}
+          />
+
           <div className="flex justify-end">
             <Button
               type="button"
@@ -225,16 +248,34 @@ const ImageCompressorTool = () => {
             </span>
           </p>
           {outputIsLarger && (
-            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                Compressed file ({formatBytes(resultSnapshot.size)}) ended up larger than the original ({formatBytes(sourceFile.size)}). Lower Quality, set Max width, or pick WebP.
-              </span>
-            </div>
+            <WarningBanner
+              message={`Compressed file (${formatBytes(resultSnapshot.size)}) ended up larger than the original (${formatBytes(sourceFile.size)}). Lower Quality, set Max width, or pick WebP.`}
+            />
           )}
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Compressed preview" className="max-h-[280px] w-auto rounded border border-border" />
           </div>
+          <EstimatePanel
+            items={[
+              {
+                label: 'Format',
+                value: outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG',
+              },
+              {
+                label: 'Dimensions',
+                value: dims.w > 0 ? `${estW}×${estH}` : '—',
+              },
+              {
+                label: 'Compression',
+                value: outputMime === 'image/png' ? 'Lossless PNG' : `Lossy ${Math.round(quality * 100)}%`,
+              },
+              {
+                label: 'Source size',
+                value: formatBytes(sourceFile.size),
+              },
+            ]}
+          />
+
           <div className="flex justify-end">
             <Button
               type="button"

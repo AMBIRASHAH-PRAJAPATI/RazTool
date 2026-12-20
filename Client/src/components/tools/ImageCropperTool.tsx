@@ -46,6 +46,7 @@ const ImageCropperTool = () => {
   } = useImageWorkspace();
   const [preset, setPreset] = useState<AspectPreset>('free');
   const [crop, setCrop] = useState({ x: 0, y: 0, w: 100, h: 100 });
+  const [drafts, setDrafts] = useState({ x: '0', y: '0', w: '100', h: '100' });
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
   const [clampNote, setClampNote] = useState('');
 
@@ -56,6 +57,15 @@ const ImageCropperTool = () => {
   useEffect(() => {
     syncSettingsKey(settingsKey);
   }, [settingsKey, syncSettingsKey]);
+
+  useEffect(() => {
+    setDrafts({
+      x: String(crop.x),
+      y: String(crop.y),
+      w: String(crop.w),
+      h: String(crop.h),
+    });
+  }, [crop.x, crop.y, crop.w, crop.h]);
 
   const applyPreset = (nextPreset: AspectPreset, imgW: number, imgH: number) => {
     setPreset(nextPreset);
@@ -91,9 +101,20 @@ const ImageCropperTool = () => {
       else setOutputMime('image/png');
     });
 
-  const updateCropField = (field: 'x' | 'y' | 'w' | 'h', val: number) => {
-    const raw = Number.isFinite(val) ? Math.round(val) : 0;
+  const commitCropField = (field: 'x' | 'y' | 'w' | 'h', rawText: string) => {
     const min = field === 'w' || field === 'h' ? 1 : 0;
+    const raw = parseInt(rawText.trim(), 10);
+    if (!Number.isFinite(raw)) {
+      setDrafts({
+        x: String(crop.x),
+        y: String(crop.y),
+        w: String(crop.w),
+        h: String(crop.h),
+      });
+      setClampNote(`Enter a whole pixel value (${min} or higher).`);
+      return;
+    }
+    setPreset('free');
     setCrop((prev) => {
       const next = { ...prev, [field]: Math.max(min, raw) };
       const boundedX = Math.min(next.x, Math.max(0, dims.w - 1));
@@ -137,7 +158,7 @@ const ImageCropperTool = () => {
           kind="image"
           accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.svg,.bmp"
           title="Drop an image to crop locally"
-          formatsLabel="PNG, JPG, WebP, SVG, GIF"
+          formatsLabel="PNG, JPG, WebP, SVG, GIF, BMP"
           maxSizeLabel="Recommended max: 50 MB"
           onFileSelected={handleFileSelected}
         />
@@ -179,8 +200,9 @@ const ImageCropperTool = () => {
               <button
                 key={p}
                 type="button"
+                aria-pressed={preset === p}
                 onClick={() => applyPreset(p, dims.w, dims.h)}
-                className={`px-3 py-1.5 text-xs font-mono rounded-md border transition-colors ${
+                className={`min-h-[40px] px-3 py-1.5 text-xs font-mono rounded-md border transition-colors ${
                   preset === p
                     ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
                     : 'bg-background text-muted-foreground border-border hover:text-foreground'
@@ -193,19 +215,27 @@ const ImageCropperTool = () => {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {([
-              { key: 'x', label: 'X (px)', value: crop.x },
-              { key: 'y', label: 'Y (px)', value: crop.y },
-              { key: 'w', label: 'Width (px)', value: crop.w },
-              { key: 'h', label: 'Height (px)', value: crop.h },
+              { key: 'x', label: 'X (px)' },
+              { key: 'y', label: 'Y (px)' },
+              { key: 'w', label: 'Width (px)' },
+              { key: 'h', label: 'Height (px)' },
             ] as const).map((f) => (
               <div key={f.key} className="space-y-1">
                 <label className="text-xs font-mono text-muted-foreground block">{f.label}</label>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={f.key === 'w' || f.key === 'h' ? 1 : 0}
-                  value={f.value}
-                  onChange={(e) => updateCropField(f.key, parseInt(e.target.value, 10))}
-                  className="w-full h-9 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
+                  value={drafts[f.key]}
+                  onChange={(e) => setDrafts((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                  onBlur={(e) => commitCropField(f.key, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitCropField(f.key, e.currentTarget.value);
+                    }
+                  }}
+                  className="w-full h-11 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
                 />
               </div>
             ))}
@@ -215,8 +245,8 @@ const ImageCropperTool = () => {
             <p className="text-xs font-mono text-amber-800 dark:text-amber-300">{clampNote}</p>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
               {([
                 { id: 'image/png', label: 'PNG' },
                 { id: 'image/jpeg', label: 'JPG' },
@@ -225,8 +255,9 @@ const ImageCropperTool = () => {
                 <button
                   key={fmt.id}
                   type="button"
+                  aria-pressed={outputMime === fmt.id}
                   onClick={() => setOutputMime(fmt.id)}
-                  className={`px-3 py-1.5 text-xs font-mono rounded-sm transition-colors ${
+                  className={`min-h-[40px] px-3 text-xs font-mono rounded-sm transition-colors ${
                     outputMime === fmt.id
                       ? 'bg-primary text-primary-foreground font-semibold'
                       : 'text-muted-foreground hover:text-foreground'
@@ -241,7 +272,7 @@ const ImageCropperTool = () => {
               type="button"
               disabled={isProcessing}
               onClick={handleCrop}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <Crop className="w-4 h-4 mr-1.5" />
               {isProcessing ? 'Cropping...' : 'Crop Image'}

@@ -25,31 +25,92 @@ interface SplitTile {
   url: string;
 }
 
+interface LoadedCombineItem {
+  file: File;
+  img: HTMLImageElement;
+  url: string;
+}
+
+function renderCombinedCanvas(
+  imgs: HTMLImageElement[],
+  direction: 'horizontal' | 'vertical',
+  gapPct: number,
+  bgColor: string,
+  maxPreviewEdge?: number
+): { canvas: HTMLCanvasElement; gapPx: number; fullW: number; fullH: number } {
+  const baseCross =
+    direction === 'horizontal'
+      ? Math.max(...imgs.map((i) => i.naturalHeight))
+      : Math.max(...imgs.map((i) => i.naturalWidth));
+  const gapPx = Math.round((baseCross * gapPct) / 100);
+  const totalGap = gapPx * Math.max(0, imgs.length - 1);
+
+  const fullW =
+    direction === 'horizontal'
+      ? imgs.reduce((sum, i) => sum + i.naturalWidth, 0) + totalGap
+      : Math.max(...imgs.map((i) => i.naturalWidth));
+  const fullH =
+    direction === 'vertical'
+      ? imgs.reduce((sum, i) => sum + i.naturalHeight, 0) + totalGap
+      : Math.max(...imgs.map((i) => i.naturalHeight));
+
+  const scale =
+    maxPreviewEdge && Math.max(fullW, fullH) > maxPreviewEdge
+      ? maxPreviewEdge / Math.max(fullW, fullH)
+      : 1;
+
+  const canvasW = Math.max(1, Math.round(fullW * scale));
+  const canvasH = Math.max(1, Math.round(fullH * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasW;
+  canvas.height = canvasH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable.');
+
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, canvasW, canvasH);
+
+  let cursor = 0;
+  for (const img of imgs) {
+    const w = img.naturalWidth * scale;
+    const h = img.naturalHeight * scale;
+    if (direction === 'horizontal') {
+      const y = (canvasH - h) / 2;
+      ctx.drawImage(img, cursor, y, w, h);
+      cursor += w + gapPx * scale;
+    } else {
+      const x = (canvasW - w) / 2;
+      ctx.drawImage(img, x, cursor, w, h);
+      cursor += h + gapPx * scale;
+    }
+  }
+
+  return { canvas, gapPx, fullW, fullH };
+}
+
 const ImageCombineSplitTool = () => {
   const [tab, setTab] = useState<'combine' | 'split'>('combine');
   const [error, setError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
 
   // Combine state
-  const [files, setFiles] = useState<File[]>([]);
+  const [items, setItems] = useState<LoadedCombineItem[]>([]);
   const [direction, setDirection] = useState<'horizontal' | 'vertical'>('horizontal');
-  const [gap, setGap] = useState(0);
+  const [gapPct, setGapPct] = useState(0);
   const [bgColor, setBgColor] = useState('#ffffff');
-  const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
+  const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/jpeg');
   const [combinedBlob, setCombinedBlob] = useState<Blob | null>(null);
   const [combinedUrl, setCombinedUrl] = useState('');
-  const [combinedExt, setCombinedExt] = useState('png');
-  const [combinePreviews, setCombinePreviews] = useState<string[]>([]);
+  const [combinedMeta, setCombinedMeta] = useState<{ ext: string; w: number; h: number }>({
+    ext: 'jpg',
+    w: 0,
+    h: 0,
+  });
   const [isZipping, setIsZipping] = useState(false);
   const addInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    const urls = files.map((f) => URL.createObjectURL(f));
-    setCombinePreviews(urls);
-    return () => {
-      urls.forEach((u) => URL.revokeObjectURL(u));
-    };
-  }, [files]);
+  const combineCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const itemsRef = useRef<LoadedCombineItem[]>([]);
+  itemsRef.current = items;
 
   // Split state
   const [splitFile, setSplitFile] = useState<File | null>(null);
@@ -61,6 +122,7 @@ const ImageCombineSplitTool = () => {
 
   useEffect(() => {
     return () => {
+      itemsRef.current.forEach((it) => URL.revokeObjectURL(it.url));
       if (combinedUrl) URL.revokeObjectURL(combinedUrl);
       if (splitPreviewUrl) URL.revokeObjectURL(splitPreviewUrl);
       tiles.forEach((t) => URL.revokeObjectURL(t.url));
@@ -73,86 +135,109 @@ const ImageCombineSplitTool = () => {
     setCombinedBlob(null);
   };
 
+  const clearCombineAll = () => {
+    clearCombineResult();
+    items.forEach((it) => URL.revokeObjectURL(it.url));
+    setItems([]);
+  };
+
   const clearSplitTiles = () => {
     tiles.forEach((t) => URL.revokeObjectURL(t.url));
     setTiles([]);
   };
 
-  const handleAddCombineFiles = (incoming: FileList | null) => {
-    if (!incoming) return;
+  const handleAddCombineFiles = async (incoming: FileList | null) => {
+    if (!incoming || incoming.length === 0) return;
     setError('');
-    const valid: File[] = [];
-    for (const f of Array.from(incoming)) {
+    const fileArr = Array.from(incoming);
+    for (const f of fileArr) {
       const err = validateImageFile(f);
       if (err) {
         setError(err);
         return;
       }
-      valid.push(f);
     }
-    clearCombineResult();
-    setFiles((prev) => [...prev, ...valid]);
+
+    const loadedNext: LoadedCombineItem[] = [];
+    try {
+      for (const f of fileArr) {
+        const { img, url } = await loadImageElement(f);
+        loadedNext.push({ file: f, img, url });
+      }
+      clearCombineResult();
+      if (items.length === 0) {
+        const allJpg = fileArr.every((f) => f.type === 'image/jpeg' || /\.jpe?g$/i.test(f.name));
+        setOutputMime(allJpg ? 'image/jpeg' : 'image/png');
+      }
+      setItems((prev) => [...prev, ...loadedNext]);
+    } catch (e) {
+      loadedNext.forEach((it) => URL.revokeObjectURL(it.url));
+      setError(e instanceof Error ? e.message : 'Failed to load one of the images.');
+    }
   };
 
-  const moveFile = (idx: number, delta: -1 | 1) => {
-    const next = [...files];
+  const moveItem = (idx: number, delta: -1 | 1) => {
     const target = idx + delta;
-    if (target < 0 || target >= next.length) return;
+    if (target < 0 || target >= items.length) return;
+    const next = [...items];
     [next[idx], next[target]] = [next[target], next[idx]];
     clearCombineResult();
-    setFiles(next);
+    setItems(next);
   };
 
+  const removeItem = (idx: number) => {
+    clearCombineResult();
+    const removed = items[idx];
+    if (removed) URL.revokeObjectURL(removed.url);
+    setItems((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  useEffect(() => {
+    const canvas = combineCanvasRef.current;
+    if (!canvas || items.length === 0 || tab !== 'combine') return;
+    try {
+      const rendered = renderCombinedCanvas(
+        items.map((it) => it.img),
+        direction,
+        gapPct,
+        bgColor,
+        720
+      );
+      canvas.width = rendered.canvas.width;
+      canvas.height = rendered.canvas.height;
+      const ctx = canvas.getContext('2d');
+      ctx?.drawImage(rendered.canvas, 0, 0);
+    } catch {
+      // Ignore transient canvas errors during state updates.
+    }
+  }, [items, direction, gapPct, bgColor, tab]);
+
   const handleCombine = async () => {
-    if (files.length < 2) {
+    if (items.length < 2) {
       setError('Add at least 2 images to combine.');
       return;
     }
     setError('');
     setIsProcessing(true);
     clearCombineResult();
-    const loaded: { img: HTMLImageElement; url: string }[] = [];
     try {
-      for (const f of files) {
-        loaded.push(await loadImageElement(f));
-      }
-      const totalGap = gap * (loaded.length - 1);
-      const canvasW =
-        direction === 'horizontal'
-          ? loaded.reduce((sum, l) => sum + l.img.naturalWidth, 0) + totalGap
-          : Math.max(...loaded.map((l) => l.img.naturalWidth));
-      const canvasH =
-        direction === 'vertical'
-          ? loaded.reduce((sum, l) => sum + l.img.naturalHeight, 0) + totalGap
-          : Math.max(...loaded.map((l) => l.img.naturalHeight));
-
-      const canvas = document.createElement('canvas');
-      canvas.width = canvasW;
-      canvas.height = canvasH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas 2D context unavailable.');
-      ctx.fillStyle = bgColor;
-      ctx.fillRect(0, 0, canvasW, canvasH);
-
-      let cursor = 0;
-      for (const { img } of loaded) {
-        if (direction === 'horizontal') {
-          ctx.drawImage(img, cursor, 0);
-          cursor += img.naturalWidth + gap;
-        } else {
-          ctx.drawImage(img, 0, cursor);
-          cursor += img.naturalHeight + gap;
-        }
-      }
-
-      const blob = await canvasToBlob(canvas, outputMime, 0.92);
+      const rendered = renderCombinedCanvas(
+        items.map((it) => it.img),
+        direction,
+        gapPct,
+        bgColor
+      );
+      const blob = await canvasToBlob(rendered.canvas, outputMime, 0.92);
       setCombinedBlob(blob);
-      setCombinedExt(formatExtForMime(outputMime));
+      setCombinedMeta({
+        ext: formatExtForMime(outputMime),
+        w: rendered.fullW,
+        h: rendered.fullH,
+      });
       setCombinedUrl(URL.createObjectURL(blob));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Combine failed.');
     } finally {
-      loaded.forEach((l) => URL.revokeObjectURL(l.url));
       setIsProcessing(false);
     }
   };
@@ -232,14 +317,15 @@ const ImageCombineSplitTool = () => {
 
   return (
     <div className="space-y-5">
-      <div className="inline-flex rounded-md border border-border bg-card p-0.5">
+      <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-md border border-border bg-card p-1">
         <button
           type="button"
+          aria-pressed={tab === 'combine'}
           onClick={() => {
             setTab('combine');
             setError('');
           }}
-          className={`px-3.5 py-1.5 text-xs font-mono rounded-sm inline-flex items-center gap-1.5 transition-colors ${
+          className={`min-h-[40px] px-3.5 py-1.5 text-xs font-mono rounded-sm inline-flex items-center justify-center gap-1.5 transition-colors ${
             tab === 'combine' ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'
           }`}
         >
@@ -248,11 +334,12 @@ const ImageCombineSplitTool = () => {
         </button>
         <button
           type="button"
+          aria-pressed={tab === 'split'}
           onClick={() => {
             setTab('split');
             setError('');
           }}
-          className={`px-3.5 py-1.5 text-xs font-mono rounded-sm inline-flex items-center gap-1.5 transition-colors ${
+          className={`min-h-[40px] px-3.5 py-1.5 text-xs font-mono rounded-sm inline-flex items-center justify-center gap-1.5 transition-colors ${
             tab === 'split' ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'
           }`}
         >
@@ -293,37 +380,37 @@ const ImageCombineSplitTool = () => {
               />
             </div>
 
-            {files.length > 0 && (
+            {items.length > 0 && (
               <>
                 <div className="divide-y divide-border border border-border rounded-md bg-background">
-                  {files.map((f, i) => (
-                    <div key={`${f.name}-${i}`} className="px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono">
+                  {items.map((it, i) => (
+                    <div key={`${it.file.name}-${i}`} className="px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono">
                       <div className="min-w-0 flex items-center gap-2.5">
-                        {combinePreviews[i] && (
-                          <img
-                            src={combinePreviews[i]}
-                            alt=""
-                            className="w-10 h-10 object-cover rounded border border-border shrink-0"
-                          />
-                        )}
-                        <span className="truncate text-foreground">
-                          {i + 1}. {f.name} ({formatBytes(f.size)})
-                        </span>
+                        <img
+                          src={it.url}
+                          alt=""
+                          className="w-10 h-10 object-cover rounded border border-border shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <span className="truncate block text-foreground">
+                            {i + 1}. {it.file.name}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground">
+                            {formatBytes(it.file.size)} · {it.img.naturalWidth}×{it.img.naturalHeight}
+                          </span>
+                        </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        <button type="button" aria-label={`Move ${f.name} up`} onClick={() => moveFile(i, -1)} disabled={i === 0} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
+                        <button type="button" aria-label={`Move ${it.file.name} up`} onClick={() => moveItem(i, -1)} disabled={i === 0} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
                           <ArrowUp className="w-4 h-4" />
                         </button>
-                        <button type="button" aria-label={`Move ${f.name} down`} onClick={() => moveFile(i, 1)} disabled={i === files.length - 1} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
+                        <button type="button" aria-label={`Move ${it.file.name} down`} onClick={() => moveItem(i, 1)} disabled={i === items.length - 1} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
                           <ArrowDown className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
-                          aria-label={`Remove ${f.name}`}
-                          onClick={() => {
-                            clearCombineResult();
-                            setFiles((prev) => prev.filter((_, idx) => idx !== i));
-                          }}
+                          aria-label={`Remove ${it.file.name}`}
+                          onClick={() => removeItem(i)}
                           className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary text-destructive"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -333,30 +420,18 @@ const ImageCombineSplitTool = () => {
                   ))}
                 </div>
 
-                {combinePreviews.length > 0 && (
-                  <div className="space-y-1.5">
-                    <span className="text-[11px] font-mono text-muted-foreground block">
-                      Arrangement preview ({direction})
-                    </span>
-                    <div className="overflow-x-auto rounded-md border border-border bg-secondary/40 p-3 flex justify-center">
-                      <div
-                        className={`inline-flex ${direction === 'vertical' ? 'flex-col' : 'flex-row'} items-start rounded border border-border/60 p-1`}
-                        style={{ gap: `${Math.min(20, Math.round(gap * 0.5))}px`, backgroundColor: bgColor }}
-                      >
-                        {combinePreviews.map((url, idx) => (
-                          <img
-                            key={idx}
-                            src={url}
-                            alt={`Preview item ${idx + 1}`}
-                            className={`${
-                              direction === 'vertical' ? 'max-w-[200px] max-h-[84px]' : 'max-h-[96px] max-w-[140px]'
-                            } w-auto h-auto block object-contain`}
-                          />
-                        ))}
-                      </div>
-                    </div>
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-mono text-muted-foreground block">
+                    Live canvas preview ({direction})
+                  </span>
+                  <div className="rounded-md border border-border bg-secondary/40 p-3 flex justify-center">
+                    <canvas
+                      ref={combineCanvasRef}
+                      aria-label="Combined arrangement live preview"
+                      className="max-h-[220px] max-w-full w-auto h-auto rounded border border-border/60"
+                    />
                   </div>
-                )}
+                </div>
               </>
             )}
 
@@ -381,15 +456,28 @@ const ImageCombineSplitTool = () => {
               </div>
 
               <div className="flex items-center gap-2 text-xs font-mono">
-                <span className="text-muted-foreground shrink-0">Gap: {gap}px</span>
+                <span className="text-muted-foreground shrink-0">
+                  Gap: {gapPct}%
+                  {items.length > 0 && gapPct > 0
+                    ? ` (${Math.round(
+                        ((direction === 'horizontal'
+                          ? Math.max(...items.map((i) => i.img.naturalHeight))
+                          : Math.max(...items.map((i) => i.img.naturalWidth))) *
+                          gapPct) /
+                          100
+                      )}px)`
+                    : ''}
+                </span>
                 <input
                   type="range"
                   min={0}
-                  max={40}
-                  value={gap}
+                  max={10}
+                  step={0.5}
+                  value={gapPct}
+                  aria-label="Gap percentage between images"
                   onChange={(e) => {
                     clearCombineResult();
-                    setGap(parseInt(e.target.value, 10));
+                    setGapPct(parseFloat(e.target.value));
                   }}
                   className="w-full accent-lime-600 cursor-pointer"
                 />
@@ -414,13 +502,13 @@ const ImageCombineSplitTool = () => {
                   }}
                   className="h-10 px-2.5 text-xs font-mono bg-background border border-border rounded-md cursor-pointer"
                 >
-                  <option value="image/png">PNG</option>
                   <option value="image/jpeg">JPG</option>
+                  <option value="image/png">PNG</option>
                   <option value="image/webp">WEBP</option>
                 </select>
                 <Button
                   type="button"
-                  disabled={isProcessing || files.length < 2}
+                  disabled={isProcessing || items.length < 2}
                   onClick={handleCombine}
                   className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
                 >
@@ -433,12 +521,9 @@ const ImageCombineSplitTool = () => {
           {combinedBlob && combinedUrl && (
             <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
               <ToolResultHeader
-                formatLabel={combinedExt.toUpperCase()}
+                formatLabel={`${combinedMeta.ext.toUpperCase()} · ${combinedMeta.w}×${combinedMeta.h}`}
                 sizeBytes={combinedBlob.size}
-                onReset={() => {
-                  clearCombineResult();
-                  setFiles([]);
-                }}
+                onReset={clearCombineAll}
               />
               <div className="flex justify-center bg-secondary/40 rounded-md p-3">
                 <img src={combinedUrl} alt="Combined output" className="max-h-[280px] w-auto rounded border border-border" />
@@ -446,11 +531,11 @@ const ImageCombineSplitTool = () => {
               <div className="flex justify-end">
                 <Button
                   type="button"
-                  onClick={() => downloadBlob(combinedBlob, `combined_${files.length}.${combinedExt}`)}
+                  onClick={() => downloadBlob(combinedBlob, `combined_${items.length}.${combinedMeta.ext}`)}
                   className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
                 >
                   <Download className="w-4 h-4 mr-1.5" />
-                  Download {combinedExt.toUpperCase()}
+                  Download {combinedMeta.ext.toUpperCase()}
                 </Button>
               </div>
             </div>

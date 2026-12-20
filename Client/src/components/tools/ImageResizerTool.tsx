@@ -147,7 +147,7 @@ const ImageResizerTool = () => {
           kind="image"
           accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.svg,.bmp"
           title="Drop an image to resize by pixel or percentage"
-          formatsLabel="PNG, JPG, WebP, SVG, GIF"
+          formatsLabel="PNG, JPG, WebP, SVG, GIF, BMP"
           maxSizeLabel="Recommended max: 50 MB"
           onFileSelected={handleFileSelected}
         />

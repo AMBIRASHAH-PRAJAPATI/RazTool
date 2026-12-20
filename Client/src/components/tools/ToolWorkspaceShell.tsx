@@ -199,6 +199,46 @@ export const StaleResultNotice: React.FC<{ message?: string }> = ({
   </div>
 );
 
+export interface EstimateItem {
+  label: string;
+  value: string;
+}
+
+export const EstimatePanel: React.FC<{
+  title?: string;
+  items: EstimateItem[];
+}> = ({ title = 'Estimated output', items }) => (
+  <div className="p-3 rounded-md border border-border bg-secondary/40 space-y-2 text-xs font-mono">
+    <span className="text-[11px] uppercase tracking-wider text-muted-foreground block">
+      {title}
+    </span>
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      {items.map((item) => (
+        <div key={item.label} className="min-w-0">
+          <span className="text-[11px] text-muted-foreground block truncate">{item.label}</span>
+          <span className="font-semibold text-foreground block truncate" title={item.value}>
+            {item.value}
+          </span>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+export const WarningBanner: React.FC<{
+  message: React.ReactNode;
+  className?: string;
+}> = ({ message, className = '' }) => (
+  <div
+    className={`p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-start gap-2 text-xs font-medium text-amber-900 dark:text-amber-200 ${className}`}
+    role="status"
+    aria-live="polite"
+  >
+    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+    <div className="min-w-0 flex-1">{message}</div>
+  </div>
+);
+
 interface ResultHeaderProps {
   formatLabel: string;
   sizeBytes: number;

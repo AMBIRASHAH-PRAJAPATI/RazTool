@@ -9,12 +9,14 @@ import { useToolJob } from '@/lib/useToolJob';
 import { getVideoExtension, validateVideoFile } from '@/lib/videoUtils';
 import FilmstripTimeline from './FilmstripTimeline';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
+  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -22,6 +24,7 @@ const VideoToGifTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const previewUrl = useObjectUrl();
   const [duration, setDuration] = useState(0);
+  const [videoDims, setVideoDims] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [startSec, setStartSec] = useState(0);
   const [clipLength, setClipLength] = useState(5);
   const [fps, setFps] = useState(12);
@@ -51,11 +54,15 @@ const VideoToGifTool = () => {
   };
 
   const handleMetadata = () => {
-    const dur = videoRef.current?.duration;
+    const v = videoRef.current;
+    const dur = v?.duration;
     if (dur && Number.isFinite(dur)) {
       setDuration(dur);
       setStartSec(0);
       setClipLength(Math.min(5, Math.max(1, Number(dur.toFixed(1)))));
+    }
+    if (v?.videoWidth && v?.videoHeight) {
+      setVideoDims({ w: v.videoWidth, h: v.videoHeight });
     }
   };
 
@@ -99,7 +106,11 @@ const VideoToGifTool = () => {
     previewUrl.clear();
     setSourceFile(null);
     setDuration(0);
+    setVideoDims({ w: 0, h: 0 });
   };
+
+  const estHeight = videoDims.w > 0 ? Math.max(1, Math.round((videoDims.h * width) / videoDims.w)) : 0;
+  const estFrames = Math.round(Math.max(0.5, clipLength) * fps);
 
   const outputIsLarger = Boolean(job.snapshot && sourceFile && job.snapshot.size > sourceFile.size * 1.05);
 
@@ -232,8 +243,20 @@ const VideoToGifTool = () => {
             </label>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-            <span>Approx. {Math.round(Math.max(0.5, clipLength) * fps)} frames · GIF files are often larger than H.264 MP4.</span>
+          <EstimatePanel
+            items={[
+              { label: 'Dimensions', value: estHeight > 0 ? `${width}×${estHeight} px` : `${width}px wide` },
+              { label: 'Clip length', value: `${clipLength.toFixed(1)}s` },
+              { label: 'Frame rate', value: `${fps} FPS` },
+              { label: 'Total frames', value: `~${estFrames}` },
+            ]}
+          />
+
+          {width >= 640 && fps >= 12 && (
+            <WarningBanner message="640px GIFs at 12+ FPS often exceed the original MP4 file size. Lower width to 480px or FPS to 10 for smaller shares." />
+          )}
+
+          <div className="flex justify-end">
             <Button
               type="button"
               onClick={handleConvert}

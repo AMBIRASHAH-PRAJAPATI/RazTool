@@ -14,12 +14,14 @@ import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
+  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -27,6 +29,7 @@ const FORMAT_LIST: AudioOutputFormat[] = ['mp3', 'wav', 'aac', 'ogg', 'flac'];
 
 const AudioConverterTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const [audioDuration, setAudioDuration] = useState(0);
   const sourceUrl = useObjectUrl();
   const [outputFormat, setOutputFormat] = useState<AudioOutputFormat>('mp3');
   const [bitrate, setBitrate] = useState('192k');
@@ -50,6 +53,7 @@ const AudioConverterTool = () => {
     }
     job.clearResult();
     job.setError('');
+    setAudioDuration(0);
     setSourceFile(file);
     sourceUrl.setFromBlob(file);
   };
@@ -91,8 +95,23 @@ const AudioConverterTool = () => {
     job.clearResult();
     job.setError('');
     sourceUrl.clear();
+    setAudioDuration(0);
     setSourceFile(null);
   };
+
+  const formatMeta = AUDIO_FORMAT_META[outputFormat];
+  const sourceExt = sourceFile ? getFileExtension(sourceFile.name) : '';
+  const lossyInputToLossless =
+    Boolean(sourceFile) && !isLossy && ['mp3', 'aac', 'm4a', 'ogg'].includes(sourceExt);
+  const bitrateKbps = parseInt(bitrate, 10) || 192;
+  const estOutputBytes =
+    audioDuration > 0
+      ? isLossy
+        ? Math.round((bitrateKbps * 1000 * audioDuration) / 8)
+        : outputFormat === 'wav'
+          ? Math.round(44100 * 2 * 2 * audioDuration)
+          : Math.round(44100 * 2 * 2 * 0.58 * audioDuration)
+      : 0;
 
   return (
     <div className="space-y-5">
@@ -112,14 +131,22 @@ const AudioConverterTool = () => {
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
           <ImageFileHeader
             fileName={sourceFile.name}
-            metaText={formatBytes(sourceFile.size)}
+            metaText={`${formatBytes(sourceFile.size)}${audioDuration > 0 ? ` · ${formatTimeSeconds(audioDuration)}` : ''}`}
             onReset={handleReset}
             accept="audio/*,.mp3,.wav,.aac,.m4a,.ogg,.flac"
             onFileSelected={handleFileSelected}
           />
 
           {sourceUrl.url && (
-            <audio controls src={sourceUrl.url} className="w-full" />
+            <audio
+              controls
+              src={sourceUrl.url}
+              onLoadedMetadata={(e) => {
+                const d = e.currentTarget.duration;
+                setAudioDuration(Number.isFinite(d) && d > 0 ? d : 0);
+              }}
+              className="w-full"
+            />
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -167,6 +194,36 @@ const AudioConverterTool = () => {
               )}
             </div>
           </div>
+
+          <EstimatePanel
+            items={[
+              { label: 'Format', value: formatMeta.label },
+              {
+                label: 'Encoding',
+                value: !isLossy
+                  ? outputFormat === 'wav'
+                    ? 'PCM 16-bit lossless'
+                    : 'FLAC lossless'
+                  : outputFormat === 'ogg'
+                    ? `Vorbis ~${bitrateKbps} kbps`
+                    : `${bitrateKbps} kbps`,
+              },
+              {
+                label: 'Duration',
+                value: audioDuration > 0 ? formatTimeSeconds(audioDuration) : 'Detecting...',
+              },
+              {
+                label: 'Est. size',
+                value: estOutputBytes > 0 ? `~${formatBytes(estOutputBytes)}` : '—',
+              },
+            ]}
+          />
+
+          {lossyInputToLossless && (
+            <WarningBanner
+              message={`Converting lossy ${sourceExt.toUpperCase()} to ${formatMeta.label} will significantly increase file size without restoring lost audio detail.`}
+            />
+          )}
 
           <div className="flex justify-end pt-2 border-t border-border">
             <Button
