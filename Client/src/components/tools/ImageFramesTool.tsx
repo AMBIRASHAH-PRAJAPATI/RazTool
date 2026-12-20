@@ -9,6 +9,7 @@ import {
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
@@ -543,6 +544,15 @@ const ImageFramesTool = () => {
               </div>
             </div>
           )}
+
+          <EstimatePanel
+            items={[
+              { label: 'Source', value: `${dims.w}×${dims.h}` },
+              { label: 'Frame style', value: FRAME_STYLES.find((f) => f.id === style)?.label || style },
+              { label: 'Border', value: `${thicknessPct}%` },
+              { label: 'Format', value: outputMime.split('/')[1]?.toUpperCase() || 'PNG' },
+            ]}
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="inline-flex rounded-md border border-border bg-background p-0.5">

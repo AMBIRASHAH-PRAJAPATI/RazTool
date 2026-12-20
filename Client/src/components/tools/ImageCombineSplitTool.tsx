@@ -12,6 +12,7 @@ import {
 } from '@/lib/imageUtils';
 import { buildZipBlob } from '@/lib/zipBuilder';
 import {
+  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ToolErrorBanner,
@@ -109,6 +110,7 @@ const ImageCombineSplitTool = () => {
   const [isZipping, setIsZipping] = useState(false);
   const addInputRef = useRef<HTMLInputElement | null>(null);
   const combineCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [combineEstDims, setCombineEstDims] = useState<{ w: number; h: number } | null>(null);
   const itemsRef = useRef<LoadedCombineItem[]>([]);
   itemsRef.current = items;
 
@@ -194,7 +196,10 @@ const ImageCombineSplitTool = () => {
 
   useEffect(() => {
     const canvas = combineCanvasRef.current;
-    if (!canvas || items.length === 0 || tab !== 'combine') return;
+    if (!canvas || items.length === 0 || tab !== 'combine') {
+      setCombineEstDims(null);
+      return;
+    }
     try {
       const rendered = renderCombinedCanvas(
         items.map((it) => it.img),
@@ -203,6 +208,7 @@ const ImageCombineSplitTool = () => {
         bgColor,
         720
       );
+      setCombineEstDims({ w: rendered.fullW, h: rendered.fullH });
       canvas.width = rendered.canvas.width;
       canvas.height = rendered.canvas.height;
       const ctx = canvas.getContext('2d');
@@ -516,6 +522,17 @@ const ImageCombineSplitTool = () => {
                 </Button>
               </div>
             </div>
+
+            {items.length > 0 && (
+              <EstimatePanel
+                items={[
+                  { label: 'Images', value: `${items.length}` },
+                  { label: 'Layout', value: direction === 'horizontal' ? 'Side-by-side' : 'Stacked' },
+                  { label: 'Est. output', value: combineEstDims ? `${combineEstDims.w}×${combineEstDims.h}` : '—' },
+                  { label: 'Format', value: formatExtForMime(outputMime).toUpperCase() },
+                ]}
+              />
+            )}
           </div>
 
           {combinedBlob && combinedUrl && (
@@ -593,6 +610,18 @@ const ImageCombineSplitTool = () => {
                   </div>
                 </div>
               )}
+
+              <EstimatePanel
+                items={[
+                  { label: 'Source', value: `${splitDims.w}×${splitDims.h}` },
+                  { label: 'Grid', value: `${rows} × ${cols}` },
+                  {
+                    label: 'Tile size',
+                    value: `${Math.max(1, Math.floor(splitDims.w / cols))}×${Math.max(1, Math.floor(splitDims.h / rows))}`,
+                  },
+                  { label: 'Output', value: `${totalTiles} PNG${totalTiles > 1 ? 's + ZIP' : ''}` },
+                ]}
+              />
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
                 <div className="space-y-1">

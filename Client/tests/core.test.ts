@@ -16,6 +16,12 @@ import {
 } from '../src/lib/targetSizeSearch.ts';
 import { formatPageListCompact, moveArrayItem, parsePageRanges, swapArrayItems } from '../src/lib/pdfPageRanges.ts';
 import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
+import {
+  buildColorKeyAlphaMask,
+  parseHexRgb,
+  refineProbabilityMask,
+  sampleCornerBackdropColor,
+} from '../src/lib/backgroundMatte.ts';
 import { MEDIA_TOOLS, getRegistrySummary } from '../src/data/toolsCatalog.ts';
 
 const CLIENT_ROOT = resolve(import.meta.dirname, '..');
@@ -47,7 +53,21 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   }
 
   assert.equal(summary.localCount, MEDIA_TOOLS.filter((t) => t.processingMode === 'browser').length);
-  assert.ok(summary.localCount >= 40, `Expected at least 40 local browser tools, got ${summary.localCount}`);
+  assert.ok(summary.localCount >= 41, `Expected at least 41 local browser tools, got ${summary.localCount}`);
+
+  const imageIds = MEDIA_TOOLS.filter((t) => t.category === 'image').map((t) => t.id);
+  assert.deepEqual(
+    imageIds.slice(0, 6),
+    [
+      'image-cropper',
+      'image-compressor',
+      'image-background',
+      'image-converter',
+      'image-combine-split',
+      'image-upscaler',
+    ],
+    'Image tools should follow prioritized ordering'
+  );
 });
 
 test('audio codec args keep M4A faststart and Vorbis VBR quality safe', () => {
@@ -209,4 +229,39 @@ test('swapArrayItems and moveArrayItem preserve immutability and guard bounds', 
   assert.deepEqual(moveArrayItem(initial, -1, 2), initial);
   assert.deepEqual(moveArrayItem(initial, 0, 8), initial);
   assert.deepEqual(initial, ['p1', 'p2', 'p3', 'p4']);
+});
+
+test('backgroundMatte helpers remove edge-connected backdrops while preserving interior subjects', () => {
+  assert.deepEqual(parseHexRgb('#2563eb'), { r: 37, g: 99, b: 235 });
+  assert.deepEqual(parseHexRgb('invalid'), { r: 255, g: 255, b: 255 });
+
+  // 5x5 image with white border background and a dark subject containing a white center pixel
+  const w = 5;
+  const h = 5;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const isBorder = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+      const isCenterSpot = x === 2 && y === 2;
+      const val = isBorder || isCenterSpot ? 250 : 30;
+      rgba[i] = val;
+      rgba[i + 1] = val;
+      rgba[i + 2] = val;
+      rgba[i + 3] = 255;
+    }
+  }
+
+  const corner = sampleCornerBackdropColor(rgba, w, h);
+  assert.deepEqual(corner, { r: 250, g: 250, b: 250 });
+
+  const edgeMask = buildColorKeyAlphaMask(rgba, w, h, corner, 15, 10, true);
+  assert.equal(edgeMask[0], 0, 'Border background pixel should be transparent');
+  assert.equal(edgeMask[1 * w + 1], 255, 'Subject ring pixel should stay opaque');
+  assert.equal(edgeMask[2 * w + 2], 255, 'Enclosed white interior highlight should stay opaque');
+
+  const probMask = refineProbabilityMask([0.1, 0.5, 0.9], 0.5, 0.2);
+  assert.equal(probMask[0], 0);
+  assert.equal(probMask[1], 128);
+  assert.equal(probMask[2], 255);
 });

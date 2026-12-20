@@ -59,6 +59,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'image-compressor': lazy(() => import('@/components/tools/ImageCompressorTool')),
   'image-resizer': lazy(() => import('@/components/tools/ImageResizerTool')),
   'image-cropper': lazy(() => import('@/components/tools/ImageCropperTool')),
+  'image-background': lazy(() => import('@/components/tools/ImageBackgroundTool')),
   'image-converter': lazy(() => import('@/components/tools/ImageConverterTool')),
   'image-watermark': lazy(() => import('@/components/tools/ImageWatermarkTool')),
   'image-filters': lazy(() => import('@/components/tools/ImageFiltersTool')),

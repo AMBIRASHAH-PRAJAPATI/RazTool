@@ -18,14 +18,34 @@ import {
 } from './ToolWorkspaceShell';
 import CropCanvasOverlay from './CropCanvas';
 
-type AspectPreset = 'free' | '1:1' | '16:9' | '9:16' | '4:5';
+type AspectPreset =
+  | 'free'
+  | '1:1'
+  | 'passport-in-eu'
+  | 'passport-us'
+  | '16:9'
+  | '9:16'
+  | '4:5';
 
-const ASPECT_RATIOS: Record<AspectPreset, number | null> = {
-  free: null,
-  '1:1': 1,
-  '16:9': 16 / 9,
-  '9:16': 9 / 16,
-  '4:5': 4 / 5,
+const PRESET_META: Record<
+  AspectPreset,
+  { label: string; ratio: number | null; printPx?: { w: number; h: number; note: string } }
+> = {
+  free: { label: 'Free', ratio: null },
+  '1:1': { label: '1:1', ratio: 1 },
+  'passport-in-eu': {
+    label: 'Passport 35×45 mm',
+    ratio: 35 / 45,
+    printPx: { w: 413, h: 531, note: 'India / EU / UK (35×45 mm @ 300 DPI)' },
+  },
+  'passport-us': {
+    label: 'Passport 2×2 in',
+    ratio: 1,
+    printPx: { w: 600, h: 600, note: 'US / Visa Square (2×2 in @ 300 DPI)' },
+  },
+  '16:9': { label: '16:9', ratio: 16 / 9 },
+  '9:16': { label: '9:16', ratio: 9 / 16 },
+  '4:5': { label: '4:5', ratio: 4 / 5 },
 };
 
 const ImageCropperTool = () => {
@@ -46,13 +66,18 @@ const ImageCropperTool = () => {
     reset,
   } = useImageWorkspace();
   const [preset, setPreset] = useState<AspectPreset>('free');
+  const [resizeToPrintPx, setResizeToPrintPx] = useState(true);
   const [crop, setCrop] = useState({ x: 0, y: 0, w: 100, h: 100 });
   const [drafts, setDrafts] = useState({ x: '0', y: '0', w: '100', h: '100' });
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
   const [clampNote, setClampNote] = useState('');
 
+  const passportTarget = PRESET_META[preset].printPx;
+  const targetOutW = passportTarget && resizeToPrintPx ? passportTarget.w : Math.max(1, crop.w);
+  const targetOutH = passportTarget && resizeToPrintPx ? passportTarget.h : Math.max(1, crop.h);
+
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${crop.x}:${crop.y}:${crop.w}:${crop.h}:${outputMime}`
+    ? `${sourceFile.name}:${sourceFile.size}:${crop.x}:${crop.y}:${crop.w}:${crop.h}:${outputMime}:${passportTarget ? resizeToPrintPx : 'native'}`
     : '';
 
   useEffect(() => {
@@ -70,7 +95,7 @@ const ImageCropperTool = () => {
 
   const applyPreset = (nextPreset: AspectPreset, imgW: number, imgH: number) => {
     setPreset(nextPreset);
-    const ratio = ASPECT_RATIOS[nextPreset];
+    const ratio = PRESET_META[nextPreset].ratio;
     if (!ratio) {
       setCrop({
         x: Math.round(imgW * 0.1),
@@ -137,8 +162,10 @@ const ImageCropperTool = () => {
       outputMime,
       0.92,
       (img, { createCanvas }) => {
-        const { canvas, ctx } = createCanvas(crop.w, crop.h);
-        ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, crop.w, crop.h);
+        const { canvas, ctx } = createCanvas(targetOutW, targetOutH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, crop.x, crop.y, crop.w, crop.h, 0, 0, targetOutW, targetOutH);
         return canvas;
       },
       'Crop failed.',
@@ -197,7 +224,7 @@ const ImageCropperTool = () => {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {(['free', '1:1', '16:9', '9:16', '4:5'] as AspectPreset[]).map((p) => (
+            {(Object.keys(PRESET_META) as AspectPreset[]).map((p) => (
               <button
                 key={p}
                 type="button"
@@ -209,10 +236,25 @@ const ImageCropperTool = () => {
                     : 'bg-background text-muted-foreground border-border hover:text-foreground'
                 }`}
               >
-                {p === 'free' ? 'Free' : p}
+                {PRESET_META[p].label}
               </button>
             ))}
           </div>
+
+          {passportTarget && (
+            <div className="p-3 rounded-md bg-background border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
+              <span className="text-muted-foreground">{passportTarget.note}</span>
+              <label className="inline-flex items-center gap-2 cursor-pointer text-foreground font-semibold shrink-0">
+                <input
+                  type="checkbox"
+                  checked={resizeToPrintPx}
+                  onChange={(e) => setResizeToPrintPx(e.target.checked)}
+                  className="w-4 h-4 accent-lime-600"
+                />
+                <span>Resize to 300 DPI ({passportTarget.w}×{passportTarget.h} px)</span>
+              </label>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {([
@@ -248,9 +290,9 @@ const ImageCropperTool = () => {
 
           <EstimatePanel
             items={[
-              { label: 'Crop area', value: `${Math.max(1, crop.w)}×${Math.max(1, crop.h)}` },
+              { label: 'Output size', value: `${targetOutW}×${targetOutH}` },
               { label: 'Source', value: `${dims.w}×${dims.h}` },
-              { label: 'Aspect', value: preset === 'free' ? 'Custom' : preset },
+              { label: 'Aspect', value: PRESET_META[preset].label },
               { label: 'Format', value: outputMime.split('/')[1]?.toUpperCase() || 'PNG' },
             ]}
           />
