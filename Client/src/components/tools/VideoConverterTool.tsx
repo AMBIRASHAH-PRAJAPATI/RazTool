@@ -19,17 +19,18 @@ const VideoConverterTool = () => {
       outputSuffix="converted"
       formats={['mp4', 'webm', 'mov']}
       settingsKey={String(crf)}
+      onResetSettings={() => setCrf(23)}
       buildFFmpegArgs={({ inputName, outputName, outputFormat }) => [
         '-i',
         inputName,
-        ...getVideoCodecArgs(outputFormat, crf),
+        ...getVideoCodecArgs(outputFormat, crf, 'superfast'),
         outputName,
       ]}
       renderControls={({ outputFormat, processing }) => (
         <div className="p-4 rounded-md bg-background border border-border space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-mono text-muted-foreground">
-              Encoding preset ({outputFormat === 'webm' ? 'VP8 + Vorbis — fixed bitrate mode' : 'H.264 + AAC'})
+              Encoding preset ({outputFormat === 'webm' ? 'VP8 + Vorbis — fixed bitrate mode' : 'H.264 (superfast) + AAC'})
             </span>
           </div>
           {outputFormat === 'webm' && (
@@ -37,14 +38,15 @@ const VideoConverterTool = () => {
               CRF presets apply to H.264 (MP4/MOV). WebM uses constant bitrate (1200k).
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {QUALITY_PRESETS.map((preset) => (
               <button
                 key={preset.crf}
                 type="button"
+                aria-pressed={crf === preset.crf}
                 disabled={processing || outputFormat === 'webm'}
                 onClick={() => setCrf(preset.crf)}
-                className={`px-3 py-1.5 text-xs font-mono rounded border transition-colors disabled:opacity-50 ${
+                className={`min-h-[40px] px-3 py-1.5 text-xs font-mono rounded border transition-colors disabled:opacity-50 ${
                   crf === preset.crf
                     ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
                     : 'bg-card text-muted-foreground border-border hover:text-foreground'

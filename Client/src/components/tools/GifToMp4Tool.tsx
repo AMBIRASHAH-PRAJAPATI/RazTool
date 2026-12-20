@@ -17,6 +17,7 @@ import {
 
 const GifToMp4Tool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const [gifDims, setGifDims] = useState<{ w: number; h: number } | null>(null);
   const previewUrl = useObjectUrl();
   const job = useToolJob<{ ext: string }>();
 
@@ -41,6 +42,7 @@ const GifToMp4Tool = () => {
     }
     job.clearResult();
     job.setError('');
+    setGifDims(null);
     setSourceFile(file);
     previewUrl.setFromBlob(file);
   };
@@ -73,7 +75,9 @@ const GifToMp4Tool = () => {
             '-c:v',
             'libx264',
             '-preset',
-            'ultrafast',
+            'superfast',
+            '-crf',
+            '24',
             '-pix_fmt',
             'yuv420p',
             '-vf',
@@ -95,6 +99,7 @@ const GifToMp4Tool = () => {
     job.clearResult();
     job.setError('');
     previewUrl.clear();
+    setGifDims(null);
     setSourceFile(null);
   };
 
@@ -118,17 +123,28 @@ const GifToMp4Tool = () => {
         <div className="border border-border rounded-lg bg-card p-5 space-y-4">
           <ImageFileHeader
             fileName={sourceFile.name}
-            metaText={formatBytes(sourceFile.size)}
+            metaText={`${formatBytes(sourceFile.size)}${gifDims ? ` · ${gifDims.w}×${gifDims.h}` : ''}`}
             onReset={handleReset}
             accept="image/gif,.gif"
             onFileSelected={handleFileSelected}
           />
 
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img src={previewUrl.url} alt="Source GIF" className="max-h-[280px] w-auto rounded" />
+            <img
+              src={previewUrl.url}
+              alt="Source GIF"
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth && img.naturalHeight) {
+                  setGifDims({ w: img.naturalWidth, h: img.naturalHeight });
+                }
+              }}
+              className="max-h-[280px] w-auto rounded"
+            />
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+            <span>Encodes H.264 MP4 (CRF 24 + superfast) for smoother playback and smaller files.</span>
             <Button
               type="button"
               onClick={handleConvert}
@@ -162,7 +178,7 @@ const GifToMp4Tool = () => {
             <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
-                MP4 output ({formatBytes(job.snapshot.size)}) is larger than the original GIF ({formatBytes(sourceFile.size)}) with fast ultrafast encoding.
+                MP4 output ({formatBytes(job.snapshot.size)}) is larger than the original GIF ({formatBytes(sourceFile.size)}) due to source frame rate and H.264 encoding.
               </span>
             </div>
           )}

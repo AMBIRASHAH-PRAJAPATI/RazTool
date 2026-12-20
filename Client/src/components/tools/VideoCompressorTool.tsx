@@ -37,6 +37,7 @@ const VideoCompressorTool = () => {
       outputSuffix="compressed"
       formats={['mp4', 'webm']}
       settingsKey={presetId}
+      onResetSettings={() => setPresetId('balanced')}
       buildFFmpegArgs={({ inputName, outputName, outputFormat, meta }) => {
         const videoKbps = computeTargetVideoKbps(meta, activePreset);
         const maxRate = Math.round(videoKbps * 1.25);
@@ -121,9 +122,10 @@ const VideoCompressorTool = () => {
                 <button
                   key={preset.id}
                   type="button"
+                  aria-pressed={presetId === preset.id}
                   disabled={processing}
                   onClick={() => setPresetId(preset.id)}
-                  className={`text-left px-3 py-2 text-xs font-mono rounded border transition-colors ${
+                  className={`min-h-[44px] text-left px-3 py-2 text-xs font-mono rounded border transition-colors ${
                     presetId === preset.id
                       ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
                       : 'bg-card text-muted-foreground border-border hover:text-foreground'

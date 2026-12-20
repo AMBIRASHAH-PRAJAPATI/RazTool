@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, Minimize2 } from 'lucide-react';
+import { AlertTriangle, Download, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
@@ -73,7 +73,18 @@ const ImageCompressorTool = () => {
       settingsKey
     );
 
+  const handleResetSettings = () => {
+    setQuality(0.75);
+    setMaxWidth(0);
+    setOutputMime(sourceFile?.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp');
+  };
+
   const handleReset = () => reset();
+
+  const targetScale = maxWidth > 0 && dims.w > maxWidth ? maxWidth / dims.w : 1;
+  const estW = dims.w > 0 ? Math.max(1, Math.round(dims.w * targetScale)) : 0;
+  const estH = dims.h > 0 ? Math.max(1, Math.round(dims.h * targetScale)) : 0;
+  const outputIsLarger = Boolean(sourceFile && resultSnapshot && resultSnapshot.size > sourceFile.size);
 
   const deltaPct =
     sourceFile && resultSnapshot
@@ -99,8 +110,11 @@ const ImageCompressorTool = () => {
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
           <ImageFileHeader
             fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
+            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}${
+              estW > 0 && estW < dims.w ? ` → ${estW}×${estH}` : ''
+            }`}
             onReset={handleReset}
+            onResetSettings={handleResetSettings}
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
             onFileSelected={handleFileSelected}
           />
@@ -135,13 +149,14 @@ const ImageCompressorTool = () => {
             <div className="p-4 rounded-md bg-background border border-border space-y-3">
               <div className="space-y-1.5">
                 <span className="text-xs font-mono text-muted-foreground block">Max width</span>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
                   {MAX_WIDTH_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
+                      aria-pressed={maxWidth === opt.value}
                       onClick={() => setMaxWidth(opt.value)}
-                      className={`px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
+                      className={`min-h-[38px] px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
                         maxWidth === opt.value
                           ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
                           : 'bg-card text-muted-foreground border-border hover:text-foreground'
@@ -155,7 +170,7 @@ const ImageCompressorTool = () => {
 
               <div className="space-y-1.5">
                 <span className="text-xs font-mono text-muted-foreground block">Output format</span>
-                <div className="inline-flex rounded-md border border-border bg-card p-0.5">
+                <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-card p-1">
                   {([
                     { id: 'image/webp', label: 'WEBP' },
                     { id: 'image/jpeg', label: 'JPG' },
@@ -164,8 +179,9 @@ const ImageCompressorTool = () => {
                     <button
                       key={fmt.id}
                       type="button"
+                      aria-pressed={outputMime === fmt.id}
                       onClick={() => setOutputMime(fmt.id)}
-                      className={`px-3 py-1 text-xs font-mono rounded-sm transition-colors ${
+                      className={`min-h-[38px] px-3 py-1 text-xs font-mono rounded-sm transition-colors ${
                         outputMime === fmt.id
                           ? 'bg-primary text-primary-foreground font-semibold'
                           : 'text-muted-foreground hover:text-foreground'
@@ -184,7 +200,7 @@ const ImageCompressorTool = () => {
               type="button"
               disabled={isProcessing}
               onClick={handleCompress}
-              className="bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <Minimize2 className="w-4 h-4 mr-1.5" />
               {isProcessing ? 'Compressing...' : 'Compress Image'}
@@ -208,6 +224,14 @@ const ImageCompressorTool = () => {
               ({deltaPct >= 0 ? `${deltaPct}% smaller` : `${Math.abs(deltaPct)}% larger`})
             </span>
           </p>
+          {outputIsLarger && (
+            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Compressed file ({formatBytes(resultSnapshot.size)}) ended up larger than the original ({formatBytes(sourceFile.size)}). Lower Quality, set Max width, or pick WebP.
+              </span>
+            </div>
+          )}
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Compressed preview" className="max-h-[280px] w-auto rounded border border-border" />
           </div>
