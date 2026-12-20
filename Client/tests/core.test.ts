@@ -14,7 +14,7 @@ import {
   computePerPageBudgetBytes,
   findBlobUnderTargetBytes,
 } from '../src/lib/targetSizeSearch.ts';
-import { formatPageListCompact, parsePageRanges } from '../src/lib/pdfPageRanges.ts';
+import { formatPageListCompact, moveArrayItem, parsePageRanges, swapArrayItems } from '../src/lib/pdfPageRanges.ts';
 import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
 import { MEDIA_TOOLS, getRegistrySummary } from '../src/data/toolsCatalog.ts';
 
@@ -47,7 +47,7 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   }
 
   assert.equal(summary.localCount, MEDIA_TOOLS.filter((t) => t.processingMode === 'browser').length);
-  assert.ok(summary.localCount >= 39, `Expected at least 39 local browser tools, got ${summary.localCount}`);
+  assert.ok(summary.localCount >= 40, `Expected at least 40 local browser tools, got ${summary.localCount}`);
 });
 
 test('audio codec args keep M4A faststart and Vorbis VBR quality safe', () => {
@@ -196,4 +196,17 @@ test('parsePageRanges and formatPageListCompact handle ranges, dedupe, and bound
   assert.ok(parsePageRanges('0, 2', 5).error, 'Should reject page 0');
   assert.ok(parsePageRanges('5-2', 5).error, 'Should reject reversed range');
   assert.ok(parsePageRanges('2-9', 5).error, 'Should reject page above max');
+});
+
+test('swapArrayItems and moveArrayItem preserve immutability and guard bounds', () => {
+  const initial = ['p1', 'p2', 'p3', 'p4'];
+  assert.deepEqual(swapArrayItems(initial, 0, 3), ['p4', 'p2', 'p3', 'p1']);
+  assert.deepEqual(swapArrayItems(initial, 1, 1), initial);
+  assert.deepEqual(swapArrayItems(initial, -1, 2), initial);
+  assert.deepEqual(swapArrayItems(initial, 1, 9), initial);
+  assert.deepEqual(moveArrayItem(initial, 3, 1), ['p1', 'p4', 'p2', 'p3']);
+  assert.deepEqual(moveArrayItem(initial, 0, 2), ['p2', 'p3', 'p1', 'p4']);
+  assert.deepEqual(moveArrayItem(initial, -1, 2), initial);
+  assert.deepEqual(moveArrayItem(initial, 0, 8), initial);
+  assert.deepEqual(initial, ['p1', 'p2', 'p3', 'p4']);
 });

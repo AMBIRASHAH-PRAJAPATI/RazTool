@@ -68,3 +68,36 @@ export function formatPageListCompact(pages: number[]): string {
   segments.push(start === prev ? `${start}` : `${start}-${prev}`);
   return segments.join(', ');
 }
+
+export function swapArrayItems<T>(list: T[], indexA: number, indexB: number): T[] {
+  if (
+    indexA < 0 ||
+    indexB < 0 ||
+    indexA >= list.length ||
+    indexB >= list.length ||
+    indexA === indexB
+  ) {
+    return list;
+  }
+  const copy = [...list];
+  const temp = copy[indexA];
+  copy[indexA] = copy[indexB];
+  copy[indexB] = temp;
+  return copy;
+}
+
+export function moveArrayItem<T>(list: T[], fromIndex: number, toIndex: number): T[] {
+  if (
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= list.length ||
+    toIndex >= list.length ||
+    fromIndex === toIndex
+  ) {
+    return list;
+  }
+  const copy = [...list];
+  const [item] = copy.splice(fromIndex, 1);
+  copy.splice(toIndex, 0, item);
+  return copy;
+}

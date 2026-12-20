@@ -24,3 +24,67 @@ export function validatePdfFile(file: File, maxBytes = MAX_PDF_BYTES): string | 
   }
   return null;
 }
+
+export interface RenderedPdfThumb {
+  pageNum: number;
+  thumbUrl: string;
+}
+
+export async function renderPdfThumbnails(
+  file: File,
+  maxThumbSide = 240,
+  shouldCancel?: () => boolean
+): Promise<RenderedPdfThumb[]> {
+  let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null;
+  const thumbs: RenderedPdfThumb[] = [];
+
+  try {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const pdfjs = await loadPdfJs();
+    loadingTask = pdfjs.getDocument({ data });
+    const doc = await loadingTask.promise;
+
+    if (shouldCancel?.()) return [];
+    if (doc.numPages > MAX_PDF_PAGES) {
+      throw new Error(
+        `PDF has ${doc.numPages} pages (max ${MAX_PDF_PAGES} supported in browser memory).`
+      );
+    }
+
+    for (let i = 1; i <= doc.numPages; i++) {
+      if (shouldCancel?.()) {
+        thumbs.forEach((t) => {
+          if (t.thumbUrl) URL.revokeObjectURL(t.thumbUrl);
+        });
+        return [];
+      }
+      const page = await doc.getPage(i);
+      const rawVp = page.getViewport({ scale: 1 });
+      const scale = Math.min(1, maxThumbSide / Math.max(rawVp.width, rawVp.height));
+      const vp = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(vp.width));
+      canvas.height = Math.max(1, Math.round(vp.height));
+      const ctx = canvas.getContext('2d');
+      let thumbUrl = '';
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
+        const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.72));
+        if (blob) thumbUrl = URL.createObjectURL(blob);
+      }
+      page.cleanup();
+      thumbs.push({ pageNum: i, thumbUrl });
+    }
+
+    return thumbs;
+  } catch (err) {
+    thumbs.forEach((t) => {
+      if (t.thumbUrl) URL.revokeObjectURL(t.thumbUrl);
+    });
+    throw err;
+  } finally {
+    await loadingTask?.destroy();
+  }
+}

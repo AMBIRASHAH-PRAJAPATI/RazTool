@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Download, PackageCheck, RotateCw, Scissors } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
-import { MAX_PDF_PAGES, loadPdfJs, validatePdfFile } from '@/lib/pdfJsLoader';
+import { MAX_PDF_PAGES, renderPdfThumbnails, validatePdfFile } from '@/lib/pdfJsLoader';
 import { formatPageListCompact, parsePageRanges } from '@/lib/pdfPageRanges';
 import { buildZipBlob } from '@/lib/zipBuilder';
 import {
@@ -93,50 +93,21 @@ const SplitPdfTool = () => {
     setError('');
     setRangeNote('');
     setInspecting(true);
-    let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null;
-    const loadedCards: PageCard[] = [];
 
     try {
-      const data = new Uint8Array(await file.arrayBuffer());
-      const pdfjs = await loadPdfJs();
-      loadingTask = pdfjs.getDocument({ data });
-      const doc = await loadingTask.promise;
+      const thumbs = await renderPdfThumbnails(
+        file,
+        240,
+        () => loadSeqRef.current !== mySeq
+      );
       if (loadSeqRef.current !== mySeq) return;
 
-      if (doc.numPages > MAX_PDF_PAGES) {
-        setError(`"${file.name}": PDF has ${doc.numPages} pages (max ${MAX_PDF_PAGES} supported).`);
-        return;
-      }
-
-      for (let i = 1; i <= doc.numPages; i++) {
-        if (loadSeqRef.current !== mySeq) {
-          revokeThumbUrls(loadedCards);
-          return;
-        }
-        const page = await doc.getPage(i);
-        const rawVp = page.getViewport({ scale: 1 });
-        const scale = Math.min(1, 240 / Math.max(rawVp.width, rawVp.height));
-        const vp = page.getViewport({ scale });
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(vp.width));
-        canvas.height = Math.max(1, Math.round(vp.height));
-        const ctx = canvas.getContext('2d');
-        let thumbUrl = '';
-        if (ctx) {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
-          const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.72));
-          if (blob) thumbUrl = URL.createObjectURL(blob);
-        }
-        page.cleanup();
-        loadedCards.push({ pageNum: i, selected: true, rotateDeg: 0, thumbUrl });
-      }
-
-      if (loadSeqRef.current !== mySeq) {
-        revokeThumbUrls(loadedCards);
-        return;
-      }
+      const loadedCards: PageCard[] = thumbs.map((t) => ({
+        pageNum: t.pageNum,
+        selected: true,
+        rotateDeg: 0,
+        thumbUrl: t.thumbUrl,
+      }));
 
       clearOutputs();
       setPages((prev) => {
@@ -146,7 +117,6 @@ const SplitPdfTool = () => {
       setSourceFile(file);
       setRangeDraft(formatPageListCompact(loadedCards.map((p) => p.pageNum)));
     } catch (e) {
-      revokeThumbUrls(loadedCards);
       if (loadSeqRef.current === mySeq) {
         setError(
           e instanceof Error
@@ -155,7 +125,6 @@ const SplitPdfTool = () => {
         );
       }
     } finally {
-      await loadingTask?.destroy();
       if (loadSeqRef.current === mySeq) setInspecting(false);
     }
   };
