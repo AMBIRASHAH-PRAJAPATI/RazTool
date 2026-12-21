@@ -8,7 +8,7 @@ export function meta() {
   return buildRouteMeta({
     title: 'RazTool — Free Online Audio, Video, Image & PDF Tools',
     description:
-      '41 local browser media tools: PNG to JPG/WebP, Image to PDF, PDF to Image, Compress PDF, Passport Size Cropper, Background Remover, MP3 Cutter, and Video tools.',
+      '47 local browser media tools: PNG to JPG/WebP, Image to PDF, PDF to Image, Compress/Watermark/Crop/Unlock PDF, Passport Crop, Background Remover, MP3 & Video tools.',
     keywords: [
       'online media tools',
       'png to jpg',
@@ -18,6 +18,8 @@ export function meta() {
       'pdf to image',
       'pdf to jpg',
       'compress pdf',
+      'watermark pdf',
+      'crop pdf',
       'background remover',
       'passport size photo maker',
       'mp3 cutter',

@@ -11,9 +11,9 @@ import { buildRouteMeta } from '@/lib/seo';
 
 export function meta() {
   return buildRouteMeta({
-    title: 'All 41 Media Tools — Audio, Video, Image & PDF | RazTool',
+    title: 'All 47 Media Tools — Audio, Video, Image & PDF | RazTool',
     description:
-      'Browse 41 in-browser audio, video, image, and PDF tools: PNG to JPG/WebP, Image to PDF, PDF to Image, Compress PDF, Passport Crop, Background Remover, MP3 & Video editors.',
+      'Browse 47 in-browser audio, video, image, and PDF tools: PNG to JPG/WebP, Image to PDF, PDF to Image, Compress/Watermark/Crop/Unlock PDF, Passport Crop, Background Remover, MP3 & Video editors.',
     keywords: [
       'all media tools',
       'png to jpg',
@@ -36,7 +36,7 @@ const CATEGORY_TABS: { id: 'all' | ToolCategory; label: string }[] = [
   { id: 'utilities', label: 'Utilities' },
 ];
 
-const FORMAT_OPTIONS = ['ALL', 'MP3', 'WAV', 'M4A', 'MP4', 'WEBM', 'GIF', 'PNG', 'JPG', 'WEBP', 'PDF'];
+const FORMAT_OPTIONS = ['ALL', 'MP3', 'WAV', 'M4A', 'MP4', 'WEBM', 'GIF', 'PNG', 'JPG', 'WEBP', 'PDF', 'TXT'];
 
 function categoryIcon(cat: ToolCategory) {
   switch (cat) {
