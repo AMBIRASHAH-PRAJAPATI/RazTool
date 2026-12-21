@@ -61,11 +61,13 @@ export function computePdfPageNumberCoords(
   textWidthPt: number,
   fontSizePt: number
 ): { x: number; y: number } {
-  const safeMargin = Math.max(8, Math.min(marginPt, Math.min(pageW, pageH) * 0.25));
+  const safeMargin = Math.max(0, Math.min(marginPt, Math.min(pageW, pageH) * 0.25));
   const isTop = position.startsWith('top-');
   const y = isTop
-    ? Math.max(safeMargin, pageH - safeMargin - fontSizePt * 0.85)
-    : safeMargin;
+    ? Math.max(0, pageH - safeMargin - fontSizePt * 0.85)
+    : safeMargin === 0
+      ? 2
+      : safeMargin;
 
   let x = safeMargin;
   if (position.endsWith('-center')) {

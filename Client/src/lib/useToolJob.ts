@@ -140,6 +140,7 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
   const [error, setError] = useState('');
   const [snapshot, setSnapshot] = useState<ToolOutputSnapshot<TMeta> | null>(null);
   const [currentKey, setCurrentKey] = useState<string>('');
+  const prevSyncedKeyRef = useRef<string>('');
   const runIdRef = useRef(0);
 
   const clearResult = useCallback(() => {
@@ -166,6 +167,10 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
   }, []);
 
   const syncSettingsKey = useCallback((nextKey: string) => {
+    if (prevSyncedKeyRef.current && prevSyncedKeyRef.current !== nextKey) {
+      setError('');
+    }
+    prevSyncedKeyRef.current = nextKey;
     setCurrentKey(nextKey);
   }, []);
 
@@ -187,9 +192,6 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
       setError('');
       setProcessing(true);
       setProgress(null);
-      setCurrentKey(settingsKey);
-      resultUrlMgr.clear();
-      setSnapshot(null);
 
       try {
         const blob = await execute({
@@ -209,6 +211,7 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
         if (isCancelled()) return null;
 
         const url = resultUrlMgr.setFromBlob(blob);
+        setCurrentKey(settingsKey);
         const snap: ToolOutputSnapshot<TMeta> = {
           blob,
           url,
