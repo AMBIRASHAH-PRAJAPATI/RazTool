@@ -2,7 +2,7 @@
   "faqs": [
     {
       "question": "Are my files uploaded to a server?",
-      "answer": "Not for browser-based tools. All 47 audio, video, image, PDF, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, MediaPipe Vision, and FFmpeg.wasm. Only platform URL utilities (/youtube and /instagram) use a stateless server relay."
+      "answer": "Not for browser-based tools. All 57 audio, video, image, PDF, QR, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, MediaPipe Vision, and FFmpeg.wasm. Only platform URL utilities (/youtube and /instagram) use a stateless server relay."
     },
     {
       "question": "Which audio, video, image, and PDF formats are supported?",
@@ -105,7 +105,7 @@
     },
     {
       "title": "PDF & Utilities",
-      "subtitle": "JPG/PNG to PDF, PDF to JPG/PNG, compress, merge, split, swap, watermark, page numbers, crop margins, extract text, edit metadata & unlock PDFs.",
+      "subtitle": "Sign, resize, grayscale, flatten, extract images/text, JPG/PNG to PDF, PDF to JPG/PNG, compress, merge, split, swap, watermark, page numbers, crop & unlock PDFs, plus QR codes.",
       "formats": ["PDF", "PNG", "JPG", "TXT"],
       "icon": "fileText",
       "to": "/tools?category=pdf"

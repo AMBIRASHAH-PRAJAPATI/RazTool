@@ -18,6 +18,7 @@ import { formatPageListCompact, moveArrayItem, parsePageRanges, swapArrayItems }
 import {
   computePdfCropMarginsBox,
   computePdfPageNumberCoords,
+  computePdfResizePlacement,
   formatPageNumberLabel,
   hexToPdfRgb,
   joinPdfTextItems,
@@ -60,7 +61,7 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   }
 
   assert.equal(summary.localCount, MEDIA_TOOLS.filter((t) => t.processingMode === 'browser').length);
-  assert.ok(summary.localCount >= 47, `Expected at least 47 local browser tools, got ${summary.localCount}`);
+  assert.ok(summary.localCount >= 57, `Expected at least 57 local browser tools, got ${summary.localCount}`);
 
   const imageIds = MEDIA_TOOLS.filter((t) => t.category === 'image').map((t) => t.id);
   assert.deepEqual(
@@ -290,6 +291,16 @@ test('high-intent conversion SEO keywords map to target catalog tools', () => {
   assert.ok(byId.get('pdf-to-text')?.keywords?.includes('pdf to text'));
   assert.ok(byId.get('pdf-metadata')?.keywords?.includes('pdf metadata editor'));
   assert.ok(byId.get('unlock-pdf')?.keywords?.includes('unlock pdf'));
+  assert.ok(byId.get('sign-pdf')?.keywords?.includes('sign pdf'));
+  assert.ok(byId.get('resize-pdf')?.keywords?.includes('resize pdf'));
+  assert.ok(byId.get('pdf-grayscale')?.keywords?.includes('grayscale pdf'));
+  assert.ok(byId.get('flatten-pdf')?.keywords?.includes('flatten pdf'));
+  assert.ok(byId.get('pdf-extract-images')?.keywords?.includes('extract images from pdf'));
+  assert.ok(byId.get('audio-denoise')?.keywords?.includes('audio noise reducer'));
+  assert.ok(byId.get('audio-reverse')?.keywords?.includes('reverse audio'));
+  assert.ok(byId.get('video-loop-reverse')?.keywords?.includes('loop video'));
+  assert.ok(byId.get('app-icon-generator')?.keywords?.includes('favicon generator'));
+  assert.ok(byId.get('qr-code')?.keywords?.includes('qr code generator'));
 });
 
 test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB hex, and text join', () => {
@@ -319,4 +330,13 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
     { str: 'Line 2', transform: [1, 0, 0, 1, 10, 680] },
   ]);
   assert.equal(joined, 'Hello World\nLine 2');
+
+  const a4Portrait = computePdfResizePlacement(1000, 500, 'a4', 'portrait', 'contain', 12);
+  assert.equal(a4Portrait.targetW, 595.28);
+  assert.equal(a4Portrait.targetH, 841.89);
+  assert.ok(a4Portrait.drawW <= 595.28 - 24);
+
+  const a4AutoLandscape = computePdfResizePlacement(1000, 500, 'a4', 'auto', 'contain', 12);
+  assert.equal(a4AutoLandscape.targetW, 841.89);
+  assert.equal(a4AutoLandscape.targetH, 595.28);
 });
