@@ -152,3 +152,50 @@ export function joinPdfTextItems(
   if (currentLine.trim()) lines.push(currentLine.trimEnd());
   return lines.join('\n');
 }
+
+export type StandardPdfPaper = 'a4' | 'letter' | 'legal' | 'a5';
+
+export const PDF_PAPER_DIMS_PT: Record<StandardPdfPaper, { w: number; h: number; label: string }> = {
+  a4: { w: 595.28, h: 841.89, label: 'A4 (210×297 mm)' },
+  letter: { w: 612, h: 792, label: 'US Letter (8.5×11 in)' },
+  legal: { w: 612, h: 1008, label: 'US Legal (8.5×14 in)' },
+  a5: { w: 419.53, h: 595.28, label: 'A5 (148×210 mm)' },
+};
+
+/**
+ * Compute target PDF page size + embedded page draw rectangle when standardizing pages
+ * to A4/Letter/Legal/A5 in either Fit (contain) or Fill (cover) mode.
+ */
+export function computePdfResizePlacement(
+  srcW: number,
+  srcH: number,
+  paper: StandardPdfPaper,
+  orientation: 'auto' | 'portrait' | 'landscape',
+  fitMode: 'contain' | 'cover',
+  marginPt = 12
+): { targetW: number; targetH: number; x: number; y: number; drawW: number; drawH: number } {
+  const base = PDF_PAPER_DIMS_PT[paper];
+  const wantLandscape =
+    orientation === 'landscape' || (orientation === 'auto' && srcW > srcH);
+  const targetW = wantLandscape ? base.h : base.w;
+  const targetH = wantLandscape ? base.w : base.h;
+
+  const safeMargin = fitMode === 'contain' ? Math.max(0, Math.min(marginPt, Math.min(targetW, targetH) * 0.2)) : 0;
+  const availW = Math.max(24, targetW - safeMargin * 2);
+  const availH = Math.max(24, targetH - safeMargin * 2);
+  const scaleX = availW / Math.max(1, srcW);
+  const scaleY = availH / Math.max(1, srcH);
+  const scale = fitMode === 'cover' ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
+
+  const drawW = srcW * scale;
+  const drawH = srcH * scale;
+  return {
+    targetW: Number(targetW.toFixed(2)),
+    targetH: Number(targetH.toFixed(2)),
+    x: Number(((targetW - drawW) / 2).toFixed(2)),
+    y: Number(((targetH - drawH) / 2).toFixed(2)),
+    drawW: Number(drawW.toFixed(2)),
+    drawH: Number(drawH.toFixed(2)),
+  };
+}
+
