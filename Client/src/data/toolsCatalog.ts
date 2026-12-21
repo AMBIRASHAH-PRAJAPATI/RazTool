@@ -95,6 +95,7 @@ export interface MediaToolItem {
   limitations: string[];
   steps: string[];
   faqs: { question: string; answer: string }[];
+  relatedSlugs?: string[];
   featured?: boolean;
 }
 
@@ -383,6 +384,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Pick output format and click Clean Audio & Export.',
     ],
     faqs: [{ question: 'Does noise reduction work on podcasts and lectures?', answer: 'Yes, Podcast / Voice Clean filters sub-90 Hz rumble and steady room hiss cleanly.' }],
+    relatedSlugs: ['audio-reverse', 'audio-normalizer', 'mp3-cutter'],
   },
   {
     id: 'audio-reverse',
@@ -407,6 +409,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Click Reverse Audio & Export to save.',
     ],
     faqs: [{ question: 'Which formats can I export reversed audio in?', answer: 'Export cleanly to MP3, WAV, M4A, OGG, or FLAC.' }],
+    relatedSlugs: ['audio-denoise', 'audio-speed', 'mp3-cutter'],
   },
 
   // Video Tools — Phase 3 Live
@@ -668,6 +671,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Pick MP4 or WebM and export directly to your device.',
     ],
     faqs: [{ question: 'Can I make a seamless Boomerang bounce video?', answer: 'Yes, select Boomerang mode to stitch forward playback into reverse playback.' }],
+    relatedSlugs: ['video-speed', 'video-to-gif', 'video-cutter'],
   },
 
   // PDF & Utility Tools
@@ -866,6 +870,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Click Watermark & Export PDF to download losslessly.',
     ],
     faqs: [{ question: 'Does Watermark PDF preserve selectable text?', answer: 'Yes, pdf-lib draws text or image stamps over existing PDF objects without rasterizing text.' }],
+    relatedSlugs: ['sign-pdf', 'pdf-page-numbers', 'crop-pdf'],
   },
   {
     id: 'pdf-page-numbers',
@@ -889,11 +894,12 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     ],
     steps: [
       'Load a local PDF document.',
-      'Choose placement (Bottom/Top Left, Center, or Right) and number style (1, 1 of N, or Page 1).',
+      'Choose placement (Bottom/Top Left, Center, or Right) and number style (1, 1 of N, or Page 1 of N).',
       'Optionally skip cover pages, set a prefix, adjust font size/margin/color.',
       'Click Add Page Numbers & Export to download the numbered PDF.',
     ],
     faqs: [{ question: 'Can I skip numbering the cover page?', answer: 'Yes, set Start on page to 2 (or any page) and keep Start number at 1.' }],
+    relatedSlugs: ['watermark-pdf', 'crop-pdf', 'merge-pdf'],
   },
   {
     id: 'crop-pdf',
@@ -922,6 +928,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Click Crop & Export PDF to save.',
     ],
     faqs: [{ question: 'Does cropping PDF reduce text sharpness?', answer: 'No, Crop PDF adjusts page boundaries losslessly via pdf-lib without converting text to images.' }],
+    relatedSlugs: ['resize-pdf', 'pdf-page-numbers', 'compress-pdf'],
   },
   {
     id: 'pdf-to-text',
@@ -949,6 +956,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Copy all text or download clean .TXT or .MD files.',
     ],
     faqs: [{ question: 'Why is a scanned PDF returning empty text?', answer: 'PDF Text Extractor reads embedded PDF text layers; scanned photos of pages contain no text objects unless processed with OCR first.' }],
+    relatedSlugs: ['pdf-extract-images', 'pdf-metadata', 'compress-pdf'],
   },
   {
     id: 'pdf-metadata',
@@ -975,7 +983,8 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Edit Title, Author, Subject, Keywords, Creator, or Producer fields.',
       'Click Save Metadata PDF, Copy JSON Report, or Strip All Metadata.',
     ],
-    faqs: [{ question: 'Does Strip All Metadata also clear embedded XMP tags?', answer: 'Yes, it clears Info fields and deletes the catalog XMP Metadata stream when present.' }],
+    faqs: [{ question: 'Does Strip All Metadata also clear embedded XMP tags?', answer: 'Yes, it removes all Info fields (including dates) and deletes the catalog XMP Metadata stream when present.' }],
+    relatedSlugs: ['unlock-pdf', 'flatten-pdf', 'pdf-to-text'],
   },
   {
     id: 'unlock-pdf',
@@ -1003,6 +1012,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Choose Standard (1.5×) or High Clarity (2× DPI) and click Unlock & Export PDF.',
     ],
     faqs: [{ question: 'Is my PDF password sent to a server?', answer: 'No. PDF.js decrypts the document locally inside browser memory; neither your file nor password ever leaves your device.' }],
+    relatedSlugs: ['pdf-metadata', 'flatten-pdf', 'compress-pdf'],
   },
   {
     id: 'sign-pdf',
@@ -1030,6 +1040,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Click on the page preview (or use sliders) to position and size your signature, then export.',
     ],
     faqs: [{ question: 'Does my signature stay crisp when printed?', answer: 'Yes, signatures embed cleanly onto existing vector PDF pages without rasterizing your document.' }],
+    relatedSlugs: ['flatten-pdf', 'watermark-pdf', 'pdf-page-numbers'],
   },
   {
     id: 'resize-pdf',
@@ -1056,6 +1067,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Choose Fit cleanly (with padding) or Fill page, then export.',
     ],
     faqs: [{ question: 'Does resizing PDF pages blur selectable text?', answer: 'No, pdf-lib embeds vector page objects at arbitrary scale without rasterizing.' }],
+    relatedSlugs: ['crop-pdf', 'compress-pdf', 'pdf-grayscale'],
   },
   {
     id: 'pdf-grayscale',
@@ -1081,7 +1093,8 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Choose True Grayscale or High-Contrast B&W and pick 2× Print or 1.5× Compact clarity.',
       'Click Convert to Grayscale PDF and download.',
     ],
-    faqs: [{ question: 'Which mode is best for scanned forms or notes?', answer: 'High-Contrast B&W darkens ink while keeping paper backgrounds bright white.' }],
+    faqs: [{ question: 'Which mode is best for scanned forms or notes?', answer: 'High-Contrast B&W thresholds pages to pure black & white for crisp printing, while True Grayscale keeps smooth photo shading. Both render pages as images.' }],
+    relatedSlugs: ['compress-pdf', 'resize-pdf', 'pdf-to-image'],
   },
   {
     id: 'flatten-pdf',
@@ -1107,7 +1120,8 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Pick Flatten Form Fields (lossless) or Visual Read-Only Flatten (2× DPI).',
       'Click Flatten & Export PDF.',
     ],
-    faqs: [{ question: 'What is the difference between Form Flatten and Visual Flatten?', answer: 'Form Flatten locks fillable input fields losslessly; Visual Flatten also bakes sticky notes, stamps, and drawings into non-editable pages.' }],
+    faqs: [{ question: 'What is the difference between Form Flatten and Visual Flatten?', answer: 'Form Flatten locks fillable input fields losslessly; Visual Flatten renders pages as non-editable images with highlights and stamps baked in (pop-up sticky-note text is removed).' }],
+    relatedSlugs: ['sign-pdf', 'pdf-metadata', 'unlock-pdf'],
   },
   {
     id: 'pdf-extract-images',
@@ -1135,6 +1149,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Click Extract Embedded Images to save individual graphics or download all in a ZIP.',
     ],
     faqs: [{ question: 'How is this different from PDF to Image?', answer: 'PDF to Image screenshots entire pages; Extract Images pulls out the embedded photos inside those pages.' }],
+    relatedSlugs: ['pdf-to-image', 'pdf-to-text', 'image-compressor'],
   },
   {
     id: 'video-metadata',
@@ -1526,6 +1541,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Click Generate Icon Pack (ZIP) to download ready-to-deploy web icons.',
     ],
     faqs: [{ question: 'What files are inside the ZIP archive?', answer: 'favicon-16x16.png, favicon-32x32.png, apple-touch-icon.png (180×180), icon-192.png, icon-512.png, icon-maskable-512.png, and site.webmanifest.' }],
+    relatedSlugs: ['image-resizer', 'image-cropper', 'qr-code'],
   },
   {
     id: 'video-thumbnail',
@@ -1588,7 +1604,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     phase: 7,
     phaseLabel: 'Available',
     inputs: ['URL', 'Text', 'PNG', 'JPG', 'WebP'],
-    outputs: ['PNG', 'SVG', 'Text'],
+    outputs: ['PNG', 'SVG', 'TXT', 'Text'],
     limitations: ['Vector SVG export contains the crisp QR matrix cleanly without center logo embedding; PNG supports optional center logo + high-ECC.'],
     steps: [
       'Use Create QR Code for URL, Text, Wi-Fi, Email, or Phone payloads with custom colors and optional center logo.',
@@ -1596,6 +1612,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       'Switch to Scan QR Image to decode any uploaded QR screenshot locally.',
     ],
     faqs: [{ question: 'Can I make a Wi-Fi QR code with my own colors and logo?', answer: 'Yes, choose the Wi-Fi payload tab, customize colors/logo (auto-switches to Level H ECC), and export PNG.' }],
+    relatedSlugs: ['app-icon-generator', 'image-metadata', 'image-converter'],
   },
 ];
 

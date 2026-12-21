@@ -14,7 +14,14 @@ import {
   computePerPageBudgetBytes,
   findBlobUnderTargetBytes,
 } from '../src/lib/targetSizeSearch.ts';
-import { formatPageListCompact, moveArrayItem, parsePageRanges, swapArrayItems } from '../src/lib/pdfPageRanges.ts';
+import {
+  createInitialPdfPageScope,
+  formatPageListCompact,
+  moveArrayItem,
+  parsePageRanges,
+  resolvePdfPageScope,
+  swapArrayItems,
+} from '../src/lib/pdfPageRanges.ts';
 import {
   computePdfCropMarginsBox,
   computePdfPageNumberCoords,
@@ -339,4 +346,58 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
   const a4AutoLandscape = computePdfResizePlacement(1000, 500, 'a4', 'auto', 'contain', 12);
   assert.equal(a4AutoLandscape.targetW, 841.89);
   assert.equal(a4AutoLandscape.targetH, 595.28);
+});
+
+test('release-v1.7 P0 gate contracts hold (57+2 counts, related trios, G1-G9 invariants)', () => {
+  assert.equal(MEDIA_TOOLS.length, 57);
+  const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
+  const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
+  assert.equal(phase7Tools.length, 16);
+  for (const t of phase7Tools) {
+    assert.ok(t.relatedSlugs && t.relatedSlugs.length === 3, `${t.slug} missing 3 relatedSlugs`);
+    for (const rel of t.relatedSlugs) {
+      assert.ok(slugSet.has(rel) && rel !== t.slug, `${t.slug} has invalid related slug ${rel}`);
+    }
+  }
+
+  const denoiseSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/AudioDenoiseTool.tsx'), 'utf8');
+  assert.ok(denoiseSrc.includes('Math.min(-20'), 'AudioDenoiseTool must clamp afftdn nf <= -20');
+
+  const jobSrc = readFileSync(resolve(CLIENT_ROOT, 'src/lib/useToolJob.ts'), 'utf8');
+  const clearBeforeRun = jobSrc.slice(jobSrc.indexOf('setProcessing(true);'), jobSrc.indexOf('await execute('));
+  assert.ok(!clearBeforeRun.includes('resultUrlMgr.clear()'), 'useToolJob must not wipe prior snapshot before execute succeeds');
+
+  const extractSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/ExtractPdfImagesTool.tsx'), 'utf8');
+  assert.ok(extractSrc.includes('resolvePdfJsObj') && extractSrc.includes('StaleResultNotice'));
+
+  const graySrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/GrayscalePdfTool.tsx'), 'utf8');
+  assert.ok(graySrc.includes('lum >= 165 ? 255 : 0') && graySrc.includes('WarningBanner'));
+
+  const metaSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/PdfMetadataTool.tsx'), 'utf8');
+  assert.ok(metaSrc.includes('infoDict.delete('));
+});
+
+test('pdf page scopes and zero-margin page numbers validate bounds cleanly', () => {
+  const init = createInitialPdfPageScope(5);
+  assert.deepEqual(resolvePdfPageScope(init, 5).pages, [1, 2, 3, 4, 5]);
+  assert.deepEqual(init.selectedPages, []);
+  assert.ok(resolvePdfPageScope({ ...init, mode: 'selected' }, 5).error);
+  assert.deepEqual(
+    resolvePdfPageScope({ ...init, mode: 'selected', selectedPages: [4, 2, 99] }, 5).pages,
+    [2, 4]
+  );
+  assert.deepEqual(
+    resolvePdfPageScope({ ...init, mode: 'custom', customText: '1, 3-5' }, 5).pages,
+    [1, 3, 4, 5]
+  );
+  assert.ok(resolvePdfPageScope({ ...init, mode: 'custom', customText: '5-24' }, 5).error);
+
+  const zeroBottom = computePdfPageNumberCoords(600, 800, 'bottom-left', 0, 30, 5);
+  assert.equal(zeroBottom.x, 0);
+  assert.equal(zeroBottom.y, 2);
+
+  const jobSrc = readFileSync(resolve(CLIENT_ROOT, 'src/lib/useToolJob.ts'), 'utf8');
+  assert.ok(jobSrc.includes('prevSyncedKeyRef.current !== nextKey'));
+  const wmSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/WatermarkPdfTool.tsx'), 'utf8');
+  assert.ok(wmSrc.includes('PdfPageScopeSelector'));
 });

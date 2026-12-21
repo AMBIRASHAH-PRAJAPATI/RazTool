@@ -2,11 +2,11 @@
   "faqs": [
     {
       "question": "Are my files uploaded to a server?",
-      "answer": "Not for browser-based tools. All 57 audio, video, image, PDF, QR, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, MediaPipe Vision, and FFmpeg.wasm. Only platform URL utilities (/youtube and /instagram) use a stateless server relay."
+      "answer": "Not for the 57 browser-based tools. All 57 audio, video, image, PDF, QR, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, MediaPipe Vision, QR decoders, and FFmpeg.wasm. Only the 2 platform URL utilities (/youtube and /instagram, 59 tools total) use a stateless server relay."
     },
     {
       "question": "Which audio, video, image, and PDF formats are supported?",
-      "answer": "Browser tools support MP3, WAV, AAC, M4A, OGG, FLAC for audio; MP4, WebM, MOV, MKV, GIF for video; PNG, JPG, WebP, SVG, BMP for images (including PNG/JPG/WebP conversion and Passport cropping); and full PDF creation, compression, PDF-to-image export, merge, split, and page reordering."
+      "answer": "Browser tools support MP3, WAV, AAC, M4A, OGG, FLAC for audio; MP4, WebM, MOV, MKV, GIF for video; PNG, JPG, WebP, SVG, BMP (plus favicon/PWA PNG+ZIP packs and PNG/SVG QR exports) for images; and PDF creation, compression, signing, resizing, grayscale/B&W, cropping, flattening, metadata editing, text/image extraction, merge, split, and reorder."
     },
     {
       "question": "Is there a file size limit?",

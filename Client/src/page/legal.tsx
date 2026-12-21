@@ -58,7 +58,7 @@ function LegalPage() {
       <section id="about" className="space-y-3 scroll-mt-24">
         <h2 className="font-display text-2xl font-bold text-foreground">About RazTool</h2>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          RazTool is a local-first media utility workspace with {localCount} browser-based tools powered by Web Audio API, HTML5 Canvas, and FFmpeg.wasm, alongside {platformTools.length} server-assisted platform link utilities for public YouTube and Instagram URLs. No account wall, watermarks, or tracking analytics are required.
+          RazTool is a local-first media utility workspace with {localCount} browser-based tools running locally (via Web Audio API, HTML5 Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders), alongside {platformTools.length} server-assisted platform link utilities for public YouTube and Instagram URLs ({localCount + platformTools.length} total). No account wall, watermarks, or tracking analytics are required.
         </p>
       </section>
 

@@ -6,9 +6,9 @@ import HomeWorkflowAndFaq from '@/components/home/HomeWorkflowAndFaq';
 
 export function meta() {
   return buildRouteMeta({
-    title: 'RazTool — Free Online Audio, Video, Image & PDF Tools',
+    title: 'RazTool — 57 Local Media Tools + 2 Link Utilities',
     description:
-      '57 local browser media tools: PNG to JPG/WebP, Image to PDF, PDF to Image, Sign/Compress/Resize/Flatten PDF, Passport Crop, Background Remover, App Icons, QR & Audio/Video editors.',
+      '57 local browser tools plus 2 server-assisted URL utilities (59 total): PNG to JPG/WebP, PDF sign/compress/resize/flatten/extract, Passport Crop, Background Remover, App Icons, QR & Audio/Video editors.',
     keywords: [
       'online media tools',
       'png to jpg',

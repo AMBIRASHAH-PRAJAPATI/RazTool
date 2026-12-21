@@ -4,7 +4,7 @@ import { getRegistrySummary } from '@/data/toolsCatalog';
 import HeroWaveformDemo from '@/components/HeroWaveformDemo';
 
 export default function HomeHero() {
-  const { localCount } = getRegistrySummary();
+  const { localCount, platformCount } = getRegistrySummary();
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-10 pb-16 lg:pt-16 lg:pb-24">
@@ -24,11 +24,11 @@ export default function HomeHero() {
               />
               {localCount}
             </span>{' '}
-            media tools. No editing software required.
+            local tools. No editing software required.
           </h1>
 
           <p className="text-base sm:text-lg text-muted-foreground leading-relaxed text-pretty max-w-xl mx-auto lg:mx-0">
-            Crop passport photos, remove backgrounds, convert PNG/JPG/WebP and PDFs, trim MP3s, or compress videos directly in your browser with honest local vs. server labels.
+            {localCount} local browser tools plus {platformCount} server-assisted URL tools ({localCount + platformCount} total) for audio, video, images, PDFs, icons, and QR codes. Free · no sign-up.
           </p>
 
           <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
@@ -54,7 +54,7 @@ export default function HomeHero() {
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Zap className="w-4 h-4 text-lime-700 dark:text-lime-400" />
-              Zero install · Free tier
+              Zero install · Free
             </span>
           </div>
         </div>

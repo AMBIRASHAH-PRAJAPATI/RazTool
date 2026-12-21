@@ -51,14 +51,14 @@ export default function HomeWorkflowAndFaq() {
                   <span>{localCount} tools processed on your device</span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  All {localCount} audio, video, image, PDF, and metadata tools under /tools run locally via Web Audio API, HTML5 Canvas, and FFmpeg.wasm. Files stay in browser memory.
+                  All {localCount} audio, video, image, PDF, QR, and metadata tools under /tools run locally in your browser via Web Audio API, HTML5 Canvas, PDF.js/pdf-lib, MediaPipe, QR decoders, and FFmpeg.wasm. Files stay on your device.
                 </p>
               </div>
 
               <div className="p-4 rounded-md bg-secondary border border-border space-y-1">
                 <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                   <CloudCog className="w-4 h-4" />
-                  <span>{platformCount} server-assisted URL utilities</span>
+                  <span>{platformCount} server-assisted URL utilities ({localCount + platformCount} total tools)</span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   YouTube and Instagram URL lookups relay metadata through our stateless API, and temporary muxed files are deleted immediately after streaming.

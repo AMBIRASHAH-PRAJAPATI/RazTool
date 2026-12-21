@@ -11,9 +11,9 @@ import { buildRouteMeta } from '@/lib/seo';
 
 export function meta() {
   return buildRouteMeta({
-    title: 'All 57 Media Tools — Audio, Video, Image & PDF | RazTool',
+    title: 'All 57 Local Media Tools (+ 2 Link Tools) — Audio, Video, Image & PDF | RazTool',
     description:
-      'Browse 57 in-browser audio, video, image, PDF, and QR tools: PNG to JPG/WebP, Image to PDF, PDF to Image, Sign/Compress/Flatten/Extract PDF, App Icons, Background Remover & more.',
+      'Browse 57 local in-browser tools plus 2 server-assisted URL utilities (59 total): PNG/JPG/WebP, PDF sign/compress/resize/flatten/extract, App Icons, QR, audio & video.',
     keywords: [
       'all media tools',
       'png to jpg',
@@ -36,7 +36,26 @@ const CATEGORY_TABS: { id: 'all' | ToolCategory; label: string }[] = [
   { id: 'utilities', label: 'Utilities' },
 ];
 
-const FORMAT_OPTIONS = ['ALL', 'MP3', 'WAV', 'M4A', 'MP4', 'WEBM', 'GIF', 'PNG', 'JPG', 'WEBP', 'SVG', 'PDF', 'TXT'];
+const FORMAT_OPTIONS = [
+  'ALL',
+  'MP3',
+  'WAV',
+  'M4A',
+  'FLAC',
+  'OGG',
+  'MP4',
+  'WEBM',
+  'MOV',
+  'MKV',
+  'GIF',
+  'PNG',
+  'JPG',
+  'WEBP',
+  'SVG',
+  'PDF',
+  'TXT',
+  'ZIP',
+];
 
 function categoryIcon(cat: ToolCategory) {
   switch (cat) {
@@ -156,7 +175,7 @@ function MediaToolsPage() {
           All Media Tools
         </h1>
         <p className="text-muted-foreground max-w-2xl mx-auto sm:mx-0 text-base text-pretty">
-          Filter by category or format. All {localCount} tools run inside your browser via Web Audio API, Canvas, and FFmpeg.wasm with zero server uploads.
+          Filter by category or format. All {localCount} tools run locally in your browser (via Web Audio, Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders) without uploading files, alongside {getRegistrySummary().platformCount} server-assisted URL utilities ({localCount + getRegistrySummary().platformCount} total).
         </p>
       </div>
 
