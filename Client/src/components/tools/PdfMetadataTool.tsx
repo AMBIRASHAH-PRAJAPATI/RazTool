@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { stripExtension } from '@/lib/imageUtils';
 import { validatePdfFile } from '@/lib/pdfJsLoader';
 import { useToolJob } from '@/lib/useToolJob';
+import { PdfOutputPreview } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -127,29 +128,32 @@ const PdfMetadataTool = () => {
         setProgress(25);
         const { PDFDocument, PDFName } = await import('pdf-lib');
         const bytes = await sourceFile.arrayBuffer();
-        const doc = await PDFDocument.load(bytes, { updateMetadata: !clearAll });
+        const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+        const infoDict = (doc as unknown as { getInfoDict: () => any }).getInfoDict();
 
         if (clearAll) {
-          doc.setTitle('');
-          doc.setAuthor('');
-          doc.setSubject('');
-          doc.setKeywords([]);
-          doc.setCreator('');
-          doc.setProducer('');
+          for (const key of Array.from(infoDict.keys())) {
+            infoDict.delete(key);
+          }
           doc.catalog.delete(PDFName.of('Metadata'));
           setTags(EMPTY_TAGS);
+          setDates({});
         } else {
-          doc.setTitle(tags.title.trim());
-          doc.setAuthor(tags.author.trim());
-          doc.setSubject(tags.subject.trim());
-          doc.setKeywords(
-            tags.keywords
-              .split(',')
-              .map((k) => k.trim())
-              .filter(Boolean)
-          );
-          doc.setCreator(tags.creator.trim());
-          doc.setProducer(tags.producer.trim());
+          const setOrDelete = (key: string, val: string, setter: (v: string) => void) => {
+            const trimmed = val.trim();
+            if (trimmed) setter(trimmed);
+            else infoDict.delete(PDFName.of(key));
+          };
+          setOrDelete('Title', tags.title, (v) => doc.setTitle(v));
+          setOrDelete('Author', tags.author, (v) => doc.setAuthor(v));
+          setOrDelete('Subject', tags.subject, (v) => doc.setSubject(v));
+          const kw = tags.keywords.trim();
+          if (kw) doc.setKeywords([kw]);
+          else infoDict.delete(PDFName.of('Keywords'));
+          setOrDelete('Creator', tags.creator, (v) => doc.setCreator(v));
+          setOrDelete('Producer', tags.producer, (v) => doc.setProducer(v));
+          // Drop stale XMP XML stream so Info dictionary updates stay authoritative.
+          doc.catalog.delete(PDFName.of('Metadata'));
         }
 
         setProgress(75);
@@ -183,7 +187,7 @@ const PdfMetadataTool = () => {
       )}
 
       {inspecting && <ProcessingStatusBar status="Reading PDF Info dictionary..." progress={null} />}
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && pageCount > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -267,6 +271,7 @@ const PdfMetadataTool = () => {
               {job.processing ? 'Saving...' : 'Save Metadata PDF'}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -287,6 +292,7 @@ const PdfMetadataTool = () => {
             sizeBytes={job.snapshot.size}
             onReset={handleReset}
           />
+          <PdfOutputPreview blob={job.snapshot.blob} label="Updated PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"

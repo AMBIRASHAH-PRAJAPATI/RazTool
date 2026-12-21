@@ -9,6 +9,7 @@ import {
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
+  StaleResultNotice,
   ToolErrorBanner,
   WarningBanner,
   formatBytes,
@@ -83,10 +84,138 @@ function pdfImageObjToCanvas(imgObj: any): HTMLCanvasElement | null {
   return null;
 }
 
+function resolvePdfJsObj(page: any, objId: string, timeoutMs = 8000): Promise<any> {
+  if (page.objs?.has(objId)) return Promise.resolve(page.objs.get(objId));
+  if (page.commonObjs?.has(objId)) return Promise.resolve(page.commonObjs.get(objId));
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(val ?? null);
+    };
+    const timer = setTimeout(() => {
+      if (page.objs?.has(objId)) return finish(page.objs.get(objId));
+      if (page.commonObjs?.has(objId)) return finish(page.commonObjs.get(objId));
+      finish(null);
+    }, timeoutMs);
+
+    const primary = objId.startsWith('g_') ? page.commonObjs : page.objs;
+    const secondary = objId.startsWith('g_') ? page.objs : page.commonObjs;
+    try {
+      primary?.get(objId, finish, () => finish(null));
+    } catch {
+      // Fall through to secondary / timeout
+    }
+    try {
+      if (secondary?.has(objId)) {
+        finish(secondary.get(objId));
+      }
+    } catch {
+      // Ignore
+    }
+  });
+}
+
+async function decodeImageBytesToCanvas(bytes: Uint8Array, mime: string): Promise<HTMLCanvasElement | null> {
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mime });
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(blob);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return canvas;
+    } catch {
+      // Fallback to HTMLImageElement below
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const el = new Image();
+      el.onload = () => res(el);
+      el.onerror = rej;
+      el.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    const ctx = canvas.getContext('2d');
+    if (ctx) ctx.drawImage(img, 0, 0);
+    return canvas;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function extractFallbackJpegXObjectsOnPage(
+  pdfBytes: Uint8Array,
+  pageIndex: number,
+  seenPdfLibKeys: Set<string>
+): Promise<HTMLCanvasElement[]> {
+  const { PDFDocument, PDFName, PDFDict, PDFRawStream, PDFArray } = await import('pdf-lib');
+  const pdfDoc = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+  const page = pdfDoc.getPage(pageIndex);
+  const canvases: HTMLCanvasElement[] = [];
+  const visitedDicts = new Set<any>();
+
+  const walkResources = async (resources: any) => {
+    if (!resources || !(resources instanceof PDFDict) || visitedDicts.has(resources)) return;
+    visitedDicts.add(resources);
+    const xobjects = resources.lookupMaybe(PDFName.of('XObject'), PDFDict);
+    if (!xobjects) return;
+
+    for (const [, ref] of xobjects.entries()) {
+      const obj = pdfDoc.context.lookup(ref);
+      if (!(obj instanceof PDFRawStream)) continue;
+      const subtype = obj.dict.lookupMaybe(PDFName.of('Subtype'), PDFName);
+      if (subtype === PDFName.of('Form')) {
+        await walkResources(obj.dict.lookupMaybe(PDFName.of('Resources'), PDFDict));
+        continue;
+      }
+      if (subtype !== PDFName.of('Image')) continue;
+
+      const key = ref?.toString?.() || `${pageIndex}_${canvases.length}`;
+      if (seenPdfLibKeys.has(key)) continue;
+
+      const filterObj = obj.dict.get(PDFName.of('Filter'));
+      const resolvedFilter = pdfDoc.context.lookup(filterObj);
+      const isDct =
+        resolvedFilter === PDFName.of('DCTDecode') ||
+        (resolvedFilter instanceof PDFArray &&
+          resolvedFilter.size() > 0 &&
+          pdfDoc.context.lookup(resolvedFilter.get(resolvedFilter.size() - 1)) ===
+            PDFName.of('DCTDecode'));
+      if (!isDct) continue;
+
+      const cs = pdfDoc.context.lookup(obj.dict.get(PDFName.of('ColorSpace')));
+      if (cs === PDFName.of('DeviceCMYK')) continue;
+
+      const canvas = await decodeImageBytesToCanvas(obj.contents, 'image/jpeg');
+      if (canvas && canvas.width >= 12 && canvas.height >= 12) {
+        seenPdfLibKeys.add(key);
+        canvases.push(canvas);
+      }
+    }
+  };
+
+  await walkResources(page.node.Resources());
+  return canvases;
+}
+
 const ExtractPdfImagesTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const [format, setFormat] = useState<'png' | 'jpeg'>('png');
+  const [completedFormat, setCompletedFormat] = useState<'png' | 'jpeg' | null>(null);
   const [items, setItems] = useState<ExtractedImageItem[]>([]);
   const [zipBlob, setZipBlob] = useState<Blob | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -118,6 +247,7 @@ const ExtractPdfImagesTool = () => {
     revokeAll(items);
     setItems([]);
     setZipBlob(null);
+    setCompletedFormat(null);
     setPageCount(0);
     setError('');
     setSourceFile(file);
@@ -133,6 +263,7 @@ const ExtractPdfImagesTool = () => {
     revokeAll(items);
     setItems([]);
     setZipBlob(null);
+    setCompletedFormat(null);
 
     let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null;
     const found: ExtractedImageItem[] = [];
@@ -150,6 +281,7 @@ const ExtractPdfImagesTool = () => {
       const mime = format === 'png' ? 'image/png' : 'image/jpeg';
       const ext = format === 'png' ? 'png' : 'jpg';
       const seenKeys = new Set<string>();
+      const seenPdfLibKeys = new Set<string>();
       let imgSeq = 1;
 
       for (let p = 1; p <= doc.numPages; p++) {
@@ -157,43 +289,85 @@ const ExtractPdfImagesTool = () => {
         setStatusText(`Inspecting page ${p} of ${doc.numPages}...`);
 
         const page = await doc.getPage(p);
-        // Quick low-res render ensures PDF.js populates `page.objs` with decoded image bitmaps.
-        const vp = page.getViewport({ scale: 0.2 });
-        const scratch = document.createElement('canvas');
-        scratch.width = Math.max(1, Math.round(vp.width));
-        scratch.height = Math.max(1, Math.round(vp.height));
-        const sCtx = scratch.getContext('2d');
-        if (sCtx) {
-          await page.render({ canvas: scratch, canvasContext: sCtx, viewport: vp }).promise;
-        }
-
         const ops = await page.getOperatorList();
+        const pageCanvases: HTMLCanvasElement[] = [];
+        let pageMissedOp = false;
+
         for (let k = 0; k < ops.fnArray.length; k++) {
+          if (cancelledRef.current) throw new Error('Cancelled');
           const fn = ops.fnArray[k];
-          if (fn !== pdfjs.OPS.paintImageXObject && fn !== pdfjs.OPS.paintInlineImageXObject) {
-            continue;
-          }
-          const arg = ops.argsArray[k]?.[0];
+          const isImageOp =
+            fn === pdfjs.OPS.paintImageXObject ||
+            fn === pdfjs.OPS.paintImageXObjectRepeat ||
+            fn === pdfjs.OPS.paintInlineImageXObject ||
+            fn === pdfjs.OPS.paintInlineImageXObjectGroup ||
+            fn === pdfjs.OPS.paintImageMaskXObject;
+          if (!isImageOp) continue;
+
+          const rawArg = ops.argsArray[k]?.[0];
           let imgObj: any = null;
           let dedupeKey = '';
-          if (fn === pdfjs.OPS.paintInlineImageXObject && arg && typeof arg === 'object') {
-            imgObj = arg;
+          const minSize = fn === pdfjs.OPS.paintImageMaskXObject ? 24 : 12;
+
+          if (
+            (fn === pdfjs.OPS.paintInlineImageXObject ||
+              fn === pdfjs.OPS.paintInlineImageXObjectGroup) &&
+            rawArg &&
+            typeof rawArg === 'object'
+          ) {
+            imgObj = rawArg;
             dedupeKey = `inline_${p}_${k}`;
-          } else if (typeof arg === 'string') {
-            dedupeKey = arg;
+          } else {
+            const objId =
+              typeof rawArg === 'string'
+                ? rawArg
+                : rawArg && typeof rawArg === 'object' && typeof rawArg.data === 'string'
+                  ? rawArg.data
+                  : '';
+            if (!objId) continue;
+            dedupeKey = objId;
             if (seenKeys.has(dedupeKey)) continue;
-            imgObj = page.objs.has(arg)
-              ? page.objs.get(arg)
-              : page.commonObjs.has(arg)
-                ? page.commonObjs.get(arg)
-                : null;
+            imgObj = await resolvePdfJsObj(page, objId);
+            if (!imgObj) {
+              pageMissedOp = true;
+              continue;
+            }
           }
 
-          if (!imgObj || (dedupeKey && seenKeys.has(dedupeKey))) continue;
+          if (dedupeKey && seenKeys.has(dedupeKey)) continue;
           const canvas = pdfImageObjToCanvas(imgObj);
-          if (!canvas || canvas.width < 12 || canvas.height < 12) continue;
+          if (!canvas) {
+            pageMissedOp = true;
+            continue;
+          }
+          if (canvas.width < minSize || canvas.height < minSize) continue;
 
           if (dedupeKey) seenKeys.add(dedupeKey);
+          pageCanvases.push(canvas);
+        }
+
+        if (pageCanvases.length === 0 || pageMissedOp) {
+          try {
+            const fallbackCanvases = await extractFallbackJpegXObjectsOnPage(
+              data,
+              p - 1,
+              seenPdfLibKeys
+            );
+            for (const c of fallbackCanvases) {
+              if (
+                pageCanvases.some((existing) => existing.width === c.width && existing.height === c.height)
+              ) {
+                continue;
+              }
+              pageCanvases.push(c);
+            }
+          } catch {
+            // Non-fatal fallback
+          }
+        }
+
+        for (const canvas of pageCanvases) {
+          if (cancelledRef.current) throw new Error('Cancelled');
           const blob = await new Promise<Blob | null>((res) =>
             canvas.toBlob(res, mime, format === 'jpeg' ? 0.92 : undefined)
           );
@@ -210,6 +384,7 @@ const ExtractPdfImagesTool = () => {
             filename,
           });
         }
+
         page.cleanup();
         setProgress(10 + Math.round((p / doc.numPages) * 80));
       }
@@ -221,6 +396,7 @@ const ExtractPdfImagesTool = () => {
         );
       }
       setItems(found);
+      setCompletedFormat(format);
       setProgress(100);
     } catch (err) {
       revokeAll(found);
@@ -239,10 +415,13 @@ const ExtractPdfImagesTool = () => {
     revokeAll(items);
     setItems([]);
     setZipBlob(null);
+    setCompletedFormat(null);
     setSourceFile(null);
     setPageCount(0);
     setError('');
   };
+
+  const isStale = items.length > 0 && completedFormat !== null && completedFormat !== format;
 
   return (
     <div className="space-y-5">
@@ -257,7 +436,7 @@ const ExtractPdfImagesTool = () => {
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {!sourceFile && error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
 
       {sourceFile && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -311,6 +490,7 @@ const ExtractPdfImagesTool = () => {
               {processing ? 'Extracting...' : 'Extract Embedded Images'}
             </Button>
           </div>
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
       )}
 
@@ -325,11 +505,15 @@ const ExtractPdfImagesTool = () => {
         />
       )}
 
+      {isStale && !processing && (
+        <StaleResultNotice message="Output format changed — extract again to generate matching files." />
+      )}
+
       {sourceFile && !processing && pageCount > 0 && items.length === 0 && !error && (
         <WarningBanner message="No standalone embedded raster images (>= 12×12 px) were found in this PDF. Vector-only pages can be exported with PDF to Image instead." />
       )}
 
-      {items.length > 0 && (
+      {items.length > 0 && !isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
             <span className="text-sm font-semibold text-foreground">
