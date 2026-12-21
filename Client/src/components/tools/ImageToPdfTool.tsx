@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { MAX_MEDIA_FILE_BYTES } from '@/lib/audioUtils';
 import { type PdfPageSize, buildPdfFromImages } from '@/lib/pdfBuilder';
 import { useToolJob } from '@/lib/useToolJob';
+import { PdfOutputPreview } from './PdfPreviewBar';
 import {
   EstimatePanel,
   StaleResultNotice,
@@ -207,7 +208,7 @@ const ImageToPdfTool = () => {
         />
       </div>
 
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {images.length === 0 && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {images.length > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-4">
@@ -456,6 +457,7 @@ const ImageToPdfTool = () => {
               {job.processing ? 'Building PDF...' : `Generate PDF (${images.length}p)`}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -479,6 +481,7 @@ const ImageToPdfTool = () => {
               message={`Smallest PDF at current page scale (${maxImageSide}px) is ${formatBytes(job.snapshot.size)} (above ${targetKb} KB). Switch Page scale to 1000 px or split into fewer pages.`}
             />
           )}
+          <PdfOutputPreview blob={job.snapshot.blob} label="Generated PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"

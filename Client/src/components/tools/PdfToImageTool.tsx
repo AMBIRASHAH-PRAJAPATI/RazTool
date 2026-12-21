@@ -221,7 +221,7 @@ const PdfToImageTool = () => {
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {!sourceFile && error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
 
       {sourceFile && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -332,6 +332,7 @@ const PdfToImageTool = () => {
               {processing ? 'Rendering pages...' : `Convert ${pageCount} ${pageCount === 1 ? 'Page' : 'Pages'} to ${ext.toUpperCase()}`}
             </Button>
           </div>
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
       )}
 
