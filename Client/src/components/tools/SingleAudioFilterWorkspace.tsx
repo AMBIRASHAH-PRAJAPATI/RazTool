@@ -186,7 +186,7 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
       )}
 
       {decoding && <ProcessingStatusBar status="Decoding audio file..." progress={null} />}
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!meta && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {meta && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -289,6 +289,7 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
               {job.processing ? 'Processing...' : actionLabel}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 

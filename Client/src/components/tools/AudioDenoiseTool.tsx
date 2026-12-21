@@ -56,7 +56,9 @@ const AudioDenoiseTool = () => {
   const buildFilterChain = () => {
     const chain: string[] = [];
     if (highpassHz > 0) chain.push(`highpass=f=${highpassHz}`);
-    chain.push(`afftdn=nr=${Math.abs(noiseFloorDb)}:nf=${Math.max(-80, noiseFloorDb - 8)}:tn=1`);
+    const nr = Math.max(0.01, Math.min(97, Math.abs(noiseFloorDb)));
+    const nf = Math.min(-20, Math.max(-80, noiseFloorDb - 10));
+    chain.push(`afftdn=nr=${nr}:nf=${nf}:tn=1`);
     if (lowpassHz > 0) chain.push(`lowpass=f=${lowpassHz}`);
     return chain.join(',');
   };
