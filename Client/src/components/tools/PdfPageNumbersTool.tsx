@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type PointerEvent } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { Download, Hash } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import {
 } from '@/lib/pdfLibHelpers';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
+import { PdfOutputPreview, PdfPageNavigator } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -36,23 +37,27 @@ const POSITIONS: { id: PdfPageCornerPosition; label: string }[] = [
 const PdfPageNumbersTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
   const [pageSizePt, setPageSizePt] = useState({ w: 595, h: 842 });
   const previewThumb = useObjectUrl();
   const [inspecting, setInspecting] = useState(false);
+  const [pageLoading, setPageLoading] = useState(false);
 
   const [position, setPosition] = useState<PdfPageCornerPosition>('bottom-center');
   const [format, setFormat] = useState<PdfPageNumberFormat>('of');
   const [prefix, setPrefix] = useState('');
-  const [startFromPage, setStartFromPage] = useState(1);
+  const [pageScopeMode, setPageScopeMode] = useState<'all' | 'custom'>('all');
+  const [rangeStart, setRangeStart] = useState(1);
+  const [rangeEnd, setRangeEnd] = useState(1);
   const [startNum, setStartNum] = useState(1);
-  const [fontSizePt, setFontSizePt] = useState(11);
-  const [marginPt, setMarginPt] = useState(24);
+  const [fontSizePt, setFontSizePt] = useState(5);
+  const [marginPt, setMarginPt] = useState(0);
   const [colorHex, setColorHex] = useState('#141413');
 
   const job = useToolJob<{ numberedCount: number }>();
 
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${position}:${format}:${prefix}:${startFromPage}:${startNum}:${fontSizePt}:${marginPt}:${colorHex}`
+    ? `${sourceFile.name}:${sourceFile.size}:${position}:${format}:${prefix}:${pageScopeMode}:${rangeStart}:${rangeEnd}:${startNum}:${fontSizePt}:${marginPt}:${colorHex}`
     : '';
 
   useEffect(() => {
@@ -73,8 +78,11 @@ const PdfPageNumbersTool = () => {
       job.clearResult();
       setSourceFile(file);
       setPageCount(info.pageCount);
+      setCurrentPage(1);
       setPageSizePt({ w: info.widthPt, h: info.heightPt });
-      setStartFromPage(1);
+      setPageScopeMode('all');
+      setRangeStart(1);
+      setRangeEnd(info.pageCount);
       setStartNum(1);
       if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
       else previewThumb.clear();
@@ -85,18 +93,62 @@ const PdfPageNumbersTool = () => {
     }
   };
 
-  const numberedCount = Math.max(0, pageCount - Math.max(1, startFromPage) + 1);
+  const handlePageChange = async (nextPage: number) => {
+    if (!sourceFile || pageCount <= 0) return;
+    const clamped = Math.max(1, Math.min(pageCount, nextPage));
+    setCurrentPage(clamped);
+    setPageLoading(true);
+    try {
+      const info = await renderSinglePdfPagePreview(sourceFile, clamped, 520);
+      setPageSizePt({ w: info.widthPt, h: info.heightPt });
+      if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
+    } catch {
+      // Keep prior preview if transient decode error occurs.
+    } finally {
+      setPageLoading(false);
+    }
+  };
+
+  const handlePreviewZoneClick = (e: PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const xRatio = (e.clientX - rect.left) / rect.width;
+    const yRatio = (e.clientY - rect.top) / rect.height;
+    const vert = yRatio < 0.5 ? 'top' : 'bottom';
+    const horiz = xRatio < 0.33 ? 'left' : xRatio > 0.67 ? 'right' : 'center';
+    setPosition(`${vert}-${horiz}` as PdfPageCornerPosition);
+  };
+
+  const effectiveStart = pageScopeMode === 'all' ? 1 : rangeStart;
+  const effectiveEnd = pageScopeMode === 'all' ? pageCount : rangeEnd;
+  const rangeError =
+    pageScopeMode === 'custom' && pageCount > 0
+      ? rangeStart < 1 || rangeEnd > pageCount
+        ? `Start (>= 1) and End (<= ${pageCount}) must be within document pages.`
+        : pageCount > 1 && rangeStart >= rangeEnd
+          ? `Start page (${rangeStart}) must be strictly less than End page (${rangeEnd}).`
+          : rangeStart > rangeEnd
+            ? `Start page (${rangeStart}) cannot exceed End page (${rangeEnd}).`
+            : ''
+      : '';
+
+  const numberedCount = rangeError ? 0 : Math.max(0, effectiveEnd - effectiveStart + 1);
+  const previewTotal = Math.max(1, numberedCount);
   const sampleLabel = formatPageNumberLabel(
     startNum,
-    startNum + Math.max(0, numberedCount - 1),
+    previewTotal,
     format,
     prefix
   );
+  const activePageSkipped = currentPage < effectiveStart || currentPage > effectiveEnd;
+  const activePageLabel = activePageSkipped
+    ? `Skipped (range: p.${effectiveStart}–${effectiveEnd})`
+    : formatPageNumberLabel(startNum + (currentPage - effectiveStart), previewTotal, format, prefix);
 
   const handleExport = async () => {
     if (!sourceFile || pageCount === 0) return;
-    if (startFromPage > pageCount) {
-      job.setError(`"Start numbering on page" (${startFromPage}) exceeds total pages (${pageCount}).`);
+    if (rangeError) {
+      job.setError(rangeError);
       return;
     }
 
@@ -119,10 +171,11 @@ const PdfPageNumbersTool = () => {
         const color = rgb(pdfRgb.r, pdfRgb.g, pdfRgb.b);
 
         const pages = doc.getPages();
-        const firstIdx = Math.max(0, startFromPage - 1);
-        const displayedTotal = startNum + Math.max(0, pages.length - firstIdx - 1);
+        const firstIdx = Math.max(0, effectiveStart - 1);
+        const lastIdx = Math.min(pages.length - 1, effectiveEnd - 1);
+        const displayedTotal = Math.max(1, lastIdx - firstIdx + 1);
 
-        for (let i = firstIdx; i < pages.length; i++) {
+        for (let i = firstIdx; i <= lastIdx; i++) {
           if (isCancelled()) throw new Error('Cancelled');
           const page = pages[i];
           const crop = page.getCropBox();
@@ -178,7 +231,7 @@ const PdfPageNumbersTool = () => {
       )}
 
       {inspecting && <ProcessingStatusBar status="Reading PDF dimensions..." progress={null} />}
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && pageCount > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -190,29 +243,49 @@ const PdfPageNumbersTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          {/* Live Position Preview */}
+          {/* Interactive Position Preview + Page Switcher */}
           {previewThumb.url && (
-            <div className="flex justify-center bg-secondary/40 rounded-md p-4">
-              <div className="relative inline-block max-w-[260px] border border-border rounded overflow-hidden bg-white shadow-sm">
-                <img src={previewThumb.url} alt="Page number placement preview" className="w-full h-auto block" />
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+                <span>Click top/bottom zone on page to snap number placement</span>
+                <PdfPageNavigator
+                  page={currentPage}
+                  pageCount={pageCount}
+                  loading={pageLoading}
+                  onChangePage={handlePageChange}
+                />
+              </div>
+              <div className="flex justify-center bg-secondary/40 rounded-md p-4">
                 <div
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute inset-0 p-3 flex ${
-                    position.startsWith('top-') ? 'items-start' : 'items-end'
-                  } ${
-                    position.endsWith('-left')
-                      ? 'justify-start'
-                      : position.endsWith('-right')
-                        ? 'justify-end'
-                        : 'justify-center'
-                  }`}
+                  onPointerDown={handlePreviewZoneClick}
+                  className="relative inline-block max-w-[300px] border border-border rounded overflow-hidden bg-white shadow-sm cursor-pointer select-none"
                 >
-                  <span
-                    style={{ color: colorHex }}
-                    className="font-mono font-semibold text-[11px] bg-white/85 px-1.5 py-0.5 rounded shadow-xs"
+                  <img src={previewThumb.url} alt={`PDF page ${currentPage} number preview`} className="w-full h-auto block" />
+                  <div
+                    aria-hidden="true"
+                    style={{ padding: `${Math.max(2, Math.round((marginPt / 595) * 280))}px` }}
+                    className={`pointer-events-none absolute inset-0 flex ${
+                      position.startsWith('top-') ? 'items-start' : 'items-end'
+                    } ${
+                      position.endsWith('-left')
+                        ? 'justify-start'
+                        : position.endsWith('-right')
+                          ? 'justify-end'
+                          : 'justify-center'
+                    }`}
                   >
-                    {sampleLabel}
-                  </span>
+                    <span
+                      style={{
+                        color: activePageSkipped ? '#78716c' : colorHex,
+                        fontSize: `${Math.max(7, Math.round((fontSizePt / 11) * 11))}px`,
+                      }}
+                      className={`font-mono font-semibold bg-white/90 px-1.5 py-0.5 rounded shadow-xs border ${
+                        activePageSkipped ? 'border-dashed border-border italic' : 'border-primary/40'
+                      }`}
+                    >
+                      {activePageLabel}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -247,7 +320,7 @@ const PdfPageNumbersTool = () => {
                   {([
                     { id: 'number', label: '1' },
                     { id: 'of', label: '1 of N' },
-                    { id: 'page', label: 'Page 1' },
+                    { id: 'page', label: 'Page 1 of N' },
                   ] as const).map((opt) => (
                     <button
                       key={opt.id}
@@ -293,51 +366,112 @@ const PdfPageNumbersTool = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-              <div className="space-y-1">
-                <label className="text-xs font-mono text-muted-foreground block">Start on page</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={pageCount}
-                  value={startFromPage}
-                  onChange={(e) => setStartFromPage(Math.max(1, Math.min(pageCount, parseInt(e.target.value, 10) || 1)))}
-                  className="w-full h-10 px-2.5 text-sm font-mono bg-card border border-border rounded-md"
-                />
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-mono text-muted-foreground">Pages to number</span>
+                <div className="grid grid-cols-2 rounded border border-border bg-card p-1">
+                  {([
+                    { id: 'all', label: `All (${pageCount})` },
+                    { id: 'custom', label: 'Custom (Start & End)' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={pageScopeMode === opt.id}
+                      onClick={() => {
+                        setPageScopeMode(opt.id);
+                        setRangeStart(1);
+                        setRangeEnd(pageCount);
+                        job.setError('');
+                      }}
+                      className={`min-h-[34px] px-2.5 text-xs font-mono rounded-sm transition-colors ${
+                        pageScopeMode === opt.id
+                          ? 'bg-accent text-accent-foreground font-semibold'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-mono text-muted-foreground block">Start number</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={9999}
-                  value={startNum}
-                  onChange={(e) => setStartNum(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                  className="w-full h-10 px-2.5 text-sm font-mono bg-card border border-border rounded-md"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-mono text-muted-foreground block">Font ({fontSizePt}pt)</label>
-                <input
-                  type="range"
-                  min={8}
-                  max={20}
-                  value={fontSizePt}
-                  onChange={(e) => setFontSizePt(parseInt(e.target.value, 10))}
-                  className="w-full accent-lime-600 cursor-pointer mt-2"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-mono text-muted-foreground block">Margin ({marginPt}pt)</label>
-                <input
-                  type="range"
-                  min={12}
-                  max={56}
-                  step={2}
-                  value={marginPt}
-                  onChange={(e) => setMarginPt(parseInt(e.target.value, 10))}
-                  className="w-full accent-lime-600 cursor-pointer mt-2"
-                />
+
+              {pageScopeMode === 'custom' && (
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-mono text-muted-foreground block">
+                    Enter Start (&ge; 1) strictly less than End (&le; {pageCount}):
+                  </span>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-xs font-mono text-muted-foreground block">
+                        Start page (&ge; 1)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={pageCount}
+                        value={rangeStart}
+                        onChange={(e) => setRangeStart(parseInt(e.target.value, 10) || 1)}
+                        className="w-full h-10 px-2.5 text-sm font-mono bg-card border border-border rounded-md"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-mono text-muted-foreground block">
+                        End page (&le; {pageCount})
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={pageCount}
+                        value={rangeEnd}
+                        onChange={(e) => setRangeEnd(parseInt(e.target.value, 10) || pageCount)}
+                        className="w-full h-10 px-2.5 text-sm font-mono bg-card border border-border rounded-md"
+                      />
+                    </div>
+                  </div>
+                  {rangeError && (
+                    <p role="alert" className="text-xs font-mono font-medium text-destructive bg-destructive/10 border border-destructive/30 rounded px-2.5 py-1.5">
+                      {rangeError}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-mono text-muted-foreground block">Start number</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={9999}
+                    value={startNum}
+                    onChange={(e) => setStartNum(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    className="w-full h-10 px-2.5 text-sm font-mono bg-card border border-border rounded-md"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-mono text-muted-foreground block">Font ({fontSizePt}pt)</label>
+                  <input
+                    type="range"
+                    min={5}
+                    max={24}
+                    value={fontSizePt}
+                    onChange={(e) => setFontSizePt(parseInt(e.target.value, 10))}
+                    className="w-full accent-lime-600 cursor-pointer mt-2"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-mono text-muted-foreground block">Margin ({marginPt}pt)</label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={56}
+                    step={2}
+                    value={marginPt}
+                    onChange={(e) => setMarginPt(parseInt(e.target.value, 10))}
+                    className="w-full accent-lime-600 cursor-pointer mt-2"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -354,7 +488,7 @@ const PdfPageNumbersTool = () => {
           <div className="flex justify-end">
             <Button
               type="button"
-              disabled={job.processing}
+              disabled={job.processing || Boolean(rangeError)}
               onClick={handleExport}
               className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
@@ -362,6 +496,7 @@ const PdfPageNumbersTool = () => {
               {job.processing ? 'Adding Numbers...' : 'Add Page Numbers & Export'}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -382,6 +517,7 @@ const PdfPageNumbersTool = () => {
             sizeBytes={job.snapshot.size}
             onReset={handleReset}
           />
+          <PdfOutputPreview blob={job.snapshot.blob} label="Numbered PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"

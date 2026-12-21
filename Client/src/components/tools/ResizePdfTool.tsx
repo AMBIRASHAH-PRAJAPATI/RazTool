@@ -9,7 +9,14 @@ import {
   computePdfResizePlacement,
   type StandardPdfPaper,
 } from '@/lib/pdfLibHelpers';
+import {
+  createInitialPdfPageScope,
+  resolvePdfPageScope,
+  type PdfPageScopeState,
+} from '@/lib/pdfPageRanges';
+import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
+import { PdfOutputPreview, PdfPageNavigator, PdfPageScopeSelector } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -18,24 +25,29 @@ import {
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
+  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
 const ResizePdfTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
   const [srcPagePt, setSrcPagePt] = useState({ w: 595, h: 842 });
+  const previewThumb = useObjectUrl();
   const [inspecting, setInspecting] = useState(false);
+  const [pageLoading, setPageLoading] = useState(false);
 
   const [paper, setPaper] = useState<StandardPdfPaper>('a4');
   const [orientation, setOrientation] = useState<'auto' | 'portrait' | 'landscape'>('auto');
   const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
   const [marginPt, setMarginPt] = useState(12);
+  const [pageScope, setPageScope] = useState<PdfPageScopeState>(() => createInitialPdfPageScope(1));
 
   const job = useToolJob<{ pageCount: number }>();
 
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${paper}:${orientation}:${fitMode}:${marginPt}`
+    ? `${sourceFile.name}:${sourceFile.size}:${paper}:${orientation}:${fitMode}:${marginPt}:${JSON.stringify(pageScope)}`
     : '';
 
   useEffect(() => {
@@ -52,16 +64,35 @@ const ResizePdfTool = () => {
     job.setError('');
     setInspecting(true);
     try {
-      const info = await renderSinglePdfPagePreview(file, 1, 160);
-      if (info.thumbUrl) URL.revokeObjectURL(info.thumbUrl);
+      const info = await renderSinglePdfPagePreview(file, 1, 480);
       job.clearResult();
       setSourceFile(file);
       setPageCount(info.pageCount);
+      setCurrentPage(1);
+      setPageScope(createInitialPdfPageScope(info.pageCount));
       setSrcPagePt({ w: info.widthPt, h: info.heightPt });
+      if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
+      else previewThumb.clear();
     } catch {
       job.setError(`"${file.name}" could not be read. Encrypted or corrupted PDFs must be unlocked first.`);
     } finally {
       setInspecting(false);
+    }
+  };
+
+  const handlePageChange = async (nextPage: number) => {
+    if (!sourceFile || pageCount <= 0) return;
+    const clamped = Math.max(1, Math.min(pageCount, nextPage));
+    setCurrentPage(clamped);
+    setPageLoading(true);
+    try {
+      const info = await renderSinglePdfPagePreview(sourceFile, clamped, 480);
+      setSrcPagePt({ w: info.widthPt, h: info.heightPt });
+      if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
+    } catch {
+      // Keep prior preview if transient decode error occurs.
+    } finally {
+      setPageLoading(false);
     }
   };
 
@@ -73,18 +104,25 @@ const ResizePdfTool = () => {
     fitMode,
     marginPt
   );
+  const resolvedScope = pageCount > 0 ? resolvePdfPageScope(pageScope, pageCount) : { pages: [] };
 
   const handleResize = async () => {
     if (!sourceFile) return;
+    const resolvedScope = resolvePdfPageScope(pageScope, pageCount);
+    if (resolvedScope.error) {
+      job.setError(resolvedScope.error);
+      return;
+    }
+    const targetSet = new Set(resolvedScope.pages);
     const base = stripExtension(sourceFile.name);
 
     await job.runJob({
       settingsKey,
       ext: 'pdf',
-      formatLabel: `PDF · ${paper.toUpperCase()} (${pageCount}p)`,
+      formatLabel: `PDF · ${paper.toUpperCase()} (${resolvedScope.pages.length}/${pageCount}p)`,
       filename: `${base}_${paper}.pdf`,
       verifyKind: 'pdf',
-      meta: { pageCount },
+      meta: { pageCount: resolvedScope.pages.length },
       execute: async ({ setStatus, setProgress, isCancelled }) => {
         setStatus('Resizing PDF pages losslessly...');
         setProgress(15);
@@ -95,29 +133,34 @@ const ResizePdfTool = () => {
 
         for (let i = 0; i < srcPages.length; i++) {
           if (isCancelled()) throw new Error('Cancelled');
-          const srcPage = srcPages[i];
-          const crop = srcPage.getCropBox();
-          const placement = computePdfResizePlacement(
-            crop.width,
-            crop.height,
-            paper,
-            orientation,
-            fitMode,
-            marginPt
-          );
-          const embedded = await outDoc.embedPage(srcPage, {
-            left: crop.x,
-            bottom: crop.y,
-            right: crop.x + crop.width,
-            top: crop.y + crop.height,
-          });
-          const outPage = outDoc.addPage([placement.targetW, placement.targetH]);
-          outPage.drawPage(embedded, {
-            x: placement.x,
-            y: placement.y,
-            width: placement.drawW,
-            height: placement.drawH,
-          });
+          if (!targetSet.has(i + 1)) {
+            const [copied] = await outDoc.copyPages(srcDoc, [i]);
+            outDoc.addPage(copied);
+          } else {
+            const srcPage = srcPages[i];
+            const crop = srcPage.getCropBox();
+            const placement = computePdfResizePlacement(
+              crop.width,
+              crop.height,
+              paper,
+              orientation,
+              fitMode,
+              marginPt
+            );
+            const embedded = await outDoc.embedPage(srcPage, {
+              left: crop.x,
+              bottom: crop.y,
+              right: crop.x + crop.width,
+              top: crop.y + crop.height,
+            });
+            const outPage = outDoc.addPage([placement.targetW, placement.targetH]);
+            outPage.drawPage(embedded, {
+              x: placement.x,
+              y: placement.y,
+              width: placement.drawW,
+              height: placement.drawH,
+            });
+          }
           setProgress(20 + Math.round(((i + 1) / srcPages.length) * 70));
         }
 
@@ -132,6 +175,7 @@ const ResizePdfTool = () => {
   const handleReset = () => {
     job.clearResult();
     job.setError('');
+    previewThumb.clear();
     setSourceFile(null);
     setPageCount(0);
   };
@@ -150,17 +194,62 @@ const ResizePdfTool = () => {
       )}
 
       {inspecting && <ProcessingStatusBar status="Reading PDF page dimensions..." progress={null} />}
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && pageCount > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
           <ImageFileHeader
             fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'} · Page 1: ${srcPagePt.w}×${srcPagePt.h} pt`}
+            metaText={`${formatBytes(sourceFile.size)} · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'} · Page ${currentPage}: ${srcPagePt.w}×${srcPagePt.h} pt`}
             onReset={handleReset}
             accept=".pdf,application/pdf"
             onFileSelected={handleFileSelected}
           />
+
+          {/* Live Target Sheet Fit / Fill Preview */}
+          {previewThumb.url && (() => {
+            const scale = 240 / Math.max(previewPlacement.targetW, previewPlacement.targetH);
+            const sheetW = Math.max(120, Math.round(previewPlacement.targetW * scale));
+            const sheetH = Math.max(120, Math.round(previewPlacement.targetH * scale));
+            const drawW = Math.round(previewPlacement.drawW * scale);
+            const drawH = Math.round(previewPlacement.drawH * scale);
+            const left = Math.round(previewPlacement.x * scale);
+            const bottom = Math.round(previewPlacement.y * scale);
+            return (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+                  <span>
+                    Target sheet preview ({paper.toUpperCase()} · {Math.round(previewPlacement.targetW)}×{Math.round(previewPlacement.targetH)} pt)
+                  </span>
+                  <PdfPageNavigator
+                    page={currentPage}
+                    pageCount={pageCount}
+                    loading={pageLoading}
+                    onChangePage={handlePageChange}
+                  />
+                </div>
+                <div className="flex justify-center bg-secondary/40 rounded-md p-4">
+                  <div
+                    style={{ width: `${sheetW}px`, height: `${sheetH}px` }}
+                    className="relative bg-white border border-border rounded shadow-sm overflow-hidden"
+                  >
+                    <img
+                      src={previewThumb.url}
+                      alt={`PDF page ${currentPage} resized preview`}
+                      style={{
+                        position: 'absolute',
+                        left: `${left}px`,
+                        bottom: `${bottom}px`,
+                        width: `${drawW}px`,
+                        height: `${drawH}px`,
+                        maxWidth: 'none',
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="space-y-4 p-4 rounded-md bg-background border border-border">
             <div className="space-y-1.5">
@@ -248,13 +337,24 @@ const ResizePdfTool = () => {
                 </div>
               )}
             </div>
+
+            <PdfPageScopeSelector
+              pageCount={pageCount}
+              scope={pageScope}
+              onChange={setPageScope}
+              onClearError={() => job.setError('')}
+            />
           </div>
+
+          {fitMode === 'cover' && (
+            <WarningBanner message="Fill page scales to cover the target sheet and crops overhanging edges — check the sheet preview above before exporting." />
+          )}
 
           <EstimatePanel
             items={[
               { label: 'Target sheet', value: `${Math.round(previewPlacement.targetW)}×${Math.round(previewPlacement.targetH)} pt` },
               { label: 'Paper', value: paper.toUpperCase() },
-              { label: 'Pages', value: `${pageCount}` },
+              { label: 'Target pages', value: `${resolvedScope.pages.length} of ${pageCount}` },
               { label: 'Mode', value: 'Lossless vector scale' },
             ]}
           />
@@ -262,7 +362,7 @@ const ResizePdfTool = () => {
           <div className="flex justify-end">
             <Button
               type="button"
-              disabled={job.processing}
+              disabled={job.processing || Boolean(resolvedScope.error)}
               onClick={handleResize}
               className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
@@ -270,6 +370,7 @@ const ResizePdfTool = () => {
               {job.processing ? 'Resizing PDF...' : `Resize PDF to ${paper.toUpperCase()}`}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -286,6 +387,7 @@ const ResizePdfTool = () => {
             sizeBytes={job.snapshot.size}
             onReset={handleReset}
           />
+          <PdfOutputPreview blob={job.snapshot.blob} label="Resized PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"

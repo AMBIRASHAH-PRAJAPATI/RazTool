@@ -1,13 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Download, ImagePlus, Stamp } from 'lucide-react';
+import { Download, ImagePlus, RotateCw, Stamp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { stripExtension, validateImageFile } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
-import { parsePageRanges } from '@/lib/pdfPageRanges';
+import {
+  createInitialPdfPageScope,
+  resolvePdfPageScope,
+  type PdfPageScopeState,
+} from '@/lib/pdfPageRanges';
 import { hexToPdfRgb } from '@/lib/pdfLibHelpers';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
+import { PdfOutputPreview, PdfPageNavigator, PdfPageScopeSelector } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -20,10 +25,24 @@ import {
 } from './ToolWorkspaceShell';
 
 type WatermarkType = 'text' | 'image';
-type WatermarkPlacement = 'diagonal' | 'tiled' | 'center' | 'bottom-right' | 'top-right';
-type PageScope = 'all' | 'range';
+type WatermarkPlacement = 'diagonal' | 'tiled' | 'center' | 'bottom-right' | 'top-right' | 'custom';
 
 const COLOR_SWATCHES = ['#141413', '#dc2626', '#2563eb', '#65a30d', '#ffffff'];
+const SNAP_ANGLES = [-180, -135, -90, -45, 0, 45, 90, 135, 180];
+
+function centeredRotatedOrigin(
+  cx: number,
+  cy: number,
+  boxW: number,
+  boxH: number,
+  angleDeg: number
+) {
+  const rad = (angleDeg * Math.PI) / 180;
+  return {
+    x: cx - (boxW / 2) * Math.cos(rad) + (boxH / 2) * Math.sin(rad),
+    y: cy - (boxW / 2) * Math.sin(rad) - (boxH / 2) * Math.cos(rad),
+  };
+}
 
 async function toPngBytes(file: File): Promise<Uint8Array> {
   if (file.type === 'image/png') {
@@ -54,30 +73,45 @@ async function toPngBytes(file: File): Promise<Uint8Array> {
 const WatermarkPdfTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
   const [pageSizePt, setPageSizePt] = useState({ w: 595, h: 842 });
   const previewThumb = useObjectUrl();
   const [inspecting, setInspecting] = useState(false);
+  const [pageLoading, setPageLoading] = useState(false);
 
   const [wmType, setWmType] = useState<WatermarkType>('text');
   const [wmText, setWmText] = useState('CONFIDENTIAL');
   const [placement, setPlacement] = useState<WatermarkPlacement>('diagonal');
+  const [posXPct, setPosXPct] = useState(50);
+  const [posYPct, setPosYPct] = useState(50);
   const [fontSize, setFontSize] = useState(44);
   const [opacityPct, setOpacityPct] = useState(32);
   const [colorHex, setColorHex] = useState('#141413');
   const [angleDeg, setAngleDeg] = useState(35);
+  const [boxPadX, setBoxPadX] = useState(6);
+  const [boxPadY, setBoxPadY] = useState(2);
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<
+    | { kind: 'move'; startClientX: number; startClientY: number; startX: number; startY: number }
+    | { kind: 'rotate'; centerX: number; centerY: number }
+    | { kind: 'corner'; startClientX: number; startClientY: number; startSize: number }
+    | { kind: 'expand-x'; startClientX: number; startPadX: number }
+    | { kind: 'expand-y'; startClientY: number; startPadY: number }
+    | null
+  >(null);
 
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const logoPreview = useObjectUrl();
   const [logoScalePct, setLogoScalePct] = useState(28);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [scope, setScope] = useState<PageScope>('all');
-  const [rangeText, setRangeText] = useState('');
+  const [pageScope, setPageScope] = useState<PdfPageScopeState>(() => createInitialPdfPageScope(1));
 
   const job = useToolJob<{ pageCount: number }>();
 
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${wmType}:${wmText}:${placement}:${fontSize}:${opacityPct}:${colorHex}:${angleDeg}:${logoFile?.name ?? ''}:${logoScalePct}:${scope}:${rangeText}`
+    ? `${sourceFile.name}:${sourceFile.size}:${wmType}:${wmText}:${placement}:${posXPct}:${posYPct}:${fontSize}:${opacityPct}:${colorHex}:${angleDeg}:${logoFile?.name ?? ''}:${logoScalePct}:${JSON.stringify(pageScope)}`
     : '';
 
   useEffect(() => {
@@ -98,8 +132,9 @@ const WatermarkPdfTool = () => {
       job.clearResult();
       setSourceFile(file);
       setPageCount(info.pageCount);
+      setCurrentPage(1);
       setPageSizePt({ w: info.widthPt, h: info.heightPt });
-      setRangeText(`1-${info.pageCount}`);
+      setPageScope(createInitialPdfPageScope(info.pageCount));
       if (info.thumbUrl) {
         previewThumb.setUrl(info.thumbUrl);
       } else {
@@ -109,6 +144,147 @@ const WatermarkPdfTool = () => {
       job.setError(`"${file.name}" could not be read. Encrypted or corrupted PDFs are not supported.`);
     } finally {
       setInspecting(false);
+    }
+  };
+
+  const handlePageChange = async (nextPage: number) => {
+    if (!sourceFile || pageCount <= 0) return;
+    const clamped = Math.max(1, Math.min(pageCount, nextPage));
+    setCurrentPage(clamped);
+    setPageLoading(true);
+    try {
+      const info = await renderSinglePdfPagePreview(sourceFile, clamped, 560);
+      setPageSizePt({ w: info.widthPt, h: info.heightPt });
+      if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
+    } catch {
+      // Keep prior preview if transient decode error occurs.
+    } finally {
+      setPageLoading(false);
+    }
+  };
+
+  const selectPlacementPreset = (pos: Exclude<WatermarkPlacement, 'custom'>) => {
+    setPlacement(pos);
+    if (pos === 'diagonal') {
+      setPosXPct(50);
+      setPosYPct(50);
+      if (angleDeg === 0) setAngleDeg(35);
+    } else if (pos === 'center') {
+      setPosXPct(50);
+      setPosYPct(50);
+      setAngleDeg(0);
+    } else if (pos === 'bottom-right') {
+      setPosXPct(78);
+      setPosYPct(86);
+      setAngleDeg(0);
+    } else if (pos === 'top-right') {
+      setPosXPct(78);
+      setPosYPct(14);
+      setAngleDeg(0);
+    } else if (pos === 'tiled') {
+      setPosXPct(50);
+      setPosYPct(50);
+      if (angleDeg === 0) setAngleDeg(35);
+    }
+  };
+
+  const beginStampMove = (e: PointerEvent<HTMLElement>) => {
+    if (placement === 'tiled') return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      kind: 'move',
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: posXPct,
+      startY: posYPct,
+    };
+  };
+
+  const beginStampRotate = (e: PointerEvent<HTMLElement>) => {
+    if (placement === 'tiled') return;
+    const el = stageRef.current;
+    if (!el) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = el.getBoundingClientRect();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      kind: 'rotate',
+      centerX: rect.left + (rect.width * posXPct) / 100,
+      centerY: rect.top + (rect.height * posYPct) / 100,
+    };
+  };
+
+  const beginStampCorner = (e: PointerEvent<HTMLElement>) => {
+    if (placement === 'tiled') return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      kind: 'corner',
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startSize: wmType === 'text' ? fontSize : logoScalePct,
+    };
+  };
+
+  const beginStampExpand = (axis: 'expand-x' | 'expand-y', e: PointerEvent<HTMLElement>) => {
+    if (placement === 'tiled') return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current =
+      axis === 'expand-x'
+        ? { kind: 'expand-x', startClientX: e.clientX, startPadX: boxPadX }
+        : { kind: 'expand-y', startClientY: e.clientY, startPadY: boxPadY };
+  };
+
+  const handleStampPointerMove = (e: PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    const el = stageRef.current;
+    if (!drag || !el) return;
+    if (drag.kind === 'move') {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dxPct = ((e.clientX - drag.startClientX) / rect.width) * 100;
+      const dyPct = ((e.clientY - drag.startClientY) / rect.height) * 100;
+      setPlacement('custom');
+      setPosXPct(Math.max(8, Math.min(92, Math.round(drag.startX + dxPct))));
+      setPosYPct(Math.max(8, Math.min(92, Math.round(drag.startY + dyPct))));
+    } else if (drag.kind === 'rotate') {
+      const dx = e.clientX - drag.centerX;
+      const dy = e.clientY - drag.centerY;
+      // Top handle starts at (0, -r) -> CCW PDF degrees matches (-atan2(dx, -dy))
+      let deg = Math.round((-Math.atan2(dx, -dy) * 180) / Math.PI);
+      const snapTarget = SNAP_ANGLES.find((a) => Math.abs(deg - a) <= 3);
+      if (snapTarget !== undefined) deg = snapTarget;
+      if (placement !== 'diagonal' && placement !== 'tiled') {
+        setPlacement('custom');
+      }
+      setAngleDeg(Math.max(-180, Math.min(180, deg)));
+    } else if (drag.kind === 'corner') {
+      const delta = (e.clientX - drag.startClientX + (e.clientY - drag.startClientY)) * 0.22;
+      if (wmType === 'text') {
+        setFontSize(Math.max(10, Math.min(96, Math.round(drag.startSize + delta))));
+      } else {
+        setLogoScalePct(Math.max(10, Math.min(80, Math.round(drag.startSize + delta))));
+      }
+    } else if (drag.kind === 'expand-x') {
+      const dx = (e.clientX - drag.startClientX) * 0.5;
+      setBoxPadX(Math.max(4, Math.min(80, Math.round(drag.startPadX + dx))));
+    } else if (drag.kind === 'expand-y') {
+      const dy = (e.clientY - drag.startClientY) * 0.5;
+      setBoxPadY(Math.max(2, Math.min(60, Math.round(drag.startPadY + dy))));
+    }
+  };
+
+  const handleStampPointerUp = (e: PointerEvent<HTMLElement>) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
     }
   };
 
@@ -124,6 +300,8 @@ const WatermarkPdfTool = () => {
     setWmType('image');
   };
 
+  const resolvedScope = pageCount > 0 ? resolvePdfPageScope(pageScope, pageCount) : { pages: [] };
+
   const handleApply = async () => {
     if (!sourceFile) return;
 
@@ -136,17 +314,12 @@ const WatermarkPdfTool = () => {
       return;
     }
 
-    let targetPages: number[] = [];
-    if (scope === 'all') {
-      targetPages = Array.from({ length: pageCount }, (_, i) => i + 1);
-    } else {
-      const parsed = parsePageRanges(rangeText, pageCount);
-      if (parsed.error) {
-        job.setError(parsed.error);
-        return;
-      }
-      targetPages = parsed.pages;
+    const parsed = resolvePdfPageScope(pageScope, pageCount);
+    if (parsed.error) {
+      job.setError(parsed.error);
+      return;
     }
+    const targetPages = parsed.pages;
 
     const base = stripExtension(sourceFile.name);
     await job.runJob({
@@ -164,8 +337,7 @@ const WatermarkPdfTool = () => {
         const doc = await PDFDocument.load(bytes);
 
         const opacity = Math.max(0.05, Math.min(1, opacityPct / 100));
-        const effAngle =
-          placement === 'diagonal' || placement === 'tiled' ? angleDeg : 0;
+        const effAngle = angleDeg;
 
         let textFont: Awaited<ReturnType<typeof doc.embedFont>> | null = null;
         let embeddedImg: Awaited<ReturnType<typeof doc.embedPng>> | null = null;
@@ -196,14 +368,16 @@ const WatermarkPdfTool = () => {
           if (wmType === 'text' && textFont) {
             const label = wmText.trim();
             const textW = textFont.widthOfTextAtSize(label, fontSize);
+            const textH = fontSize * 0.72;
             if (placement === 'tiled') {
-              const stepX = Math.max(textW + 60, w * 0.45);
+              const stepX = Math.max(textW + 44, w * 0.42);
               const stepY = Math.max(fontSize * 3, h * 0.28);
-              for (let py = stepY * 0.4; py < h; py += stepY) {
-                for (let px = 24; px < w; px += stepX) {
+              for (let py = stepY * 0.5; py < h - stepY * 0.25; py += stepY) {
+                for (let px = stepX * 0.5; px < w - stepX * 0.2; px += stepX) {
+                  const pt = centeredRotatedOrigin(originX + px, originY + py, textW, textH, effAngle);
                   page.drawText(label, {
-                    x: originX + px,
-                    y: originY + py,
+                    x: pt.x,
+                    y: pt.y,
                     size: fontSize,
                     font: textFont,
                     color: textColor,
@@ -213,22 +387,19 @@ const WatermarkPdfTool = () => {
                 }
               }
             } else {
-              let x = originX + (w - textW) / 2;
-              let y = originY + (h - fontSize * 0.7) / 2;
-              if (placement === 'diagonal') {
-                const rad = (effAngle * Math.PI) / 180;
-                x = originX + w / 2 - (textW / 2) * Math.cos(rad);
-                y = originY + h / 2 - (textW / 2) * Math.sin(rad);
-              } else if (placement === 'bottom-right') {
-                x = originX + Math.max(24, w - textW - 28);
-                y = originY + 28;
+              let cx = originX + (w * posXPct) / 100;
+              let cy = originY + h * (1 - posYPct / 100);
+              if (placement === 'bottom-right') {
+                cx = originX + Math.max(24 + textW / 2, w - textW / 2 - 28);
+                cy = originY + 28 + textH / 2;
               } else if (placement === 'top-right') {
-                x = originX + Math.max(24, w - textW - 28);
-                y = originY + Math.max(24, h - fontSize - 24);
+                cx = originX + Math.max(24 + textW / 2, w - textW / 2 - 28);
+                cy = originY + Math.max(24 + textH / 2, h - textH / 2 - 24);
               }
+              const pt = centeredRotatedOrigin(cx, cy, textW, textH, effAngle);
               page.drawText(label, {
-                x,
-                y,
+                x: pt.x,
+                y: pt.y,
                 size: fontSize,
                 font: textFont,
                 color: textColor,
@@ -240,13 +411,14 @@ const WatermarkPdfTool = () => {
             const drawW = Math.max(24, (w * logoScalePct) / 100);
             const drawH = drawW * (embeddedImg.height / Math.max(1, embeddedImg.width));
             if (placement === 'tiled') {
-              const stepX = Math.max(drawW + 48, w * 0.45);
-              const stepY = Math.max(drawH + 48, h * 0.3);
-              for (let py = 36; py < h; py += stepY) {
-                for (let px = 36; px < w; px += stepX) {
+              const stepX = Math.max(drawW + 44, w * 0.42);
+              const stepY = Math.max(drawH + 44, h * 0.3);
+              for (let py = stepY * 0.5; py < h - stepY * 0.25; py += stepY) {
+                for (let px = stepX * 0.5; px < w - stepX * 0.2; px += stepX) {
+                  const pt = centeredRotatedOrigin(originX + px, originY + py, drawW, drawH, effAngle);
                   page.drawImage(embeddedImg, {
-                    x: originX + px,
-                    y: originY + py,
+                    x: pt.x,
+                    y: pt.y,
                     width: drawW,
                     height: drawH,
                     opacity,
@@ -255,18 +427,19 @@ const WatermarkPdfTool = () => {
                 }
               }
             } else {
-              let x = originX + (w - drawW) / 2;
-              let y = originY + (h - drawH) / 2;
+              let cx = originX + (w * posXPct) / 100;
+              let cy = originY + h * (1 - posYPct / 100);
               if (placement === 'bottom-right') {
-                x = originX + Math.max(20, w - drawW - 24);
-                y = originY + 24;
+                cx = originX + Math.max(20 + drawW / 2, w - drawW / 2 - 24);
+                cy = originY + 24 + drawH / 2;
               } else if (placement === 'top-right') {
-                x = originX + Math.max(20, w - drawW - 24);
-                y = originY + Math.max(20, h - drawH - 24);
+                cx = originX + Math.max(20 + drawW / 2, w - drawW / 2 - 24);
+                cy = originY + Math.max(20 + drawH / 2, h - drawH / 2 - 24);
               }
+              const pt = centeredRotatedOrigin(cx, cy, drawW, drawH, effAngle);
               page.drawImage(embeddedImg, {
-                x,
-                y,
+                x: pt.x,
+                y: pt.y,
                 width: drawW,
                 height: drawH,
                 opacity,
@@ -312,7 +485,7 @@ const WatermarkPdfTool = () => {
       )}
 
       {inspecting && <ProcessingStatusBar status="Rendering page 1 preview..." progress={null} />}
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && pageCount > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -324,61 +497,157 @@ const WatermarkPdfTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          {/* Live Page 1 Watermark Preview */}
-          {previewThumb.url && (
-            <div className="flex justify-center bg-secondary/40 rounded-md p-4">
-              <div className="relative inline-block max-w-[300px] border border-border rounded overflow-hidden bg-white shadow-sm select-none">
-                <img
-                  src={previewThumb.url}
-                  alt="PDF page 1 watermark preview"
-                  className="w-full h-auto block"
-                />
-                <div
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute inset-0 flex overflow-hidden p-4 ${
-                    placement === 'bottom-right'
-                      ? 'items-end justify-end'
-                      : placement === 'top-right'
-                        ? 'items-start justify-end'
-                        : 'items-center justify-center'
-                  }`}
-                >
-                  {wmType === 'text' ? (
-                    <span
-                      style={{
-                        color: colorHex,
-                        opacity: opacityPct / 100,
-                        fontSize: `${previewFontPx}px`,
-                        transform:
-                          placement === 'diagonal' || placement === 'tiled'
-                            ? `rotate(${-angleDeg}deg)`
-                            : undefined,
-                      }}
-                      className="font-sans font-bold tracking-tight whitespace-nowrap"
-                    >
-                      {wmText || 'WATERMARK'}
-                    </span>
-                  ) : (
-                    logoPreview.url && (
-                      <img
-                        src={logoPreview.url}
-                        alt=""
+          {/* Interactive Page Preview + Stamp Move/Rotate */}
+          {previewThumb.url && (() => {
+            const currentInRange = resolvedScope.pages.includes(currentPage);
+
+            return (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+                  <span>
+                    {placement === 'tiled'
+                      ? 'Tiled grid across page'
+                      : 'Drag box to move · corner scales text/logo · edges expand box'}
+                    {!currentInRange && ` · Page ${currentPage} not in selected target pages`}
+                  </span>
+                  <PdfPageNavigator
+                    page={currentPage}
+                    pageCount={pageCount}
+                    loading={pageLoading}
+                    onChangePage={handlePageChange}
+                  />
+                </div>
+
+                <div className="flex justify-center bg-secondary/40 rounded-md p-4">
+                  <div
+                    ref={stageRef}
+                    className="relative inline-block max-w-[340px] border border-border rounded overflow-hidden bg-white shadow-sm select-none touch-none"
+                  >
+                    <img
+                      src={previewThumb.url}
+                      alt={`PDF page ${currentPage} watermark preview`}
+                      className="max-h-[420px] max-w-full w-auto block"
+                    />
+                    {placement === 'tiled' ? (
+                      <div
+                        aria-hidden="true"
+                        style={{ opacity: currentInRange ? opacityPct / 100 : 0.15 }}
+                        className="pointer-events-none absolute inset-3 grid grid-cols-2 grid-rows-3 place-items-center overflow-hidden"
+                      >
+                        {Array.from({ length: 6 }).map((_, cellIdx) => (
+                          <div
+                            key={cellIdx}
+                            style={{ transform: `rotate(${-angleDeg}deg)` }}
+                            className="flex items-center justify-center"
+                          >
+                            {wmType === 'text' ? (
+                              <span
+                                style={{ color: colorHex, fontSize: `${Math.max(9, Math.round(previewFontPx * 0.72))}px` }}
+                                className="font-sans font-bold tracking-tight whitespace-nowrap"
+                              >
+                                {wmText || 'WATERMARK'}
+                              </span>
+                            ) : (
+                              logoPreview.url && (
+                                <img
+                                  src={logoPreview.url}
+                                  alt=""
+                                  style={{ width: `${Math.max(24, logoScalePct * 0.6)}px` }}
+                                  className="h-auto object-contain"
+                                />
+                              )
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Drag to reposition watermark"
+                        onPointerDown={beginStampMove}
+                        onPointerMove={handleStampPointerMove}
+                        onPointerUp={handleStampPointerUp}
+                        onPointerCancel={handleStampPointerUp}
                         style={{
-                          width: `${logoScalePct}%`,
-                          opacity: opacityPct / 100,
-                          transform:
-                            placement === 'diagonal' || placement === 'tiled'
-                              ? `rotate(${-angleDeg}deg)`
-                              : undefined,
+                          left: `${posXPct}%`,
+                          top: `${posYPct}%`,
+                          padding: `${boxPadY}px ${boxPadX}px`,
+                          transform: `translate(-50%, -50%) rotate(${-angleDeg}deg)`,
+                          width: wmType === 'image' ? `${logoScalePct}%` : undefined,
                         }}
-                        className="h-auto object-contain"
-                      />
-                    )
-                  )}
+                        className="absolute cursor-grab active:cursor-grabbing border-2 border-dashed border-primary rounded flex items-center justify-center touch-none"
+                      >
+                        <button
+                          type="button"
+                          aria-label={`Rotate watermark (${angleDeg}°)`}
+                          onPointerDown={beginStampRotate}
+                          onPointerMove={handleStampPointerMove}
+                          onPointerUp={handleStampPointerUp}
+                          onPointerCancel={handleStampPointerUp}
+                          className="absolute -top-8 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-primary text-primary-foreground border border-foreground shadow flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+                          title={`Rotate watermark (${angleDeg}°)`}
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                        </button>
+                        <span
+                          role="slider"
+                          aria-label="Expand watermark box width"
+                          onPointerDown={(e) => beginStampExpand('expand-x', e)}
+                          onPointerMove={handleStampPointerMove}
+                          onPointerUp={handleStampPointerUp}
+                          onPointerCancel={handleStampPointerUp}
+                          className="absolute top-1/2 -right-2 -translate-y-1/2 w-3.5 h-5 rounded-sm bg-card border-2 border-foreground shadow cursor-ew-resize touch-none"
+                          title="Drag horizontally to expand box width"
+                        />
+                        <span
+                          role="slider"
+                          aria-label="Expand watermark box height"
+                          onPointerDown={(e) => beginStampExpand('expand-y', e)}
+                          onPointerMove={handleStampPointerMove}
+                          onPointerUp={handleStampPointerUp}
+                          onPointerCancel={handleStampPointerUp}
+                          className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-3.5 rounded-sm bg-card border-2 border-foreground shadow cursor-ns-resize touch-none"
+                          title="Drag vertically to expand box height"
+                        />
+                        <span
+                          role="slider"
+                          aria-label="Resize watermark content"
+                          onPointerDown={beginStampCorner}
+                          onPointerMove={handleStampPointerMove}
+                          onPointerUp={handleStampPointerUp}
+                          onPointerCancel={handleStampPointerUp}
+                          className="absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-primary border-2 border-foreground shadow cursor-nwse-resize touch-none"
+                          title="Drag corner to resize text/logo"
+                        />
+                        {wmType === 'text' ? (
+                          <span
+                            style={{
+                              color: colorHex,
+                              opacity: currentInRange ? opacityPct / 100 : 0.25,
+                              fontSize: `${previewFontPx}px`,
+                            }}
+                            className="font-sans font-bold tracking-tight whitespace-nowrap pointer-events-none"
+                          >
+                            {wmText || 'WATERMARK'}
+                          </span>
+                        ) : (
+                          logoPreview.url && (
+                            <img
+                              src={logoPreview.url}
+                              alt=""
+                              style={{ opacity: currentInRange ? opacityPct / 100 : 0.25 }}
+                              className="w-full h-auto object-contain pointer-events-none"
+                            />
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Watermark Type & Controls */}
           <div className="space-y-4 p-4 rounded-md bg-background border border-border">
@@ -488,7 +757,7 @@ const WatermarkPdfTool = () => {
                     key={pos.id}
                     type="button"
                     aria-pressed={placement === pos.id}
-                    onClick={() => setPlacement(pos.id)}
+                    onClick={() => selectPlacementPreset(pos.id)}
                     className={`min-h-[38px] px-2.5 text-xs font-mono rounded border transition-colors ${
                       placement === pos.id
                         ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
@@ -510,8 +779,8 @@ const WatermarkPdfTool = () => {
                   </div>
                   <input
                     type="range"
-                    min={14}
-                    max={72}
+                    min={10}
+                    max={96}
                     value={fontSize}
                     onChange={(e) => setFontSize(parseInt(e.target.value, 10))}
                     className="w-full accent-lime-600 cursor-pointer"
@@ -526,7 +795,7 @@ const WatermarkPdfTool = () => {
                   <input
                     type="range"
                     min={10}
-                    max={65}
+                    max={80}
                     value={logoScalePct}
                     onChange={(e) => setLogoScalePct(parseInt(e.target.value, 10))}
                     className="w-full accent-lime-600 cursor-pointer"
@@ -549,61 +818,34 @@ const WatermarkPdfTool = () => {
                 />
               </div>
 
-              {(placement === 'diagonal' || placement === 'tiled') && (
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">Angle</span>
-                    <span className="font-semibold">{angleDeg}°</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-60}
-                    max={60}
-                    step={5}
-                    value={angleDeg}
-                    onChange={(e) => setAngleDeg(parseInt(e.target.value, 10))}
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs font-mono">
+                  <span className="text-muted-foreground">Angle</span>
+                  <span className="font-semibold">{angleDeg}°</span>
                 </div>
-              )}
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={5}
+                  value={angleDeg}
+                  onChange={(e) => setAngleDeg(parseInt(e.target.value, 10))}
+                  className="w-full accent-lime-600 cursor-pointer"
+                />
+              </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-2 border-t border-border/60">
-              <div className="inline-flex rounded-md border border-border bg-card p-1 shrink-0">
-                {([
-                  { id: 'all', label: `All pages (${pageCount})` },
-                  { id: 'range', label: 'Page range' },
-                ] as const).map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    aria-pressed={scope === s.id}
-                    onClick={() => setScope(s.id)}
-                    className={`min-h-[36px] px-3 text-xs font-mono rounded-sm transition-colors ${
-                      scope === s.id
-                        ? 'bg-accent text-accent-foreground font-semibold'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-              {scope === 'range' && (
-                <input
-                  type="text"
-                  value={rangeText}
-                  onChange={(e) => setRangeText(e.target.value)}
-                  placeholder={`e.g. 1-3, ${pageCount}`}
-                  className="flex-1 h-10 px-3 text-xs font-mono bg-card border border-border rounded-md"
-                />
-              )}
-            </div>
+            <PdfPageScopeSelector
+              pageCount={pageCount}
+              scope={pageScope}
+              onChange={setPageScope}
+              onClearError={() => job.setError('')}
+            />
           </div>
 
           <EstimatePanel
             items={[
-              { label: 'Total pages', value: `${pageCount}` },
+              { label: 'Target pages', value: `${resolvedScope.pages.length} of ${pageCount}` },
               { label: 'Watermark', value: wmType === 'text' ? `"${wmText.slice(0, 14) || 'Text'}"` : logoFile?.name || 'Image' },
               { label: 'Placement', value: placement },
               { label: 'Output', value: 'Lossless PDF' },
@@ -613,7 +855,7 @@ const WatermarkPdfTool = () => {
           <div className="flex justify-end">
             <Button
               type="button"
-              disabled={job.processing}
+              disabled={job.processing || Boolean(resolvedScope.error)}
               onClick={handleApply}
               className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
@@ -621,6 +863,7 @@ const WatermarkPdfTool = () => {
               {job.processing ? 'Stamping PDF...' : 'Watermark & Export PDF'}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -641,6 +884,7 @@ const WatermarkPdfTool = () => {
             sizeBytes={job.snapshot.size}
             onReset={handleReset}
           />
+          <PdfOutputPreview blob={job.snapshot.blob} label="Watermarked PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"
