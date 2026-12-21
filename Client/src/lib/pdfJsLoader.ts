@@ -88,3 +88,56 @@ export async function renderPdfThumbnails(
     await loadingTask?.destroy();
   }
 }
+
+export interface SinglePdfPreviewInfo {
+  pageCount: number;
+  widthPt: number;
+  heightPt: number;
+  thumbUrl: string;
+}
+
+/**
+ * Inspect PDF page count + page dimensions and render a single preview thumbnail
+ * cleanly without rasterizing all pages (used by Watermark, Page Numbers, and Crop PDF).
+ */
+export async function renderSinglePdfPagePreview(
+  file: File,
+  pageNum = 1,
+  maxSide = 560
+): Promise<SinglePdfPreviewInfo> {
+  let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null;
+  try {
+    const data = new Uint8Array(await file.arrayBuffer());
+    const pdfjs = await loadPdfJs();
+    loadingTask = pdfjs.getDocument({ data });
+    const doc = await loadingTask.promise;
+    const safePage = Math.max(1, Math.min(pageNum, doc.numPages));
+    const page = await doc.getPage(safePage);
+    const rawVp = page.getViewport({ scale: 1 });
+    const scale = Math.min(2, maxSide / Math.max(rawVp.width, rawVp.height));
+    const vp = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(vp.width));
+    canvas.height = Math.max(1, Math.round(vp.height));
+    const ctx = canvas.getContext('2d');
+    let thumbUrl = '';
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
+      const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.84));
+      if (blob) thumbUrl = URL.createObjectURL(blob);
+    }
+    page.cleanup();
+
+    return {
+      pageCount: doc.numPages,
+      widthPt: Math.round(rawVp.width),
+      heightPt: Math.round(rawVp.height),
+      thumbUrl,
+    };
+  } finally {
+    await loadingTask?.destroy();
+  }
+}

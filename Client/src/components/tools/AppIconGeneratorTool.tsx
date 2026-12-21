@@ -1,0 +1,425 @@
+import { useEffect, useState } from 'react';
+import { Download, PackageCheck, Sparkles } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  canvasToBlob,
+  createOutputCanvas,
+  downloadBlob,
+  loadImageElement,
+  stripExtension,
+  validateImageFile,
+} from '@/lib/imageUtils';
+import { buildZipBlob } from '@/lib/zipBuilder';
+import { useObjectUrl } from '@/lib/useObjectUrl';
+import {
+  EstimatePanel,
+  ImageFileHeader,
+  MediaDropzone,
+  ToolErrorBanner,
+  WarningBanner,
+  formatBytes,
+} from './ToolWorkspaceShell';
+
+interface IconTarget {
+  filename: string;
+  size: number;
+  label: string;
+  forceSquare?: boolean;
+}
+
+const ICON_TARGETS: IconTarget[] = [
+  { filename: 'favicon-16x16.png', size: 16, label: 'Browser Tab 16px' },
+  { filename: 'favicon-32x32.png', size: 32, label: 'Favicon 32px' },
+  { filename: 'apple-touch-icon.png', size: 180, label: 'Apple Touch 180px' },
+  { filename: 'icon-192.png', size: 192, label: 'PWA 192px' },
+  { filename: 'icon-512.png', size: 512, label: 'PWA 512px' },
+  { filename: 'icon-maskable-512.png', size: 512, label: 'Maskable 512px', forceSquare: true },
+];
+
+interface GeneratedIcon {
+  filename: string;
+  size: number;
+  label: string;
+  blob: Blob;
+  url: string;
+}
+
+function drawRoundedClip(ctx: CanvasRenderingContext2D, size: number, radiusPx: number) {
+  ctx.beginPath();
+  ctx.moveTo(radiusPx, 0);
+  ctx.lineTo(size - radiusPx, 0);
+  ctx.quadraticCurveTo(size, 0, size, radiusPx);
+  ctx.lineTo(size, size - radiusPx);
+  ctx.quadraticCurveTo(size, size, size - radiusPx, size);
+  ctx.lineTo(radiusPx, size);
+  ctx.quadraticCurveTo(0, size, 0, size - radiusPx);
+  ctx.lineTo(0, radiusPx);
+  ctx.quadraticCurveTo(0, 0, radiusPx, 0);
+  ctx.closePath();
+}
+
+const AppIconGeneratorTool = () => {
+  const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const [dims, setDims] = useState({ w: 0, h: 0 });
+  const previewUrl = useObjectUrl();
+
+  const [bgMode, setBgMode] = useState<'transparent' | 'solid'>('transparent');
+  const [bgHex, setBgHex] = useState('#141413');
+  const [paddingPct, setPaddingPct] = useState(8);
+  const [radiusPct, setRadiusPct] = useState(18);
+  const [appName, setAppName] = useState('My App');
+
+  const [icons, setIcons] = useState<GeneratedIcon[]>([]);
+  const [zipBlob, setZipBlob] = useState<Blob | null>(null);
+  const [completedKey, setCompletedKey] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState('');
+
+  const revokeGenerated = (list: GeneratedIcon[]) => {
+    list.forEach((it) => URL.revokeObjectURL(it.url));
+  };
+
+  useEffect(() => {
+    return () => {
+      revokeGenerated(icons);
+    };
+  }, [icons]);
+
+  const settingsKey = sourceFile
+    ? `${sourceFile.name}:${sourceFile.size}:${bgMode}:${bgHex}:${paddingPct}:${radiusPct}:${appName}`
+    : '';
+  const isStale = Boolean(zipBlob && completedKey && settingsKey !== completedKey);
+
+  const handleFileSelected = async (file: File) => {
+    const err = validateImageFile(file);
+    if (err) {
+      setError(`"${file.name}": ${err}`);
+      return;
+    }
+    try {
+      const { img, url } = await loadImageElement(file);
+      revokeGenerated(icons);
+      setIcons([]);
+      setZipBlob(null);
+      setCompletedKey('');
+      setError('');
+      setSourceFile(file);
+      setDims({ w: img.naturalWidth, h: img.naturalHeight });
+      previewUrl.setUrl(url);
+    } catch {
+      setError(`Could not decode "${file.name}". Try PNG, SVG, JPG, or WebP.`);
+    }
+  };
+
+  const handleGenerate = async () => {
+    if (!sourceFile) return;
+    setGenerating(true);
+    setError('');
+    revokeGenerated(icons);
+    setIcons([]);
+    setZipBlob(null);
+
+    try {
+      const { img, url } = await loadImageElement(sourceFile);
+      const nextIcons: GeneratedIcon[] = [];
+
+      try {
+        for (const target of ICON_TARGETS) {
+          const s = target.size;
+          const { canvas, ctx } = createOutputCanvas(s, s, false);
+          const pad = Math.round((s * (target.forceSquare ? Math.max(12, paddingPct) : paddingPct)) / 100);
+          const r = target.forceSquare ? 0 : Math.round((s * radiusPct) / 100);
+
+          if (r > 0 && bgMode === 'solid') {
+            ctx.save();
+            drawRoundedClip(ctx, s, r);
+            ctx.clip();
+          }
+
+          if (bgMode === 'solid' || target.forceSquare) {
+            ctx.fillStyle = bgMode === 'solid' ? bgHex : '#ffffff';
+            ctx.fillRect(0, 0, s, s);
+          }
+
+          const inner = Math.max(4, s - pad * 2);
+          const scale = Math.min(inner / Math.max(1, img.naturalWidth), inner / Math.max(1, img.naturalHeight));
+          const dw = img.naturalWidth * scale;
+          const dh = img.naturalHeight * scale;
+          const dx = (s - dw) / 2;
+          const dy = (s - dh) / 2;
+
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, dx, dy, dw, dh);
+
+          if (r > 0 && bgMode === 'solid') {
+            ctx.restore();
+          }
+
+          const blob = await canvasToBlob(canvas, 'image/png');
+          nextIcons.push({
+            filename: target.filename,
+            size: s,
+            label: target.label,
+            blob,
+            url: URL.createObjectURL(blob),
+          });
+        }
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+
+      const manifestJson = JSON.stringify(
+        {
+          name: appName.trim() || stripExtension(sourceFile.name),
+          short_name: (appName.trim() || stripExtension(sourceFile.name)).slice(0, 14),
+          icons: [
+            { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+            { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+            { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
+        },
+        null,
+        2
+      );
+
+      const zipEntries = [
+        ...nextIcons.map((item) => ({ name: item.filename, blob: item.blob })),
+        {
+          name: 'site.webmanifest',
+          blob: new Blob([manifestJson], { type: 'application/manifest+json' }),
+        },
+      ];
+
+      setIcons(nextIcons);
+      setZipBlob(await buildZipBlob(zipEntries));
+      setCompletedKey(settingsKey);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Icon pack generation failed.');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleReset = () => {
+    revokeGenerated(icons);
+    setIcons([]);
+    setZipBlob(null);
+    setCompletedKey('');
+    previewUrl.clear();
+    setSourceFile(null);
+    setDims({ w: 0, h: 0 });
+    setError('');
+  };
+
+  return (
+    <div className="space-y-5">
+      {!sourceFile && (
+        <MediaDropzone
+          kind="image"
+          accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
+          title="Drop a logo or square graphic to build a full Favicon + PWA icon ZIP"
+          formatsLabel="PNG, SVG, JPG, WebP · Exports 16px to 512px PNGs + webmanifest"
+          maxSizeLabel="Recommended source: 512×512 px or SVG"
+          onFileSelected={handleFileSelected}
+        />
+      )}
+
+      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+
+      {sourceFile && previewUrl.url && (
+        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
+          <ImageFileHeader
+            fileName={sourceFile.name}
+            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
+            onReset={handleReset}
+            accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
+            onFileSelected={handleFileSelected}
+          />
+
+          {Math.min(dims.w, dims.h) > 0 && Math.min(dims.w, dims.h) < 256 && (
+            <WarningBanner message="Source image is smaller than 256 px — larger 512 px PWA icons may look slightly soft. Upload a higher-res PNG or SVG for razor-sharp icons." />
+          )}
+
+          {/* Live Adaptive Preview */}
+          <div className="flex flex-wrap items-center justify-center gap-6 p-5 rounded-md bg-secondary/40">
+            {[96, 48, 32].map((sz) => (
+              <div key={sz} className="flex flex-col items-center gap-1.5">
+                <div
+                  style={{
+                    width: `${sz}px`,
+                    height: `${sz}px`,
+                    borderRadius: bgMode === 'solid' ? `${Math.round((sz * radiusPct) / 100)}px` : '8px',
+                    backgroundColor: bgMode === 'solid' ? bgHex : 'transparent',
+                    padding: `${Math.max(2, Math.round((sz * paddingPct) / 100))}px`,
+                  }}
+                  className="border border-border/70 flex items-center justify-center overflow-hidden shadow-xs"
+                >
+                  <img src={previewUrl.url} alt="" className="w-full h-full object-contain" />
+                </div>
+                <span className="text-[10px] font-mono text-muted-foreground">{sz}px</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-4 p-4 rounded-md bg-background border border-border">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <span className="text-xs font-mono text-muted-foreground block">Background</span>
+                <div className="grid grid-cols-2 gap-1 rounded border border-border bg-card p-1">
+                  {([
+                    { id: 'transparent', label: 'Transparent' },
+                    { id: 'solid', label: 'Solid Color' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={bgMode === opt.id}
+                      onClick={() => setBgMode(opt.id)}
+                      className={`min-h-[38px] text-xs font-mono rounded-sm transition-colors ${
+                        bgMode === opt.id
+                          ? 'bg-primary text-primary-foreground font-semibold'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-mono text-muted-foreground block">App Name (for site.webmanifest)</label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={appName}
+                  onChange={(e) => setAppName(e.target.value)}
+                  className="w-full h-10 px-3 text-sm bg-card border border-border rounded-md"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+              {bgMode === 'solid' && (
+                <div className="flex items-center gap-2 text-xs font-mono">
+                  <input
+                    type="color"
+                    aria-label="Icon background color"
+                    value={bgHex}
+                    onChange={(e) => setBgHex(e.target.value)}
+                    className="h-9 w-11 p-0.5 bg-card border border-border rounded cursor-pointer"
+                  />
+                  <span>Bg {bgHex.toUpperCase()}</span>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-xs font-mono">
+                  <span className="text-muted-foreground">Padding</span>
+                  <span className="font-semibold">{paddingPct}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={24}
+                  value={paddingPct}
+                  onChange={(e) => setPaddingPct(parseInt(e.target.value, 10))}
+                  className="w-full accent-lime-600 cursor-pointer"
+                />
+              </div>
+
+              {bgMode === 'solid' && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs font-mono">
+                    <span className="text-muted-foreground">Corner radius</span>
+                    <span className="font-semibold">{radiusPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={50}
+                    value={radiusPct}
+                    onChange={(e) => setRadiusPct(parseInt(e.target.value, 10))}
+                    className="w-full accent-lime-600 cursor-pointer"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <EstimatePanel
+            items={[
+              { label: 'PNG sizes', value: '16, 32, 180, 192, 512px' },
+              { label: 'Extras', value: 'Maskable + webmanifest' },
+              { label: 'Background', value: bgMode === 'solid' ? bgHex.toUpperCase() : 'Transparent' },
+              { label: 'Export', value: 'ZIP Bundle' },
+            ]}
+          />
+
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              disabled={generating}
+              onClick={handleGenerate}
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+            >
+              <Sparkles className="w-4 h-4 mr-1.5" />
+              {generating ? 'Building Icon Pack...' : 'Generate Icon Pack (ZIP)'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {isStale && (
+        <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 text-xs font-mono text-amber-900 dark:text-amber-200">
+          Settings changed — generate again to update the icon pack.
+        </div>
+      )}
+
+      {zipBlob && !isStale && icons.length > 0 && sourceFile && (
+        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
+            <span className="text-sm font-semibold text-foreground">
+              Ready: 6 PNG Icons + site.webmanifest
+            </span>
+            <Button
+              type="button"
+              onClick={() => downloadBlob(zipBlob, `${stripExtension(sourceFile.name)}_icons.zip`)}
+              className="min-h-[42px] bg-foreground text-background hover:opacity-90"
+            >
+              <PackageCheck className="w-4 h-4 mr-1.5" />
+              Download All ZIP ({formatBytes(zipBlob.size)})
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {icons.map((icon) => (
+              <div key={icon.filename} className="border border-border rounded-md p-3 bg-background flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img src={icon.url} alt="" className="w-9 h-9 rounded border border-border object-contain bg-card shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-mono font-semibold truncate">{icon.filename}</div>
+                    <div className="text-[10px] font-mono text-muted-foreground">{icon.label}</div>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Download ${icon.filename}`}
+                  onClick={() => downloadBlob(icon.blob, icon.filename)}
+                  className="shrink-0 w-9 h-9 p-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default AppIconGeneratorTool;

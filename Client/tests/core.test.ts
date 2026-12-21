@@ -15,6 +15,14 @@ import {
   findBlobUnderTargetBytes,
 } from '../src/lib/targetSizeSearch.ts';
 import { formatPageListCompact, moveArrayItem, parsePageRanges, swapArrayItems } from '../src/lib/pdfPageRanges.ts';
+import {
+  computePdfCropMarginsBox,
+  computePdfPageNumberCoords,
+  computePdfResizePlacement,
+  formatPageNumberLabel,
+  hexToPdfRgb,
+  joinPdfTextItems,
+} from '../src/lib/pdfLibHelpers.ts';
 import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
 import {
   buildColorKeyAlphaMask,
@@ -53,7 +61,7 @@ test('tool registry has unique ids/slugs, valid metadata, and matches toolDetail
   }
 
   assert.equal(summary.localCount, MEDIA_TOOLS.filter((t) => t.processingMode === 'browser').length);
-  assert.ok(summary.localCount >= 41, `Expected at least 41 local browser tools, got ${summary.localCount}`);
+  assert.ok(summary.localCount >= 57, `Expected at least 57 local browser tools, got ${summary.localCount}`);
 
   const imageIds = MEDIA_TOOLS.filter((t) => t.category === 'image').map((t) => t.id);
   assert.deepEqual(
@@ -277,4 +285,58 @@ test('high-intent conversion SEO keywords map to target catalog tools', () => {
   assert.ok(byId.get('pdf-to-image')?.keywords?.includes('pdf to png'));
   assert.ok(byId.get('image-cropper')?.keywords?.includes('passport size photo maker'));
   assert.ok(byId.get('image-background')?.keywords?.includes('background remover'));
+  assert.ok(byId.get('watermark-pdf')?.keywords?.includes('watermark pdf'));
+  assert.ok(byId.get('pdf-page-numbers')?.keywords?.includes('add page numbers to pdf'));
+  assert.ok(byId.get('crop-pdf')?.keywords?.includes('crop pdf'));
+  assert.ok(byId.get('pdf-to-text')?.keywords?.includes('pdf to text'));
+  assert.ok(byId.get('pdf-metadata')?.keywords?.includes('pdf metadata editor'));
+  assert.ok(byId.get('unlock-pdf')?.keywords?.includes('unlock pdf'));
+  assert.ok(byId.get('sign-pdf')?.keywords?.includes('sign pdf'));
+  assert.ok(byId.get('resize-pdf')?.keywords?.includes('resize pdf'));
+  assert.ok(byId.get('pdf-grayscale')?.keywords?.includes('grayscale pdf'));
+  assert.ok(byId.get('flatten-pdf')?.keywords?.includes('flatten pdf'));
+  assert.ok(byId.get('pdf-extract-images')?.keywords?.includes('extract images from pdf'));
+  assert.ok(byId.get('audio-denoise')?.keywords?.includes('audio noise reducer'));
+  assert.ok(byId.get('audio-reverse')?.keywords?.includes('reverse audio'));
+  assert.ok(byId.get('video-loop-reverse')?.keywords?.includes('loop video'));
+  assert.ok(byId.get('app-icon-generator')?.keywords?.includes('favicon generator'));
+  assert.ok(byId.get('qr-code')?.keywords?.includes('qr code generator'));
+});
+
+test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB hex, and text join', () => {
+  assert.deepEqual(hexToPdfRgb('#ffffff'), { r: 1, g: 1, b: 1 });
+  assert.equal(formatPageNumberLabel(2, 10, 'of', 'Draft'), 'Draft 2 of 10');
+  assert.equal(formatPageNumberLabel(1, 5, 'page'), 'Page 1 of 5');
+
+  const centered = computePdfPageNumberCoords(600, 800, 'bottom-center', 24, 40, 11);
+  assert.deepEqual(centered, { x: 280, y: 24 });
+
+  const topRight = computePdfPageNumberCoords(600, 800, 'top-right', 20, 50, 12);
+  assert.equal(topRight.x, 530);
+  assert.ok(topRight.y > 760);
+
+  // Bottom-left origin: bottom trim raises y, top+bottom together reduce height
+  const cropBox = computePdfCropMarginsBox(0, 0, 500, 1000, {
+    top: 10,
+    right: 10,
+    bottom: 20,
+    left: 10,
+  });
+  assert.deepEqual(cropBox, { x: 50, y: 200, width: 400, height: 700 });
+
+  const joined = joinPdfTextItems([
+    { str: 'Hello', transform: [1, 0, 0, 1, 10, 700] },
+    { str: 'World', transform: [1, 0, 0, 1, 45, 700] },
+    { str: 'Line 2', transform: [1, 0, 0, 1, 10, 680] },
+  ]);
+  assert.equal(joined, 'Hello World\nLine 2');
+
+  const a4Portrait = computePdfResizePlacement(1000, 500, 'a4', 'portrait', 'contain', 12);
+  assert.equal(a4Portrait.targetW, 595.28);
+  assert.equal(a4Portrait.targetH, 841.89);
+  assert.ok(a4Portrait.drawW <= 595.28 - 24);
+
+  const a4AutoLandscape = computePdfResizePlacement(1000, 500, 'a4', 'auto', 'contain', 12);
+  assert.equal(a4AutoLandscape.targetW, 841.89);
+  assert.equal(a4AutoLandscape.targetH, 595.28);
 });
