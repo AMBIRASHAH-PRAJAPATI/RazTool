@@ -18,7 +18,7 @@ export function meta() {
 
 const CATEGORY_ORDER: ToolCategory[] = ['audio', 'video', 'image', 'pdf', 'utilities'];
 const REPO_ISSUES_URL = 'https://github.com/AMBIRASHAH-PRAJAPATI/RazTool/issues';
-const LAST_UPDATED = '20 December 2026';
+const LAST_UPDATED = '22 December 2026';
 
 function LegalPage() {
   const { localCount, byCategory, platformTools } = getRegistrySummary();
@@ -75,7 +75,7 @@ function LegalPage() {
             <strong>Third-party engine &amp; font requests:</strong> FFmpeg.wasm tools download the WebAssembly engine core from public CDNs (jsDelivr with unpkg fallback, or a configured self-hosted base URL), and Background Remover loads MediaPipe Vision WASM + the Selfie Segmenter model from jsDelivr / Google Cloud Storage on first use — your media files themselves are never sent to those CDNs. Web fonts may be requested from Google Fonts depending on your browser cache.
           </li>
           <li>
-            <strong>Cookies &amp; local storage:</strong> RazTool stores only UI preferences (theme mode and starred favourite tools) in your browser&apos;s <code className="font-mono">localStorage</code>. No user accounts, advertising cookies, or tracking analytics are used.
+            <strong>Cookies &amp; local storage:</strong> RazTool stores only UI preferences (theme mode, starred favourite tools, and recently used tools) in your browser&apos;s <code className="font-mono">localStorage</code>. No user accounts, advertising cookies, or tracking analytics are used.
           </li>
         </ul>
       </section>

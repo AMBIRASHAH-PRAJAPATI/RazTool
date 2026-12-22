@@ -400,4 +400,19 @@ test('pdf page scopes and zero-margin page numbers validate bounds cleanly', () 
   assert.ok(jobSrc.includes('prevSyncedKeyRef.current !== nextKey'));
   const wmSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/WatermarkPdfTool.tsx'), 'utf8');
   assert.ok(wmSrc.includes('PdfPageScopeSelector'));
+
+  const bySlug = new Map(MEDIA_TOOLS.map((t) => [t.slug, t]));
+  for (const t of MEDIA_TOOLS) {
+    const outLower = t.outputs.map((o) => o.toLowerCase());
+    assert.equal(new Set(outLower).size, outLower.length, `${t.slug} has duplicate outputs`);
+    const inLower = t.inputs.map((i) => i.toLowerCase());
+    assert.equal(new Set(inLower).size, inLower.length, `${t.slug} has duplicate inputs`);
+  }
+  assert.ok(bySlug.get('qr-code')?.inputs.includes('GIF'));
+  assert.deepEqual(bySlug.get('qr-code')?.outputs, ['PNG', 'SVG', 'Copy']);
+  assert.ok(bySlug.get('watermark-pdf')?.inputs.includes('WebP'));
+  assert.ok(bySlug.get('sign-pdf')?.inputs.includes('WebP'));
+  assert.ok(bySlug.get('reorder-pdf')?.limitations.join(' ').includes('80 pages'));
+  assert.ok(!bySlug.get('pdf-page-numbers')?.steps.join(' ').includes('Start on page'));
+  assert.ok(!bySlug.get('video-merger')?.limitations.join(' ').includes('Video only (mute)'));
 });

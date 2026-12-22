@@ -462,7 +462,7 @@ const QrCodeTool = () => {
 
               <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-md bg-background border border-border text-xs font-mono">
                 <span className="text-muted-foreground truncate">
-                  {logoFile ? `Center logo: ${logoFile.name}` : 'Optional center logo (PNG/JPG)'}
+                  {logoFile ? `Center logo: ${logoFile.name}` : 'Optional center logo (PNG/JPG/WebP)'}
                 </span>
                 <input
                   ref={logoInputRef}
@@ -537,11 +537,11 @@ const QrCodeTool = () => {
       ) : (
         <div className="space-y-5">
           {!scanFile && (
-            <MediaDropzone
+              <MediaDropzone
               kind="image"
               accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
               title="Drop a QR code screenshot or photo to decode locally"
-              formatsLabel="PNG, JPG, WebP · Decodes URLs, Wi-Fi & text inside browser"
+              formatsLabel="PNG, JPG, WebP, GIF · Decodes URLs, Wi-Fi & text inside browser"
               onFileSelected={handleScanFile}
             />
           )}
