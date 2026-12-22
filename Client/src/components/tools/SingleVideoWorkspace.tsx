@@ -49,6 +49,15 @@ interface SingleVideoWorkspaceProps {
     outputFormat: VideoOutputFormat;
     meta: LoadedVideoMeta;
   }) => string[];
+  /** Optional custom multi-pass FFmpeg execution (overrides single-pass `buildFFmpegArgs`). */
+  executeCustom?: (ctx: {
+    inputFile: File;
+    meta: LoadedVideoMeta;
+    outputFormat: VideoOutputFormat;
+    setStatus: (text: string) => void;
+    setProgress: (pct: number | null) => void;
+    isCancelled: () => boolean;
+  }) => Promise<Blob>;
   renderPreviewOverlay?: (meta: LoadedVideoMeta) => React.ReactNode;
   renderControls: (ctx: {
     meta: LoadedVideoMeta;
@@ -72,6 +81,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
   onVideoLoaded,
   onResetSettings,
   buildFFmpegArgs,
+  executeCustom,
   renderPreviewOverlay,
   renderControls,
 }) => {
@@ -142,16 +152,25 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
       filename: `${base}_${outputSuffix}.${outMeta.ext}`,
       verifyKind: 'video',
       meta: { format: outputFormat },
-      execute: ({ setStatus, setProgress }) =>
-        runFFmpegJob({
-          inputFile: meta.file,
-          inputName,
-          outputName,
-          outputMime: outMeta.mime,
-          args,
-          onProgress: setProgress,
-          onStatus: setStatus,
-        }),
+      execute: ({ setStatus, setProgress, isCancelled }) =>
+        executeCustom
+          ? executeCustom({
+              inputFile: meta.file,
+              meta,
+              outputFormat,
+              setStatus,
+              setProgress,
+              isCancelled,
+            })
+          : runFFmpegJob({
+              inputFile: meta.file,
+              inputName,
+              outputName,
+              outputMime: outMeta.mime,
+              args,
+              onProgress: setProgress,
+              onStatus: setStatus,
+            }),
     });
   };
 
@@ -182,7 +201,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
         />
       )}
 
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && previewUrlMgr.url && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -249,6 +268,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
               </Button>
             </div>
           )}
+          {sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 

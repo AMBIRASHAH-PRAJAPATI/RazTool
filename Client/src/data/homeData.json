@@ -2,11 +2,11 @@
   "faqs": [
     {
       "question": "Are my files uploaded to a server?",
-      "answer": "Not for browser-based tools. All 57 audio, video, image, PDF, QR, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, MediaPipe Vision, and FFmpeg.wasm. Only platform URL utilities (/youtube and /instagram) use a stateless server relay."
+      "answer": "Not for the 57 browser-based tools. All 57 audio, video, image, PDF, QR, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, MediaPipe Vision, QR decoders, and FFmpeg.wasm. Only the 2 platform URL utilities (/youtube and /instagram, 59 tools total) use a stateless server relay."
     },
     {
       "question": "Which audio, video, image, and PDF formats are supported?",
-      "answer": "Browser tools support MP3, WAV, AAC, M4A, OGG, FLAC for audio; MP4, WebM, MOV, MKV, GIF for video; PNG, JPG, WebP, SVG, BMP for images (including PNG/JPG/WebP conversion and Passport cropping); and full PDF creation, compression, PDF-to-image export, merge, split, and page reordering."
+      "answer": "Browser tools support MP3, WAV, AAC, M4A, OGG, FLAC for audio; MP4, WebM, MOV, MKV, GIF for video; PNG, JPG, WebP, SVG, BMP (plus favicon/PWA PNG+ZIP packs and PNG/SVG QR exports) for images; and PDF creation, compression, signing, resizing, grayscale/B&W, cropping, flattening, metadata editing, text/image extraction, merge, split, and reorder."
     },
     {
       "question": "Is there a file size limit?",
@@ -91,14 +91,14 @@
     },
     {
       "title": "Video Tools",
-      "subtitle": "Mute tracks, trim clips, change speed, compress, resize, crop, convert formats, and build GIFs.",
+      "subtitle": "Mute tracks, trim clips, loop/boomerang/reverse, change speed, compress, resize, crop, convert formats, and build GIFs.",
       "formats": ["MP4", "WEBM", "MOV", "GIF"],
       "icon": "film",
       "to": "/tools?category=video"
     },
     {
       "title": "Image Tools",
-      "subtitle": "Crop (including Passport 35×45mm & 2×2 in), compress to KB, remove backgrounds, convert PNG/JPG/WebP, combine & upscale.",
+      "subtitle": "Crop (including Passport 35×45mm & 2×2 in), compress to KB, remove backgrounds, convert PNG/JPG/WebP, combine, upscale & app icons.",
       "formats": ["PNG", "JPG", "WEBP", "ZIP"],
       "icon": "fileImage",
       "to": "/tools?category=image"
@@ -106,7 +106,7 @@
     {
       "title": "PDF & Utilities",
       "subtitle": "Sign, resize, grayscale, flatten, extract images/text, JPG/PNG to PDF, PDF to JPG/PNG, compress, merge, split, swap, watermark, page numbers, crop & unlock PDFs, plus QR codes.",
-      "formats": ["PDF", "PNG", "JPG", "TXT"],
+      "formats": ["PDF", "PNG", "SVG", "ZIP"],
       "icon": "fileText",
       "to": "/tools?category=pdf"
     }
@@ -114,7 +114,7 @@
   "howItWorks": [
     { "num": "01", "title": "Choose a tool", "desc": "Pick any audio, video, image, PDF, or URL utility from the directory with no sign-up." },
     { "num": "02", "title": "Add file or link", "desc": "Drop a local media file into your browser or paste a supported link." },
-    { "num": "03", "title": "Adjust & preview", "desc": "Tune crop boxes, background cutouts, trim handles, or compression targets live." },
-    { "num": "04", "title": "Export result", "desc": "Save your processed file or ZIP directly with object URLs cleaned up afterward." }
+    { "num": "03", "title": "Adjust & preview", "desc": "Tune crop boxes, signatures, watermarks, background cutouts, trim handles, or compression targets live." },
+    { "num": "04", "title": "Export result", "desc": "Inspect your output preview and download processed files or ZIPs with object URLs cleaned up afterward." }
   ]
 }

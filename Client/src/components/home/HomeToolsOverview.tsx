@@ -115,25 +115,27 @@ export default function HomeToolsOverview() {
                 to={cat.to}
                 className="group flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 hover:bg-secondary/50 transition-colors"
               >
-                <div className="flex items-start sm:items-center gap-4">
+                <div className="flex items-start sm:items-center gap-4 min-w-0 flex-1">
                   <div className="w-10 h-10 rounded-md bg-secondary border border-border flex items-center justify-center shrink-0">
                     <Icon className="w-5 h-5 text-foreground" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="font-display text-lg font-bold text-foreground">{cat.title}</h3>
                     <p className="text-sm text-muted-foreground mt-0.5">{cat.subtitle}</p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {cat.formats.map((fmt) => (
-                    <span
-                      key={fmt}
-                      className="px-2.5 py-1 text-xs font-mono bg-background border border-border rounded text-foreground"
-                    >
-                      {fmt}
-                    </span>
-                  ))}
-                  <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:translate-x-1 transition-transform ml-1" />
+                <div className="flex items-center justify-between md:justify-end gap-2 shrink-0">
+                  <div className="flex flex-wrap md:justify-end md:max-w-[230px] xl:max-w-none xl:flex-nowrap items-center gap-2">
+                    {cat.formats.map((fmt) => (
+                      <span
+                        key={fmt}
+                        className="px-2.5 py-1 text-xs font-mono bg-background border border-border rounded text-foreground whitespace-nowrap"
+                      >
+                        {fmt}
+                      </span>
+                    ))}
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:translate-x-1 transition-transform ml-1 shrink-0" />
                 </div>
               </Link>
             );

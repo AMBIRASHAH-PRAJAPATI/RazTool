@@ -126,7 +126,12 @@ function ToolDetailPage() {
   }
 
   const workspace = renderWorkspace(tool.slug);
-  const relatedTools = MEDIA_TOOLS.filter((t) => t.category === tool.category && t.slug !== tool.slug).slice(0, 3);
+  const relatedTools = tool.relatedSlugs?.length
+    ? tool.relatedSlugs
+        .map((slug) => MEDIA_TOOLS.find((t) => t.slug === slug))
+        .filter((t): t is NonNullable<typeof t> => Boolean(t && t.slug !== tool.slug))
+        .slice(0, 3)
+    : MEDIA_TOOLS.filter((t) => t.category === tool.category && t.slug !== tool.slug).slice(0, 3);
   const toolUrl = `${SITE_URL}${withTrailingSlash(`/tools/${tool.slug}`)}`;
   const structuredData = {
     '@context': 'https://schema.org',

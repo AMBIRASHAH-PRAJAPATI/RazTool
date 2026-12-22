@@ -101,3 +101,41 @@ export function moveArrayItem<T>(list: T[], fromIndex: number, toIndex: number):
   copy.splice(toIndex, 0, item);
   return copy;
 }
+
+export type PdfPageScopeMode = 'all' | 'selected' | 'custom';
+
+export interface PdfPageScopeState {
+  mode: PdfPageScopeMode;
+  selectedPages: number[];
+  customText: string;
+}
+
+export function createInitialPdfPageScope(pageCount: number): PdfPageScopeState {
+  const safeCount = Math.max(1, pageCount);
+  return {
+    mode: 'all',
+    selectedPages: [],
+    customText: `1-${safeCount}`,
+  };
+}
+
+/** Resolve all/custom-pills/page-range PDF page scopes with strict bounds validation. */
+export function resolvePdfPageScope(
+  scope: PdfPageScopeState,
+  pageCount: number
+): { pages: number[]; error?: string } {
+  const safeCount = Math.max(1, pageCount);
+  if (scope.mode === 'all') {
+    return { pages: Array.from({ length: safeCount }, (_, i) => i + 1) };
+  }
+  if (scope.mode === 'selected') {
+    const valid = [...new Set(scope.selectedPages)]
+      .filter((p) => Number.isInteger(p) && p >= 1 && p <= safeCount)
+      .sort((a, b) => a - b);
+    if (valid.length === 0) {
+      return { pages: [], error: 'Tap at least one page number below to select it.' };
+    }
+    return { pages: valid };
+  }
+  return parsePageRanges(scope.customText, safeCount);
+}

@@ -279,8 +279,6 @@ const QrCodeTool = () => {
 
       {tab === 'create' ? (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
-
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
             {([
               { id: 'url', label: 'URL / Link' },
@@ -373,32 +371,37 @@ const QrCodeTool = () => {
               )}
 
               {kind === 'email' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-mono text-muted-foreground block">Email address</label>
-                    <input
-                      type="email"
-                      value={emailAddr}
-                      onChange={(e) => setEmailAddr(e.target.value)}
-                      placeholder="hello@example.com"
-                      className="w-full h-10 px-3 text-sm font-mono bg-background border border-border rounded-md"
-                    />
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-xs font-mono text-muted-foreground block">Email address</label>
+                      <input
+                        type="email"
+                        value={emailAddr}
+                        onChange={(e) => setEmailAddr(e.target.value)}
+                        placeholder="hello@example.com"
+                        className="w-full h-10 px-3 text-sm font-mono bg-background border border-border rounded-md"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-mono text-muted-foreground block">Subject (optional)</label>
+                      <input
+                        type="text"
+                        value={emailSubj}
+                        onChange={(e) => setEmailSubj(e.target.value)}
+                        placeholder="Quick question"
+                        className="w-full h-10 px-3 text-sm font-mono bg-background border border-border rounded-md"
+                      />
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-mono text-muted-foreground block">Subject (optional)</label>
-                    <input
-                      type="text"
-                      value={emailSubj}
-                      onChange={(e) => setEmailSubj(e.target.value)}
-                      placeholder="Quick question"
-                      className="w-full h-10 px-3 text-sm font-mono bg-background border border-border rounded-md"
-                    />
-                  </div>
+                  <p className="text-[11px] font-mono text-muted-foreground">
+                    Generates a standard <code className="text-foreground">mailto:</code> link. Built-in phone camera apps open Mail/Gmail directly; Google Lens may treat the domain as a website link when a subject query is included.
+                  </p>
                 </div>
               )}
 
               {kind === 'phone' && (
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <label className="text-xs font-mono text-muted-foreground block">Phone number</label>
                   <input
                     type="tel"
@@ -407,6 +410,9 @@ const QrCodeTool = () => {
                     placeholder="+91 98765 43210"
                     className="w-full h-10 px-3 text-sm font-mono bg-background border border-border rounded-md"
                   />
+                  <p className="text-[11px] font-mono text-muted-foreground">
+                    Include your country code with <strong className="text-foreground">+</strong> (e.g. <code className="text-foreground">+91 9876543210</code> or <code className="text-foreground">+1 5551234567</code>) so Google Lens and phone cameras recognize it as a callable number.
+                  </p>
                 </div>
               )}
 
@@ -456,7 +462,7 @@ const QrCodeTool = () => {
 
               <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-md bg-background border border-border text-xs font-mono">
                 <span className="text-muted-foreground truncate">
-                  {logoFile ? `Center logo: ${logoFile.name}` : 'Optional center logo (PNG/JPG)'}
+                  {logoFile ? `Center logo: ${logoFile.name}` : 'Optional center logo (PNG/JPG/WebP)'}
                 </span>
                 <input
                   ref={logoInputRef}
@@ -526,15 +532,16 @@ const QrCodeTool = () => {
               Download Vector SVG
             </Button>
           </div>
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
       ) : (
         <div className="space-y-5">
           {!scanFile && (
-            <MediaDropzone
+              <MediaDropzone
               kind="image"
               accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
               title="Drop a QR code screenshot or photo to decode locally"
-              formatsLabel="PNG, JPG, WebP · Decodes URLs, Wi-Fi & text inside browser"
+              formatsLabel="PNG, JPG, WebP, GIF · Decodes URLs, Wi-Fi & text inside browser"
               onFileSelected={handleScanFile}
             />
           )}

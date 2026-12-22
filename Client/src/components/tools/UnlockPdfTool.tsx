@@ -6,6 +6,7 @@ import { stripExtension } from '@/lib/imageUtils';
 import { assemblePdfFromJpegPages, type PdfPageImage } from '@/lib/pdfBuilder';
 import { loadPdfJs, MAX_PDF_PAGES, validatePdfFile } from '@/lib/pdfJsLoader';
 import { useToolJob } from '@/lib/useToolJob';
+import { PdfOutputPreview } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -191,7 +192,7 @@ const UnlockPdfTool = () => {
       )}
 
       {checking && <ProcessingStatusBar status="Inspecting PDF encryption..." progress={null} />}
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && isEncrypted !== null && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -259,16 +260,20 @@ const UnlockPdfTool = () => {
                 </div>
               </div>
               <p className="text-[11px] font-mono text-muted-foreground">
-                Note: The existing password must be known. Unlocked pages are re-saved without encryption so the file opens freely everywhere.
+                Note: The existing password must be known so your browser can decrypt and remove the lock.
               </p>
             </div>
+          )}
+
+          {isEncrypted && (
+            <WarningBanner message="Pages are rebuilt as images without encryption — embedded text won't be selectable and file size may grow significantly." />
           )}
 
           <EstimatePanel
             items={[
               { label: 'Encryption', value: isEncrypted ? 'Protected (Password)' : 'None' },
-              { label: 'Clarity', value: isEncrypted ? (qualityMode === 'print' ? '2× Crisp' : '1.5× Compact') : 'Lossless copy' },
-              { label: 'Max pages', value: `${MAX_PDF_PAGES} pages` },
+              { label: 'Clarity', value: isEncrypted ? (qualityMode === 'print' ? '2× Image' : '1.5× Image') : 'Original vectors kept' },
+              { label: 'Text layer', value: isEncrypted ? 'Image pages (non-selectable)' : 'Preserved' },
               { label: 'Output', value: 'Unlocked PDF' },
             ]}
           />
@@ -284,6 +289,7 @@ const UnlockPdfTool = () => {
               {job.processing ? 'Unlocking PDF...' : 'Unlock & Export PDF'}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -304,6 +310,7 @@ const UnlockPdfTool = () => {
             sizeBytes={job.snapshot.size}
             onReset={handleReset}
           />
+          <PdfOutputPreview blob={job.snapshot.blob} label="Unlocked PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"

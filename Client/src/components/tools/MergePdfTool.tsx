@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { MAX_MEDIA_FILE_BYTES } from '@/lib/audioUtils';
 import { validatePdfFile } from '@/lib/pdfJsLoader';
 import { useToolJob } from '@/lib/useToolJob';
+import { PdfOutputPreview } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ProcessingStatusBar,
@@ -191,7 +192,7 @@ const MergePdfTool = () => {
         />
       </div>
 
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {pdfs.length === 0 && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {pdfs.length > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-4">
@@ -278,6 +279,7 @@ const MergePdfTool = () => {
               {job.processing ? 'Merging PDFs...' : `Merge ${pdfs.length} PDFs (${totalPages}p)`}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -298,6 +300,7 @@ const MergePdfTool = () => {
             sizeBytes={job.snapshot.size}
             onReset={handleReset}
           />
+          <PdfOutputPreview blob={job.snapshot.blob} label="Merged PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"

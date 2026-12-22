@@ -6,6 +6,7 @@ import { stripExtension } from '@/lib/imageUtils';
 import { assemblePdfFromJpegPages, type PdfPageImage } from '@/lib/pdfBuilder';
 import { loadPdfJs, MAX_PDF_PAGES, validatePdfFile } from '@/lib/pdfJsLoader';
 import { useToolJob } from '@/lib/useToolJob';
+import { PdfOutputPreview } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -14,6 +15,7 @@ import {
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
+  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -170,7 +172,7 @@ const FlattenPdfTool = () => {
       )}
 
       {inspecting && <ProcessingStatusBar status="Scanning PDF form fields..." progress={null} />}
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && pageCount > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -197,7 +199,7 @@ const FlattenPdfTool = () => {
               >
                 <span className="block font-semibold">Flatten Form Fields (Lossless)</span>
                 <span className="block text-[11px] opacity-80 mt-0.5">
-                  Locks fillable AcroForm inputs into crisp vector text ({fieldCount} detected)
+                  Locks fillable form inputs into static vector text ({fieldCount} detected); markup annotations stay editable
                 </span>
               </button>
 
@@ -213,18 +215,22 @@ const FlattenPdfTool = () => {
               >
                 <span className="block font-semibold">Visual Read-Only Flatten (2× DPI)</span>
                 <span className="block text-[11px] opacity-80 mt-0.5">
-                  Bakes annotations, comments, signatures &amp; layers into flat pages
+                  Renders pages into non-editable images with highlights and signatures baked in
                 </span>
               </button>
             </div>
           </div>
 
+          {mode === 'visual' && (
+            <WarningBanner message="Visual flatten converts pages into images — text won't be selectable, file size may grow significantly, and pop-up sticky-note text is removed." />
+          )}
+
           <EstimatePanel
             items={[
               { label: 'Pages', value: `${pageCount}` },
               { label: 'Form fields', value: `${fieldCount}` },
-              { label: 'Method', value: mode === 'form' ? 'Vector form flatten' : 'Visual 2× flatten' },
-              { label: 'Result', value: 'Non-editable PDF' },
+              { label: 'Method', value: mode === 'form' ? 'Vector form flatten' : 'Image raster flatten (2×)' },
+              { label: 'Text layer', value: mode === 'form' ? 'Preserved (selectable)' : 'Image pages (non-selectable)' },
             ]}
           />
 
@@ -239,6 +245,7 @@ const FlattenPdfTool = () => {
               {job.processing ? 'Flattening...' : 'Flatten & Export PDF'}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -255,6 +262,7 @@ const FlattenPdfTool = () => {
             sizeBytes={job.snapshot.size}
             onReset={handleReset}
           />
+          <PdfOutputPreview blob={job.snapshot.blob} label="Flattened PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"

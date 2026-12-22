@@ -5,6 +5,7 @@ import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import { MAX_PDF_PAGES, renderPdfThumbnails, validatePdfFile } from '@/lib/pdfJsLoader';
 import { formatPageListCompact, parsePageRanges } from '@/lib/pdfPageRanges';
 import { buildZipBlob } from '@/lib/zipBuilder';
+import { PdfOutputPreview } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -299,7 +300,7 @@ const SplitPdfTool = () => {
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {!sourceFile && error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
 
       {sourceFile && pages.length > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -324,7 +325,17 @@ const SplitPdfTool = () => {
                   type="text"
                   disabled={processing}
                   value={rangeDraft}
-                  onChange={(e) => setRangeDraft(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setRangeDraft(nextVal);
+                    setError('');
+                    if (nextVal.trim()) {
+                      const live = parsePageRanges(nextVal, pages.length);
+                      setRangeNote(live.error ?? '');
+                    } else {
+                      setRangeNote('Select at least 1 page to export.');
+                    }
+                  }}
                   onBlur={(e) => commitRangeDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -333,7 +344,10 @@ const SplitPdfTool = () => {
                     }
                   }}
                   placeholder={`1-${pages.length}`}
-                  className="w-full h-10 px-3 text-xs font-mono bg-card border border-border rounded-md"
+                  aria-invalid={Boolean(rangeNote)}
+                  className={`w-full h-10 px-3 text-xs font-mono bg-card border rounded-md ${
+                    rangeNote ? 'border-destructive' : 'border-border'
+                  }`}
                 />
               </div>
 
@@ -372,7 +386,9 @@ const SplitPdfTool = () => {
               </div>
             </div>
             {rangeNote && (
-              <p className="text-xs font-mono text-amber-800 dark:text-amber-300">{rangeNote}</p>
+              <p role="alert" className="text-xs font-mono font-medium text-destructive bg-destructive/10 border border-destructive/30 rounded px-2.5 py-1.5">
+                {rangeNote}
+              </p>
             )}
           </div>
 
@@ -506,6 +522,7 @@ const SplitPdfTool = () => {
                   : `Split ${selectedPages.length} ${selectedPages.length === 1 ? 'Page' : 'Pages'} (ZIP)`}
             </Button>
           </div>
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
       )}
 
@@ -529,6 +546,7 @@ const SplitPdfTool = () => {
             sizeBytes={singleBlob.size}
             onReset={handleReset}
           />
+          <PdfOutputPreview blob={singleBlob} label="Split PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"

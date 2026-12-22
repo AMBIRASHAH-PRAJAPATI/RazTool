@@ -5,9 +5,15 @@ import { Button } from '@/components/ui/button';
 import { stripExtension } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
 import { computePdfCropMarginsBox, type PdfCropMarginsPct } from '@/lib/pdfLibHelpers';
-import { parsePageRanges } from '@/lib/pdfPageRanges';
+import {
+  createInitialPdfPageScope,
+  resolvePdfPageScope,
+  type PdfPageScopeState,
+} from '@/lib/pdfPageRanges';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
+import CropCanvasOverlay from './CropCanvas';
+import { PdfOutputPreview, PdfPageNavigator, PdfPageScopeSelector } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -29,9 +35,11 @@ const MARGIN_PRESETS: { label: string; margins: PdfCropMarginsPct }[] = [
 const CropPdfTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [pageCount, setPageCount] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
   const [pageSizePt, setPageSizePt] = useState({ w: 595, h: 842 });
   const previewThumb = useObjectUrl();
   const [inspecting, setInspecting] = useState(false);
+  const [pageLoading, setPageLoading] = useState(false);
 
   const [margins, setMargins] = useState<PdfCropMarginsPct>({
     top: 5,
@@ -39,13 +47,12 @@ const CropPdfTool = () => {
     bottom: 5,
     left: 5,
   });
-  const [scope, setScope] = useState<'all' | 'range'>('all');
-  const [rangeText, setRangeText] = useState('');
+  const [pageScope, setPageScope] = useState<PdfPageScopeState>(() => createInitialPdfPageScope(1));
 
   const job = useToolJob<{ croppedCount: number }>();
 
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${margins.top}:${margins.right}:${margins.bottom}:${margins.left}:${scope}:${rangeText}`
+    ? `${sourceFile.name}:${sourceFile.size}:${margins.top}:${margins.right}:${margins.bottom}:${margins.left}:${JSON.stringify(pageScope)}`
     : '';
 
   useEffect(() => {
@@ -66,8 +73,9 @@ const CropPdfTool = () => {
       job.clearResult();
       setSourceFile(file);
       setPageCount(info.pageCount);
+      setCurrentPage(1);
       setPageSizePt({ w: info.widthPt, h: info.heightPt });
-      setRangeText(`1-${info.pageCount}`);
+      setPageScope(createInitialPdfPageScope(info.pageCount));
       if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
       else previewThumb.clear();
     } catch {
@@ -77,22 +85,35 @@ const CropPdfTool = () => {
     }
   };
 
+  const handlePageChange = async (nextPage: number) => {
+    if (!sourceFile || pageCount <= 0) return;
+    const clamped = Math.max(1, Math.min(pageCount, nextPage));
+    setCurrentPage(clamped);
+    setPageLoading(true);
+    try {
+      const info = await renderSinglePdfPagePreview(sourceFile, clamped, 560);
+      setPageSizePt({ w: info.widthPt, h: info.heightPt });
+      if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
+    } catch {
+      // Keep prior preview if transient decode error occurs.
+    } finally {
+      setPageLoading(false);
+    }
+  };
+
   const previewCropPt = computePdfCropMarginsBox(0, 0, pageSizePt.w, pageSizePt.h, margins);
+
+  const resolvedScope = pageCount > 0 ? resolvePdfPageScope(pageScope, pageCount) : { pages: [] };
 
   const handleCrop = async () => {
     if (!sourceFile) return;
 
-    let targetPages: number[] = [];
-    if (scope === 'all') {
-      targetPages = Array.from({ length: pageCount }, (_, i) => i + 1);
-    } else {
-      const parsed = parsePageRanges(rangeText, pageCount);
-      if (parsed.error) {
-        job.setError(parsed.error);
-        return;
-      }
-      targetPages = parsed.pages;
+    const parsed = resolvePdfPageScope(pageScope, pageCount);
+    if (parsed.error) {
+      job.setError(parsed.error);
+      return;
     }
+    const targetPages = parsed.pages;
 
     const base = stripExtension(sourceFile.name);
     await job.runJob({
@@ -152,7 +173,7 @@ const CropPdfTool = () => {
       )}
 
       {inspecting && <ProcessingStatusBar status="Rendering page 1 preview..." progress={null} />}
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && pageCount > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -165,40 +186,44 @@ const CropPdfTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          {/* Live Margin Crop Overlay Preview */}
+          {/* Interactive Draggable Margin Crop Overlay + Page Navigation */}
           {previewThumb.url && (
-            <div className="flex justify-center bg-secondary/40 rounded-md p-4">
-              <div className="relative inline-block max-w-[300px] border border-border rounded overflow-hidden bg-white shadow-sm">
-                <img src={previewThumb.url} alt="PDF crop margin preview" className="w-full h-auto block" />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0"
-                >
-                  {/* Shaded trimmed margins */}
-                  <div
-                    className="absolute top-0 left-0 right-0 bg-black/40"
-                    style={{ height: `${margins.top}%` }}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+                <span>Drag crop handles on the page or tune sliders below</span>
+                <PdfPageNavigator
+                  page={currentPage}
+                  pageCount={pageCount}
+                  loading={pageLoading}
+                  onChangePage={handlePageChange}
+                />
+              </div>
+              <div className="flex justify-center bg-secondary/40 rounded-md p-4">
+                <div className="relative inline-block max-w-[360px] border border-border rounded overflow-hidden bg-white shadow-sm select-none">
+                  <img
+                    src={previewThumb.url}
+                    alt={`PDF page ${currentPage} crop preview`}
+                    className="max-h-[400px] max-w-full w-auto block"
                   />
-                  <div
-                    className="absolute bottom-0 left-0 right-0 bg-black/40"
-                    style={{ height: `${margins.bottom}%` }}
-                  />
-                  <div
-                    className="absolute left-0 bg-black/40"
-                    style={{ top: `${margins.top}%`, bottom: `${margins.bottom}%`, width: `${margins.left}%` }}
-                  />
-                  <div
-                    className="absolute right-0 bg-black/40"
-                    style={{ top: `${margins.top}%`, bottom: `${margins.bottom}%`, width: `${margins.right}%` }}
-                  />
-                  {/* Active crop frame */}
-                  <div
-                    className="absolute border-2 border-primary"
-                    style={{
-                      top: `${margins.top}%`,
-                      right: `${margins.right}%`,
-                      bottom: `${margins.bottom}%`,
-                      left: `${margins.left}%`,
+                  <CropCanvasOverlay
+                    mediaWidth={1000}
+                    mediaHeight={1000}
+                    minSize={100}
+                    disabled={job.processing}
+                    crop={{
+                      x: Math.round(margins.left * 10),
+                      y: Math.round(margins.top * 10),
+                      w: Math.max(100, Math.round((100 - margins.left - margins.right) * 10)),
+                      h: Math.max(100, Math.round((100 - margins.top - margins.bottom) * 10)),
+                    }}
+                    onChange={(next) => {
+                      const clampEdge = (pct: number) => Math.max(0, Math.min(45, pct));
+                      setMargins({
+                        left: clampEdge(Math.round(next.x / 10)),
+                        top: clampEdge(Math.round(next.y / 10)),
+                        right: clampEdge(Math.round((1000 - (next.x + next.w)) / 10)),
+                        bottom: clampEdge(Math.round((1000 - (next.y + next.h)) / 10)),
+                      });
                     }}
                   />
                 </div>
@@ -235,7 +260,7 @@ const CropPdfTool = () => {
                   <input
                     type="range"
                     min={0}
-                    max={40}
+                    max={45}
                     step={1}
                     value={margins[side.key]}
                     onChange={(e) => {
@@ -248,37 +273,12 @@ const CropPdfTool = () => {
               ))}
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-2 border-t border-border/60">
-              <div className="inline-flex rounded-md border border-border bg-card p-1 shrink-0">
-                {([
-                  { id: 'all', label: `All pages (${pageCount})` },
-                  { id: 'range', label: 'Page range' },
-                ] as const).map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    aria-pressed={scope === s.id}
-                    onClick={() => setScope(s.id)}
-                    className={`min-h-[36px] px-3 text-xs font-mono rounded-sm transition-colors ${
-                      scope === s.id
-                        ? 'bg-accent text-accent-foreground font-semibold'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-              {scope === 'range' && (
-                <input
-                  type="text"
-                  value={rangeText}
-                  onChange={(e) => setRangeText(e.target.value)}
-                  placeholder={`e.g. 1-3, ${pageCount}`}
-                  className="flex-1 h-10 px-3 text-xs font-mono bg-card border border-border rounded-md"
-                />
-              )}
-            </div>
+            <PdfPageScopeSelector
+              pageCount={pageCount}
+              scope={pageScope}
+              onChange={setPageScope}
+              onClearError={() => job.setError('')}
+            />
           </div>
 
           <EstimatePanel
@@ -288,7 +288,7 @@ const CropPdfTool = () => {
                 label: 'Cropped box',
                 value: `${Math.round(previewCropPt.width)}×${Math.round(previewCropPt.height)} pt`,
               },
-              { label: 'Target pages', value: scope === 'all' ? `All (${pageCount})` : rangeText || 'Custom' },
+              { label: 'Target pages', value: `${resolvedScope.pages.length} of ${pageCount}` },
               { label: 'Output', value: 'Lossless PDF' },
             ]}
           />
@@ -296,7 +296,7 @@ const CropPdfTool = () => {
           <div className="flex justify-end">
             <Button
               type="button"
-              disabled={job.processing}
+              disabled={job.processing || Boolean(resolvedScope.error)}
               onClick={handleCrop}
               className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
@@ -304,6 +304,7 @@ const CropPdfTool = () => {
               {job.processing ? 'Cropping PDF...' : 'Crop & Export PDF'}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -324,6 +325,7 @@ const CropPdfTool = () => {
             sizeBytes={job.snapshot.size}
             onReset={handleReset}
           />
+          <PdfOutputPreview blob={job.snapshot.blob} label="Cropped PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"

@@ -10,6 +10,7 @@ import {
 } from '@/lib/pdfJsLoader';
 import { computePerPageBudgetBytes, findBlobUnderTargetBytes } from '@/lib/targetSizeSearch';
 import { useToolJob } from '@/lib/useToolJob';
+import { PdfOutputPreview } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -264,7 +265,7 @@ const PdfCompressorTool = () => {
         />
       )}
 
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -442,6 +443,7 @@ const PdfCompressorTool = () => {
                   : 'Compress PDF'}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -483,6 +485,7 @@ const PdfCompressorTool = () => {
               message="Compressed PDF ended up larger than your vector/compact original because pages were rasterized to images. Lower quality/resolution or keep your original PDF."
             />
           )}
+          <PdfOutputPreview blob={job.snapshot.blob} label="Compressed PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"

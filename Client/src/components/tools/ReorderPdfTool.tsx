@@ -16,6 +16,7 @@ import { stripExtension } from '@/lib/imageUtils';
 import { MAX_PDF_PAGES, renderPdfThumbnails, validatePdfFile } from '@/lib/pdfJsLoader';
 import { moveArrayItem, swapArrayItems } from '@/lib/pdfPageRanges';
 import { useToolJob } from '@/lib/useToolJob';
+import { PdfOutputPreview } from './PdfPreviewBar';
 import {
   EstimatePanel,
   ImageFileHeader,
@@ -287,7 +288,7 @@ const ReorderPdfTool = () => {
         />
       )}
 
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && cards.length > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -520,6 +521,7 @@ const ReorderPdfTool = () => {
               {job.processing ? 'Saving PDF...' : `Save Reordered PDF (${cards.length}p)`}
             </Button>
           </div>
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
@@ -542,6 +544,7 @@ const ReorderPdfTool = () => {
             sizeBytes={job.snapshot.size}
             onReset={handleReset}
           />
+          <PdfOutputPreview blob={job.snapshot.blob} label="Reordered PDF preview" />
           <div className="flex justify-end">
             <Button
               type="button"
