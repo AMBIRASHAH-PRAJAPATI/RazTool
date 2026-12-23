@@ -51,6 +51,8 @@ const FORMAT_OPTIONS = [
   'WEBP',
   'SVG',
   'PDF',
+  'CSV',
+  'JSON',
   'TXT',
   'ZIP',
 ];

@@ -1913,6 +1913,46 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     ],
     relatedSlugs: ['app-icon-generator', 'image-metadata', 'image-converter'],
   },
+  {
+    id: 'csv-json',
+    slug: 'csv-json',
+    name: 'CSV ↔ JSON Converter',
+    category: 'utilities',
+    description: 'Convert CSV or TSV tables to JSON or flatten nested JSON objects into spreadsheet-safe CSV.',
+    directAnswer: 'Convert CSV or TSV files into clean JSON arrays, or flatten nested JSON objects into spreadsheet-safe CSV files locally in your browser.',
+    seoTitle: 'CSV to JSON & JSON to CSV Converter Online | RazTool',
+    seoDescription: 'Convert CSV or TSV to JSON and flatten nested JSON into spreadsheet-safe CSV locally in your browser up to 20 MB with formula protection.',
+    keywords: ['csv to json', 'json to csv', 'tsv to json', 'flatten json to csv', 'csv json converter'],
+    synonyms: ['json flattener', 'parse csv online', 'spreadsheet to json'],
+    engine: 'PapaParse',
+    processingMode: 'browser',
+    status: 'available',
+    phase: 8,
+    phaseLabel: 'Available',
+    inputs: ['CSV', 'TSV', 'JSON'],
+    outputs: ['JSON', 'CSV', 'Copy'],
+    maxSize: '20 MB',
+    limitations: [
+      'Nested JSON objects flatten into dot-notation columns (for example user.name); arrays serialize inside cells.',
+      'Max file size: 20 MB in browser memory; CSV export guards cells starting with =, +, -, or @ against spreadsheet formula injection.',
+    ],
+    steps: [
+      'Drop a CSV, TSV, or JSON file or paste raw text directly into the workspace.',
+      'Select CSV/TSV → JSON or JSON → CSV, delimiter, header row, and formatting or formula-guard options.',
+      'Click Convert, inspect the table or raw text preview, and copy or download your file.',
+    ],
+    faqs: [
+      {
+        question: 'How are nested JSON objects handled when exporting CSV?',
+        answer: 'Nested object keys flatten automatically into dot-separated columns (such as user.name), while arrays serialize as compact JSON strings.',
+      },
+      {
+        question: 'How does CSV export protect spreadsheet apps like Excel or Sheets?',
+        answer: 'With the formula injection guard enabled, exported headers and cells starting with =, +, -, @, tab, or carriage return are prefixed cleanly to prevent formula execution.',
+      },
+    ],
+    relatedSlugs: ['pdf-to-text', 'image-metadata', 'qr-code'],
+  },
 ];
 
 export const STATIC_ROUTES = ['/', '/tools', '/legal'] as const;

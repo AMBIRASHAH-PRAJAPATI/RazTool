@@ -38,6 +38,14 @@ import {
   sampleCornerBackdropColor,
 } from '../src/lib/backgroundMatte.ts';
 import {
+  convertCsvToJson,
+  convertJsonToCsv,
+  decodeUtf8TextSafely,
+  flattenRecord,
+  sanitizeCsvCell,
+  validateDataFile,
+} from '../src/lib/csvJsonUtils.ts';
+import {
   MEDIA_TOOLS,
   getPrerenderPaths,
   getRegistrySummary,
@@ -356,7 +364,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
 });
 
 test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 57);
+  assert.equal(MEDIA_TOOLS.length, 58);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -483,8 +491,8 @@ test('Phase 2 tool registry, design tokens, layout order, and per-tool copy cont
   // Shared search matcher covers synonyms, formats, and category names
   assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'ringtone maker'));
   assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'MP3'));
-  assert.equal(getSitemapPaths().length, 60);
-  assert.equal(getPrerenderPaths().length, 61);
+  assert.equal(getSitemapPaths().length, 61);
+  assert.equal(getPrerenderPaths().length, 62);
 
   const cssSrc = readFileSync(resolve(CLIENT_ROOT, 'src/index.css'), 'utf8');
   for (const token of ['--space-page-x:', '--space-card:', '--touch-target:', '--duration-fast:', '--ease-standard:']) {
@@ -496,4 +504,45 @@ test('Phase 2 tool registry, design tokens, layout order, and per-tool copy cont
   assert.ok(!detailSrc.includes('{tool.engine}'), 'Internal engine badge should not render in tool header');
   assert.ok(detailSrc.includes('SoftwareApplication'));
   assert.ok(detailSrc.indexOf('Frequently asked questions') < detailSrc.indexOf('Related tools'));
+});
+
+test('Phase 3 CSV <-> JSON utilities flatten nested objects, reject binary, and block formula injection', async () => {
+  assert.equal(sanitizeCsvCell('=CMD()'), "'=CMD()");
+  assert.equal(sanitizeCsvCell('+1+1'), "'+1+1");
+  assert.equal(sanitizeCsvCell('-2+3'), "'-2+3");
+  assert.equal(sanitizeCsvCell('@SUM(A1)'), "'@SUM(A1)");
+  assert.equal(sanitizeCsvCell('\t=1+1'), "'\t=1+1");
+  assert.equal(sanitizeCsvCell(-42.5), '-42.5');
+  assert.equal(sanitizeCsvCell('-42.5'), '-42.5');
+
+  const flat = flattenRecord({
+    id: 1,
+    user: { name: 'Asha', meta: { tier: 'pro' } },
+    tags: ['a', 'b'],
+  });
+  assert.deepEqual(flat, {
+    id: 1,
+    'user.name': 'Asha',
+    'user.meta.tier': 'pro',
+    tags: '["a","b"]',
+  });
+
+  const csvOut = await convertJsonToCsv(
+    JSON.stringify([
+      { '=bad': '=1+1', user: { name: 'Rohan' }, note: '-cmd|calc' },
+    ])
+  );
+  assert.equal(csvOut.rowCount, 1);
+  assert.ok(csvOut.text.startsWith("'=bad,user.name,note\n'=1+1,Rohan,'-cmd|calc"));
+
+  const jsonOut = await convertCsvToJson('name,score\nAsha,94\n', { dynamicTyping: true });
+  assert.equal(jsonOut.rowCount, 1);
+  assert.deepEqual(JSON.parse(jsonOut.text), [{ name: 'Asha', score: 94 }]);
+
+  assert.throws(
+    () => decodeUtf8TextSafely(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00]).buffer, 'fake.csv'),
+    /binary data/i
+  );
+  assert.ok(validateDataFile(new File([], 'empty.csv')));
+  assert.ok(validateDataFile(new File(['a,b'], 'photo.png', { type: 'image/png' })));
 });
