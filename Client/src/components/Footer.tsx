@@ -14,11 +14,11 @@ const Footer = () => {
             <span>RazTool</span>
           </Link>
           <p className="text-sm text-muted-foreground max-w-sm leading-relaxed">
-            Practical, privacy-conscious audio, video, and file utilities. Local tools process directly in your browser; platform URL utilities use a stateless relay.
+            Practical, privacy-conscious audio, video, image, and PDF utilities processed directly in your browser.
           </p>
           <div className="inline-flex items-center gap-2 text-xs font-mono px-2.5 py-1 rounded border border-border bg-secondary text-foreground">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-lime-700 dark:text-lime-400" />
-            <span>Honest local vs. server labels</span>
+            <span>In-browser processing · Zero file uploads</span>
           </div>
         </div>
 
@@ -35,12 +35,12 @@ const Footer = () => {
         </div>
 
         <div className="space-y-2">
-          <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-foreground">Platform &amp; Add-ons</h3>
+          <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-foreground">Popular Utilities</h3>
           <ul className="space-y-0.5 text-sm text-muted-foreground">
-            <li><Link to="/youtube" className={linkClass}>YouTube Suite</Link></li>
-            <li><Link to="/instagram" className={linkClass}>Instagram Reels</Link></li>
-            <li><Link to="/extension" className={linkClass}>Browser Extension</Link></li>
             <li><Link to="/tools" className={linkClass}>All Tools Directory</Link></li>
+            <li><Link to="/tools/compress-pdf" className={linkClass}>Compress PDF</Link></li>
+            <li><Link to="/tools/image-background" className={linkClass}>Background Remover</Link></li>
+            <li><Link to="/tools/qr-code" className={linkClass}>QR Code Studio</Link></li>
           </ul>
         </div>
 

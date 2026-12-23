@@ -4,7 +4,7 @@ import { getRegistrySummary } from '@/data/toolsCatalog';
 import HeroWaveformDemo from '@/components/HeroWaveformDemo';
 
 export default function HomeHero() {
-  const { localCount, platformCount } = getRegistrySummary();
+  const { localCount } = getRegistrySummary();
 
   return (
     <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-10 pb-16 lg:pt-16 lg:pb-24">
@@ -28,7 +28,7 @@ export default function HomeHero() {
           </h1>
 
           <p className="text-base sm:text-lg text-muted-foreground leading-relaxed text-pretty max-w-xl mx-auto lg:mx-0">
-            {localCount} local browser tools plus {platformCount} server-assisted URL tools ({localCount + platformCount} total) for audio, video, images, PDFs, icons, and QR codes. Free · no sign-up.
+            {localCount} local browser tools for audio, video, images, PDFs, icons, and QR codes. Free · no sign-up.
           </p>
 
           <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">

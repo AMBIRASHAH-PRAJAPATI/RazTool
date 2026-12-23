@@ -1,11 +1,11 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, CloudCog, Cpu, Puzzle, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Cpu, Globe, ShieldCheck } from 'lucide-react';
 import FAQSection from '@/components/FAQSection';
 import { ROADMAP_PHASES, getRegistrySummary } from '@/data/toolsCatalog';
 import homeData from '@/data/homeData.json';
 
 export default function HomeWorkflowAndFaq() {
-  const { localCount, platformCount } = getRegistrySummary();
+  const { localCount } = getRegistrySummary();
   return (
     <>
       <section className="border-y border-border bg-secondary/45 py-16 lg:py-20">
@@ -39,8 +39,8 @@ export default function HomeWorkflowAndFaq() {
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-display text-xl font-bold text-foreground">Honest Privacy</h3>
-                <p className="text-xs text-muted-foreground">Clear separation of local vs. server tasks</p>
+                <h3 className="font-display text-xl font-bold text-foreground">On-Device Privacy</h3>
+                <p className="text-xs text-muted-foreground">How files and third-party scripts work</p>
               </div>
             </div>
 
@@ -57,11 +57,11 @@ export default function HomeWorkflowAndFaq() {
 
               <div className="p-4 rounded-md bg-secondary border border-border space-y-1">
                 <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <CloudCog className="w-4 h-4" />
-                  <span>{platformCount} server-assisted URL utilities ({localCount + platformCount} total tools)</span>
+                  <Globe className="w-4 h-4" />
+                  <span>Engine &amp; font requests only</span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  YouTube and Instagram URL lookups relay metadata through our stateless API, and temporary muxed files are deleted immediately after streaming.
+                  WebAssembly engines (FFmpeg.wasm, MediaPipe) load on first use from public CDNs and fonts load from Google Fonts. Your files are never sent to those hosts.
                 </p>
               </div>
             </div>
@@ -112,60 +112,17 @@ export default function HomeWorkflowAndFaq() {
         </div>
       </section>
 
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-16 lg:py-20" id="faqs">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          <div className="lg:col-span-5 bg-card border border-border rounded-lg p-6 sm:p-7 space-y-5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-foreground/15 bg-accent text-accent-foreground text-xs font-mono font-semibold">
-              <Puzzle className="w-3.5 h-3.5" />
-              <span>Companion Extension · Coming Soon</span>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="font-display text-2xl font-bold text-foreground">RazTool Browser Extension</h3>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                Quick-access popup for Chrome and Chromium browsers, coming shortly. Jump straight into Audio, Video, or open supported workflows without leaving your tab.
-              </p>
-            </div>
-
-            <div className="bg-background border border-border rounded-md p-4 space-y-3">
-              <div className="flex items-center justify-between text-xs font-mono border-b border-border pb-2">
-                <span className="font-semibold text-foreground">RazTool Popup · MV3</span>
-                <span className="text-muted-foreground">Minimal permissions</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="p-2 rounded border border-border bg-card font-medium">MP3 Cutter</div>
-                <div className="p-2 rounded border border-border bg-card font-medium">Audio Extractor</div>
-                <div className="p-2 rounded border border-border bg-card font-medium">Mute Video</div>
-                <div className="p-2 rounded border border-border bg-card font-medium">Open Directory</div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-muted-foreground">
-              <span className="px-2.5 py-1 rounded border border-border bg-secondary">Chrome</span>
-              <span className="px-2.5 py-1 rounded border border-border bg-secondary">Edge</span>
-              <span className="px-2.5 py-1 rounded border border-border bg-secondary">Manifest V3</span>
-            </div>
-
-            <Link
-              to="/extension"
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-primary text-primary-foreground rounded-md border border-foreground/20 hover:brightness-95 transition-all"
-            >
-              <span>View extension details</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
+      <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-10 py-16 lg:py-20" id="faqs">
+        <div>
+          <div className="mb-6 text-center sm:text-left">
+            <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+              05 / FAQ
+            </span>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1 text-balance">
+              Common Questions
+            </h2>
           </div>
-
-          <div className="lg:col-span-7">
-            <div className="mb-6 text-center sm:text-left">
-              <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                05 / FAQ
-              </span>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1 text-balance">
-                Common Questions
-              </h2>
-            </div>
-            <FAQSection title="" items={homeData.faqs} compact />
-          </div>
+          <FAQSection title="" items={homeData.faqs} compact />
         </div>
       </section>
     </>

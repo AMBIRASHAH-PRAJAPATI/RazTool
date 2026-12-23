@@ -1,78 +1,3 @@
-export type YouTubeMode =
-  | 'all'
-  | 'to-mp3'
-  | 'video-audio'
-  | 'to-mp4'
-  | 'shorts'
-  | 'video-only';
-
-export interface YouTubeCardItem {
-  id: YouTubeMode;
-  title: string;
-  description: string;
-  badge: string;
-  placeholder: string;
-  defaultTab: 'video' | 'audio';
-  formatFilter: 'all' | 'combined' | 'videoOnly' | 'mp3';
-}
-
-export const YOUTUBE_TOOL_CARDS: YouTubeCardItem[] = [
-  {
-    id: 'to-mp3',
-    title: 'YouTube to MP3',
-    description: 'Transcode public audio tracks to 192kbps MP3 with default language selection.',
-    badge: 'Audio · MP3',
-    placeholder: 'https://www.youtube.com/watch?v=...',
-    defaultTab: 'audio',
-    formatFilter: 'mp3',
-  },
-  {
-    id: 'video-audio',
-    title: 'YouTube Video & Audio',
-    description: 'Muxed H.264 video with default-language AAC audio for QuickTime and mobile.',
-    badge: 'Combined · HD',
-    placeholder: 'https://www.youtube.com/watch?v=...',
-    defaultTab: 'video',
-    formatFilter: 'combined',
-  },
-  {
-    id: 'to-mp4',
-    title: 'YouTube to MP4',
-    description: 'Standard faststart MP4 containers from 144p up to 1080p60.',
-    badge: 'MP4 · Faststart',
-    placeholder: 'https://www.youtube.com/watch?v=...',
-    defaultTab: 'video',
-    formatFilter: 'combined',
-  },
-  {
-    id: 'shorts',
-    title: 'Shorts Download',
-    description: 'Save vertical 9:16 YouTube Shorts with paired H.264 video and AAC audio.',
-    badge: 'Shorts · 9:16',
-    placeholder: 'https://www.youtube.com/shorts/...',
-    defaultTab: 'video',
-    formatFilter: 'combined',
-  },
-  {
-    id: 'all',
-    title: 'YouTube Video Downloader',
-    description: 'Inspect all available combined MP4, video-only, audio-only, and MP3 streams.',
-    badge: 'All Formats',
-    placeholder: 'Paste any YouTube or Shorts link...',
-    defaultTab: 'video',
-    formatFilter: 'all',
-  },
-  {
-    id: 'video-only',
-    title: 'Video Only',
-    description: 'Download raw video-only MP4 or WebM streams without an audio track.',
-    badge: 'No Audio · Raw',
-    placeholder: 'https://www.youtube.com/watch?v=...',
-    defaultTab: 'video',
-    formatFilter: 'videoOnly',
-  },
-];
-
 export type MediaToolStatus = 'available' | 'coming-soon';
 export type ToolCategory = 'audio' | 'video' | 'image' | 'pdf' | 'utilities';
 
@@ -86,7 +11,7 @@ export interface MediaToolItem {
   seoDescription?: string;
   keywords?: string[];
   engine: string;
-  processingMode: 'browser' | 'server';
+  processingMode: 'browser';
   status: MediaToolStatus;
   phase: number;
   phaseLabel: string;
@@ -344,7 +269,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     slug: 'audio-normalizer',
     name: 'Audio Normalizer (LUFS)',
     category: 'audio',
-    description: 'Normalize volume to YouTube (-14 LUFS), Podcast (-16 LUFS), or Broadcast (-23 LUFS) loudness safely.',
+    description: 'Normalize volume to streaming (-14 LUFS), podcast (-16 LUFS), or broadcast (-23 LUFS) loudness safely.',
     engine: 'FFmpeg.wasm (loudnorm)',
     processingMode: 'browser',
     status: 'available',
@@ -522,7 +447,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     slug: 'video-cropper',
     name: 'Video Cropper',
     category: 'video',
-    description: 'Crop horizontal clips into 9:16 Reels, 1:1 Square, 4:5 Portrait, or custom frames with live overlay.',
+    description: 'Crop horizontal clips into 9:16 Vertical, 1:1 Square, 4:5 Portrait, or custom frames with live overlay.',
     engine: 'FFmpeg.wasm',
     processingMode: 'browser',
     status: 'available',
@@ -650,7 +575,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     slug: 'video-loop-reverse',
     name: 'Loop, Boomerang & Reverse Video',
     category: 'video',
-    description: 'Repeat video clips 2×–6×, create Instagram-style Boomerangs, or play videos backwards locally.',
+    description: 'Repeat video clips 2×–6×, create forward-and-reverse Boomerangs, or play videos backwards locally.',
     seoTitle: 'Loop Video, Boomerang & Reverse Video Online | RazTool',
     seoDescription: 'Loop MP4 or WebM videos 2x to 6x, build forward+reverse Boomerangs, or reverse video playback inside your browser.',
     keywords: ['loop video', 'boomerang video maker', 'reverse video online', 'play video backwards'],
@@ -1322,7 +1247,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     name: 'Combine & Split Images',
     category: 'image',
     description: 'Stitch multiple images horizontally/vertically or split one image into grid tiles.',
-    keywords: ['combine images', 'merge photos', 'split image into grid', 'instagram grid splitter'],
+    keywords: ['combine images', 'merge photos', 'split image into grid', 'photo grid splitter'],
     engine: 'HTML5 Canvas',
     processingMode: 'browser',
     status: 'available',
@@ -1627,7 +1552,6 @@ export const ROADMAP_PHASES = [
   { phase: '5 — Utilities & Metadata', deliverables: 'Video Thumbnail, QR Studio & Scanner, Video, Audio & Image Metadata', status: 'Live' },
   { phase: '6A — Image Studio', deliverables: 'Crop (Passport), Compress (KB), Background Remover, Converter, Combine/Split, Upscaler, Enhancer, Resize, Watermark, Transform, Filters, Frames, App Icons', status: 'Live' },
   { phase: '6B — PDF Suite', deliverables: 'Image to PDF, Compress, PDF to Image, Merge, Split/Rotate, Swap Pages, Watermark, Page Numbers, Crop, Text Extractor, Metadata, Unlock, Sign, Resize, Grayscale, Flatten, Extract Images', status: 'Live' },
-  { phase: '7 — Extension', deliverables: 'Manifest V3 Companion Popup & YouTube Shortcuts', status: 'Planned' },
 ];
 
 export const TOOL_CATEGORY_LABELS: Record<ToolCategory, string> = {
@@ -1640,41 +1564,9 @@ export const TOOL_CATEGORY_LABELS: Record<ToolCategory, string> = {
 
 export const EXECUTION_LABELS = {
   browser: 'In browser',
-  server: 'Server-assisted',
 } as const;
 
-export interface PlatformToolRegistryEntry {
-  id: 'youtube' | 'instagram';
-  name: string;
-  path: '/youtube' | '/instagram';
-  processingMode: 'server';
-  executionLabel: typeof EXECUTION_LABELS.server;
-  description: string;
-  retentionNote: string;
-}
-
-export const PLATFORM_TOOLS: PlatformToolRegistryEntry[] = [
-  {
-    id: 'youtube',
-    name: 'YouTube Video & Audio Downloader',
-    path: '/youtube',
-    processingMode: 'server',
-    executionLabel: EXECUTION_LABELS.server,
-    description: 'Resolves public stream metadata and proxies/muxes selected formats via the stateless RazTool API.',
-    retentionNote: 'Temporary muxing files in os.tmpdir() are deleted immediately after streaming completes or aborts.',
-  },
-  {
-    id: 'instagram',
-    name: 'Instagram Reels, Videos & Posts Downloader',
-    path: '/instagram',
-    processingMode: 'server',
-    executionLabel: EXECUTION_LABELS.server,
-    description: 'Fetches public Instagram media metadata and streams authorized media through the stateless RazTool API.',
-    retentionNote: 'No submitted links or media files are stored permanently on the server.',
-  },
-];
-
-export function getExecutionLabel(mode: 'browser' | 'server'): string {
+export function getExecutionLabel(mode: 'browser'): string {
   return EXECUTION_LABELS[mode];
 }
 
@@ -1693,9 +1585,7 @@ export function getRegistrySummary() {
   };
   return {
     localCount: localTools.length,
-    platformCount: PLATFORM_TOOLS.length,
     localTools,
     byCategory,
-    platformTools: PLATFORM_TOOLS,
   };
 }

@@ -4,7 +4,7 @@ import type { Config } from '@react-router/dev/config';
 import { loadEnv } from 'vite';
 import { MEDIA_TOOLS } from './src/data/toolsCatalog';
 
-const STATIC_PATHS = ['/', '/tools', '/youtube', '/instagram', '/extension', '/legal'];
+const STATIC_PATHS = ['/', '/tools', '/legal'];
 
 export default {
   appDirectory: 'src',

@@ -5,15 +5,12 @@ import {
   FileImage,
   FileText,
   Film,
-  Instagram,
   Menu,
   Moon,
-  Puzzle,
   Search,
   Sun,
   Wrench,
   X,
-  Youtube,
 } from 'lucide-react';
 import SearchModal from './SearchModal';
 
@@ -23,9 +20,6 @@ const NAV_ITEMS = [
   { to: '/tools?category=video', label: 'Video', icon: Film },
   { to: '/tools?category=image', label: 'Image', icon: FileImage },
   { to: '/tools?category=pdf', label: 'PDF', icon: FileText },
-  { to: '/youtube', label: 'YouTube', icon: Youtube },
-  { to: '/instagram', label: 'Instagram', icon: Instagram },
-  { to: '/extension', label: 'Extension', icon: Puzzle },
 ];
 
 const Navbar = () => {

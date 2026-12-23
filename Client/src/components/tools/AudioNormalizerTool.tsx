@@ -11,7 +11,7 @@ interface LoudnessPreset {
 }
 
 const LOUDNESS_PRESETS: LoudnessPreset[] = [
-  { id: 'streaming', label: '-14 LUFS · Streaming', hint: 'YouTube, Spotify, Reels', targetLufs: -14 },
+  { id: 'streaming', label: '-14 LUFS · Streaming', hint: 'Streaming platforms & web audio', targetLufs: -14 },
   { id: 'podcast', label: '-16 LUFS · Podcasts', hint: 'Apple Podcasts & spoken word', targetLufs: -16 },
   { id: 'balanced', label: '-18 LUFS · Balanced', hint: 'Voiceovers & headroom', targetLufs: -18 },
   { id: 'broadcast', label: '-23 LUFS · Broadcast', hint: 'EBU R128 standard', targetLufs: -23 },

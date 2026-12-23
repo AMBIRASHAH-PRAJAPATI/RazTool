@@ -2,7 +2,7 @@
   "faqs": [
     {
       "question": "Are my files uploaded to a server?",
-      "answer": "Not for the 57 browser-based tools. All 57 audio, video, image, PDF, QR, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, MediaPipe Vision, QR decoders, and FFmpeg.wasm. Only the 2 platform URL utilities (/youtube and /instagram, 59 tools total) use a stateless server relay."
+      "answer": "No. All 57 audio, video, image, PDF, QR, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, MediaPipe Vision, QR decoders, and FFmpeg.wasm. Nothing is uploaded to any server."
     },
     {
       "question": "Which audio, video, image, and PDF formats are supported?",
@@ -19,10 +19,6 @@
     {
       "question": "What happens if processing fails on a large or unusual file?",
       "answer": "You receive an explicit error message and a retry path. You can reset the FFmpeg worker without reloading the entire page, and temporary object URLs are revoked automatically."
-    },
-    {
-      "question": "What does the RazTool browser extension do?",
-      "answer": "The upcoming Manifest V3 companion extension will provide toolbar shortcuts into RazTool workflows with minimal activeTab and downloads permissions."
     }
   ],
   "popularTools": [
@@ -63,22 +59,22 @@
       "to": "/tools/mp3-cutter"
     },
     {
-      "title": "YouTube Suite",
-      "description": "Dedicated modes for MP3, Video+Audio MP4, Shorts, and Video-Only streams.",
-      "category": "Platform URL",
-      "mode": "Server assisted",
-      "isLocal": false,
-      "icon": "youtube",
-      "to": "/youtube"
+      "title": "Compress PDF",
+      "description": "Shrink PDF files by Quality (%) or target KB directly in your browser.",
+      "category": "PDF",
+      "mode": "Runs in browser",
+      "isLocal": true,
+      "icon": "fileText",
+      "to": "/tools/compress-pdf"
     },
     {
-      "title": "Instagram Reels",
-      "description": "Preview public Reels in native aspect ratio and save original MP4 or photo files.",
-      "category": "Platform URL",
-      "mode": "Server assisted",
-      "isLocal": false,
-      "icon": "instagram",
-      "to": "/instagram"
+      "title": "QR Code Studio & Scanner",
+      "description": "Create custom PNG/SVG QR codes for links, Wi-Fi, email, or phone, or decode QR images.",
+      "category": "Utilities",
+      "mode": "Runs in browser",
+      "isLocal": true,
+      "icon": "zap",
+      "to": "/tools/qr-code"
     }
   ],
   "categories": [
@@ -112,8 +108,8 @@
     }
   ],
   "howItWorks": [
-    { "num": "01", "title": "Choose a tool", "desc": "Pick any audio, video, image, PDF, or URL utility from the directory with no sign-up." },
-    { "num": "02", "title": "Add file or link", "desc": "Drop a local media file into your browser or paste a supported link." },
+    { "num": "01", "title": "Choose a tool", "desc": "Pick any audio, video, image, PDF, or utility tool from the directory with no sign-up." },
+    { "num": "02", "title": "Add your file", "desc": "Drop or choose a local media, image, or PDF file directly inside your browser." },
     { "num": "03", "title": "Adjust & preview", "desc": "Tune crop boxes, signatures, watermarks, background cutouts, trim handles, or compression targets live." },
     { "num": "04", "title": "Export result", "desc": "Inspect your output preview and download processed files or ZIPs with object URLs cleaned up afterward." }
   ]

@@ -5,10 +5,8 @@ import {
   FileImage,
   FileText,
   Film,
-  Instagram,
   Scissors,
   VolumeX,
-  Youtube,
   Zap,
   type LucideIcon,
 } from 'lucide-react';
@@ -18,8 +16,6 @@ const ICON_MAP: Record<string, LucideIcon> = {
   scissors: Scissors,
   audioLines: AudioLines,
   volumeX: VolumeX,
-  youtube: Youtube,
-  instagram: Instagram,
   film: Film,
   fileImage: FileImage,
   fileText: FileText,
@@ -41,7 +37,7 @@ export default function HomeToolsOverview() {
               </h2>
             </div>
             <p className="text-sm text-muted-foreground max-w-md mx-auto sm:mx-0 text-pretty">
-              Focused single-task tools with transparent execution labels. Never fake progress or hidden uploads.
+              Focused single-task tools that process media directly inside your browser.
             </p>
           </div>
 

@@ -11,9 +11,9 @@ import { buildRouteMeta } from '@/lib/seo';
 
 export function meta() {
   return buildRouteMeta({
-    title: 'All 57 Local Media Tools (+ 2 Link Tools) — Audio, Video, Image & PDF | RazTool',
+    title: 'All 57 Local Media Tools — Audio, Video, Image & PDF | RazTool',
     description:
-      'Browse 57 local in-browser tools plus 2 server-assisted URL utilities (59 total): PNG/JPG/WebP, PDF sign/compress/resize/flatten/extract, App Icons, QR, audio & video.',
+      'Browse 57 local in-browser tools for PNG/JPG/WebP, PDF sign/compress/resize/flatten/extract, App Icons, QR, audio & video.',
     keywords: [
       'all media tools',
       'png to jpg',
@@ -175,7 +175,7 @@ function MediaToolsPage() {
           All Media Tools
         </h1>
         <p className="text-muted-foreground max-w-2xl mx-auto sm:mx-0 text-base text-pretty">
-          Filter by category or format. All {localCount} tools run locally in your browser (via Web Audio, Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders) without uploading files, alongside {getRegistrySummary().platformCount} server-assisted URL utilities ({localCount + getRegistrySummary().platformCount} total).
+          Filter by category or format. All {localCount} tools run locally in your browser (via Web Audio, Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders) without uploading files.
         </p>
       </div>
 

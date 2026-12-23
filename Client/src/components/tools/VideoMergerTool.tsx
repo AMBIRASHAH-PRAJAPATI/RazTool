@@ -103,7 +103,7 @@ function readVideoMeta(file: File): Promise<Pick<ClipItem, 'durationSec' | 'widt
 const TARGET_RESOLUTIONS = [
   { id: '720p', label: '1280×720 (16:9 HD)', w: 1280, h: 720 },
   { id: '480p', label: '854×480 (16:9 SD)', w: 854, h: 480 },
-  { id: 'vertical', label: '720×1280 (9:16 Reels)', w: 720, h: 1280 },
+  { id: 'vertical', label: '720×1280 (9:16 Vertical)', w: 720, h: 1280 },
   { id: 'square', label: '720×720 (1:1 Square)', w: 720, h: 720 },
 ];
 

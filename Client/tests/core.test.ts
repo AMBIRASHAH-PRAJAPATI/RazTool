@@ -348,7 +348,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
   assert.equal(a4AutoLandscape.targetH, 595.28);
 });
 
-test('release-v1.7 P0 gate contracts hold (57+2 counts, related trios, G1-G9 invariants)', () => {
+test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
   assert.equal(MEDIA_TOOLS.length, 57);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
@@ -415,4 +415,30 @@ test('pdf page scopes and zero-margin page numbers validate bounds cleanly', () 
   assert.ok(bySlug.get('reorder-pdf')?.limitations.join(' ').includes('80 pages'));
   assert.ok(!bySlug.get('pdf-page-numbers')?.steps.join(' ').includes('Start on page'));
   assert.ok(!bySlug.get('video-merger')?.limitations.join(' ').includes('Video only (mute)'));
+});
+
+test('Phase 1 removes YouTube, Instagram, and extension references from Client', () => {
+  const routesSrc = readFileSync(resolve(CLIENT_ROOT, 'src/routes.ts'), 'utf8');
+  const rrConfigSrc = readFileSync(resolve(CLIENT_ROOT, 'react-router.config.ts'), 'utf8');
+  const homeDataSrc = readFileSync(resolve(CLIENT_ROOT, 'src/data/homeData.json'), 'utf8');
+  const catalogSrc = readFileSync(resolve(CLIENT_ROOT, 'src/data/toolsCatalog.ts'), 'utf8');
+  const navSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/navbar.tsx'), 'utf8');
+  const footerSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/Footer.tsx'), 'utf8');
+  const searchSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/SearchModal.tsx'), 'utf8');
+  const legalSrc = readFileSync(resolve(CLIENT_ROOT, 'src/page/legal.tsx'), 'utf8');
+
+  for (const [label, src] of [
+    ['routes.ts', routesSrc],
+    ['react-router.config.ts', rrConfigSrc],
+    ['homeData.json', homeDataSrc],
+    ['toolsCatalog.ts', catalogSrc],
+    ['navbar.tsx', navSrc],
+    ['Footer.tsx', footerSrc],
+    ['SearchModal.tsx', searchSrc],
+    ['legal.tsx', legalSrc],
+  ] as const) {
+    assert.ok(!/youtube|instagram|platformTools|YOUTUBE_TOOL_CARDS/i.test(src), `Found removed platform term in ${label}`);
+    assert.ok(!/\breel\b|\breels\b/i.test(src), `Found Reels reference in ${label}`);
+    assert.ok(!/extension/i.test(src), `Found removed extension term in ${label}`);
+  }
 });
