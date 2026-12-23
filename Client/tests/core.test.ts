@@ -37,7 +37,14 @@ import {
   refineProbabilityMask,
   sampleCornerBackdropColor,
 } from '../src/lib/backgroundMatte.ts';
-import { MEDIA_TOOLS, getRegistrySummary } from '../src/data/toolsCatalog.ts';
+import {
+  MEDIA_TOOLS,
+  getPrerenderPaths,
+  getRegistrySummary,
+  getRelatedTools,
+  getSitemapPaths,
+  matchesToolQuery,
+} from '../src/data/toolsCatalog.ts';
 
 const CLIENT_ROOT = resolve(import.meta.dirname, '..');
 
@@ -441,4 +448,52 @@ test('Phase 1 removes YouTube, Instagram, and extension references from Client',
     assert.ok(!/\breel\b|\breels\b/i.test(src), `Found Reels reference in ${label}`);
     assert.ok(!/extension/i.test(src), `Found removed extension term in ${label}`);
   }
+});
+
+test('Phase 2 tool registry, design tokens, layout order, and per-tool copy contracts hold', () => {
+  const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
+  const answers = new Set<string>();
+  const jargonRe =
+    /CropBox|MediaBox|Info dictionary|PKCS#12|AcroForm|Operator XObject|MIT\/Apache|afftdn|areverse|setpts|palettegen|videoWidth|-c:v copy|-c copy|\(-vn\)/i;
+
+  for (const tool of MEDIA_TOOLS) {
+    assert.ok(tool.maxSize.trim().length > 0, `Missing maxSize on ${tool.slug}`);
+    assert.ok(tool.directAnswer.trim().length > 20, `Missing directAnswer on ${tool.slug}`);
+    assert.ok(!answers.has(tool.directAnswer), `Duplicate directAnswer on ${tool.slug}`);
+    answers.add(tool.directAnswer);
+
+    assert.ok(tool.faqs.length >= 2, `Expected at least 2 FAQs on ${tool.slug}`);
+    assert.equal(tool.relatedSlugs.length, 3, `Expected 3 relatedSlugs on ${tool.slug}`);
+    const related = getRelatedTools(tool, 3);
+    assert.equal(related.length, 3);
+    for (const rel of tool.relatedSlugs) {
+      assert.ok(slugSet.has(rel) && rel !== tool.slug, `Invalid relatedSlug ${rel} on ${tool.slug}`);
+    }
+
+    const combinedCopy = [
+      tool.description,
+      tool.directAnswer,
+      ...tool.limitations,
+      ...tool.steps,
+      ...tool.faqs.flatMap((f) => [f.question, f.answer]),
+    ].join('\n');
+    assert.ok(!jargonRe.test(combinedCopy), `Found internal jargon in ${tool.slug} copy`);
+  }
+
+  // Shared search matcher covers synonyms, formats, and category names
+  assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'ringtone maker'));
+  assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'MP3'));
+  assert.equal(getSitemapPaths().length, 60);
+  assert.equal(getPrerenderPaths().length, 61);
+
+  const cssSrc = readFileSync(resolve(CLIENT_ROOT, 'src/index.css'), 'utf8');
+  for (const token of ['--space-page-x:', '--space-card:', '--touch-target:', '--duration-fast:', '--ease-standard:']) {
+    assert.ok(cssSrc.includes(token), `Missing design token ${token}`);
+  }
+
+  const detailSrc = readFileSync(resolve(CLIENT_ROOT, 'src/page/toolDetail.tsx'), 'utf8');
+  assert.ok(!detailSrc.includes('Common uses:'), 'Common uses keyword strip should be removed');
+  assert.ok(!detailSrc.includes('{tool.engine}'), 'Internal engine badge should not render in tool header');
+  assert.ok(detailSrc.includes('SoftwareApplication'));
+  assert.ok(detailSrc.indexOf('Frequently asked questions') < detailSrc.indexOf('Related tools'));
 });

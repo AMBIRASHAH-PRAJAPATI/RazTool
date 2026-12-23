@@ -11,6 +11,11 @@
   --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
   --font-display: 'Space Grotesk', 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --spacing-page-x: var(--space-page-x);
+  --spacing-section-y: var(--space-section-y);
+  --spacing-card: var(--space-card);
+  --transition-duration-fast: var(--duration-fast);
+  --transition-duration-normal: var(--duration-normal);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -36,6 +41,14 @@
 :root {
   color-scheme: light;
   --radius: 0.5rem;
+  --space-page-x: 1rem;
+  --space-section-y: 2.5rem;
+  --space-card: 1.5rem;
+  --touch-target: 2.75rem;
+  --container-tool: 64rem;
+  --duration-fast: 150ms;
+  --duration-normal: 220ms;
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
   --background: #f7f6f2;
   --foreground: #141413;
   --card: #ffffff;

@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, AudioLines, ChevronDown, Clock, FileImage, FileText, Film, Search, Star, Wrench } from 'lucide-react';
 import {
+  CATEGORY_ORDER,
   MEDIA_TOOLS,
   getCategoryLabel,
   getRegistrySummary,
+  matchesToolQuery,
   type ToolCategory,
 } from '@/data/toolsCatalog';
 import { buildRouteMeta } from '@/lib/seo';
@@ -29,11 +31,7 @@ export function meta() {
 
 const CATEGORY_TABS: { id: 'all' | ToolCategory; label: string }[] = [
   { id: 'all', label: 'All Tools' },
-  { id: 'audio', label: 'Audio' },
-  { id: 'video', label: 'Video' },
-  { id: 'image', label: 'Image' },
-  { id: 'pdf', label: 'PDF' },
-  { id: 'utilities', label: 'Utilities' },
+  ...CATEGORY_ORDER.map((id) => ({ id, label: getCategoryLabel(id) })),
 ];
 
 const FORMAT_OPTIONS = [
@@ -129,13 +127,7 @@ function MediaToolsPage() {
         if (!allFormats.includes(formatFilter)) return false;
       }
       if (q) {
-        return (
-          tool.name.toLowerCase().includes(q) ||
-          tool.description.toLowerCase().includes(q) ||
-          tool.inputs.some((i) => i.toLowerCase().includes(q)) ||
-          tool.outputs.some((o) => o.toLowerCase().includes(q)) ||
-          Boolean(tool.keywords?.some((kw) => kw.toLowerCase().includes(q)))
-        );
+        return matchesToolQuery(tool, q);
       }
       return true;
     });

@@ -5,13 +5,15 @@ import {
   MEDIA_TOOLS,
   getCategoryLabel,
   getExecutionLabel,
+  getRelatedTools,
+  getToolBySlug,
 } from '@/data/toolsCatalog';
 import { buildRouteMeta, SITE_URL, withTrailingSlash } from '@/lib/seo';
 import FAQSection from '@/components/FAQSection';
 import NotFoundPage from '@/page/notFound';
 
 export function meta({ params }: { params: { slug?: string } }) {
-  const tool = MEDIA_TOOLS.find((t) => t.slug === params.slug);
+  const tool = getToolBySlug(params.slug);
   if (!tool) {
     return buildRouteMeta({
       title: 'Tool Not Found — RazTool',
@@ -106,7 +108,7 @@ function renderWorkspace(slug: string) {
 
 function ToolDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const tool = MEDIA_TOOLS.find((t) => t.slug === slug);
+  const tool = getToolBySlug(slug);
 
   useEffect(() => {
     if (!tool || tool.status !== 'available') return;
@@ -126,20 +128,15 @@ function ToolDetailPage() {
   }
 
   const workspace = renderWorkspace(tool.slug);
-  const relatedTools = tool.relatedSlugs?.length
-    ? tool.relatedSlugs
-        .map((slug) => MEDIA_TOOLS.find((t) => t.slug === slug))
-        .filter((t): t is NonNullable<typeof t> => Boolean(t && t.slug !== tool.slug))
-        .slice(0, 3)
-    : MEDIA_TOOLS.filter((t) => t.category === tool.category && t.slug !== tool.slug).slice(0, 3);
+  const relatedTools = getRelatedTools(tool, 3);
   const toolUrl = `${SITE_URL}${withTrailingSlash(`/tools/${tool.slug}`)}`;
   const structuredData = {
     '@context': 'https://schema.org',
     '@graph': [
       {
-        '@type': 'WebApplication',
+        '@type': 'SoftwareApplication',
         name: tool.name,
-        description: tool.seoDescription || tool.description,
+        description: tool.seoDescription || tool.directAnswer || tool.description,
         url: toolUrl,
         applicationCategory: 'MultimediaApplication',
         operatingSystem: 'Any',
@@ -180,12 +177,12 @@ function ToolDetailPage() {
       />
       {/* 1. Breadcrumb */}
       <nav aria-label="Breadcrumb" className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-mono text-muted-foreground whitespace-nowrap overflow-hidden min-w-0">
-        <Link to="/" className="hover:text-foreground shrink-0">Home</Link>
+        <Link to="/" className="hover:text-foreground shrink-0 min-h-[44px] inline-flex items-center">Home</Link>
         <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-        <Link to="/tools" className="hover:text-foreground shrink-0">Tools</Link>
+        <Link to="/tools" className="hover:text-foreground shrink-0 min-h-[44px] inline-flex items-center">Tools</Link>
         <span className="hidden sm:inline-flex items-center gap-1.5 shrink-0">
           <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-          <Link to={`/tools?category=${tool.category}`} className="hover:text-foreground">
+          <Link to={`/tools?category=${tool.category}`} className="hover:text-foreground min-h-[44px] inline-flex items-center">
             {getCategoryLabel(tool.category)}
           </Link>
         </span>
@@ -193,7 +190,7 @@ function ToolDetailPage() {
         <span className="text-foreground font-semibold truncate min-w-0">{tool.name}</span>
       </nav>
 
-      {/* 2. Title + 3. Processing label */}
+      {/* 2. H1 & one-sentence direct answer */}
       <header className="space-y-3 border-b border-border pb-6 text-center sm:text-left">
         <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 min-h-[28px]">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded bg-accent text-accent-foreground border border-foreground/15 whitespace-nowrap">
@@ -201,13 +198,15 @@ function ToolDetailPage() {
             {getExecutionLabel(tool.processingMode)}
           </span>
           <span className="px-2.5 py-1 text-xs font-mono rounded bg-secondary text-secondary-foreground border border-border whitespace-nowrap">
-            {tool.engine}
+            Limit: {tool.maxSize}
           </span>
         </div>
         <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground text-balance">
           {tool.name}
         </h1>
-        <p className="text-base text-muted-foreground max-w-2xl mx-auto sm:mx-0 text-pretty">{tool.description}</p>
+        <p className="text-base text-muted-foreground max-w-2xl mx-auto sm:mx-0 text-pretty leading-relaxed">
+          {tool.directAnswer}
+        </p>
       </header>
 
       {/* 4. Main Workspace */}
@@ -240,7 +239,7 @@ function ToolDetailPage() {
         )}
       </section>
 
-      {/* 5 & 6. Supported Formats, Limitations & How To */}
+      {/* 4 & 5. How to use + Supported formats & limits */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="border border-border rounded-lg bg-card p-6 space-y-4">
           <h2 className="font-display text-lg font-bold text-foreground">How to use</h2>
@@ -257,7 +256,7 @@ function ToolDetailPage() {
         </div>
 
         <div className="border border-border rounded-lg bg-card p-6 space-y-4">
-          <h2 className="font-display text-lg font-bold text-foreground">Supported formats &amp; limitations</h2>
+          <h2 className="font-display text-lg font-bold text-foreground">Formats &amp; limits</h2>
           <div className="space-y-2 text-xs font-mono">
             <div>
               <span className="text-muted-foreground">Inputs: </span>
@@ -267,26 +266,23 @@ function ToolDetailPage() {
               <span className="text-muted-foreground">Outputs: </span>
               <span className="text-foreground font-semibold">{tool.outputs.join(', ')}</span>
             </div>
+            <div>
+              <span className="text-muted-foreground">Limit: </span>
+              <span className="text-foreground font-semibold">{tool.maxSize}</span>
+            </div>
           </div>
           <ul className="space-y-1.5 text-sm text-muted-foreground list-disc pl-4">
             {tool.limitations.map((lim, idx) => (
               <li key={idx}>{lim}</li>
             ))}
           </ul>
-          {tool.keywords && tool.keywords.length > 0 && (
-            <div className="pt-2 border-t border-border/60 flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-mono text-muted-foreground mr-1">Common uses:</span>
-              {tool.keywords.map((kw) => (
-                <span
-                  key={kw}
-                  className="text-[11px] font-mono px-2 py-0.5 rounded bg-secondary text-muted-foreground border border-border"
-                >
-                  {kw}
-                </span>
-              ))}
-            </div>
-          )}
         </div>
+      </section>
+
+      {/* 6. FAQ */}
+      <section className="space-y-4">
+        <h2 className="font-display text-xl font-bold text-foreground">Frequently asked questions</h2>
+        <FAQSection items={tool.faqs} compact />
       </section>
 
       {/* 7. Related Tools */}
@@ -298,7 +294,7 @@ function ToolDetailPage() {
               <Link
                 key={rel.slug}
                 to={`/tools/${rel.slug}`}
-                className="border border-border rounded-lg bg-card p-4 hover:border-foreground/45 transition-colors flex flex-col justify-between gap-2"
+                className="min-h-[44px] border border-border rounded-lg bg-card p-4 hover:border-foreground/45 transition-colors flex flex-col justify-between gap-2"
               >
                 <div>
                   <div className="text-sm font-display font-bold text-foreground">{rel.name}</div>
@@ -312,12 +308,6 @@ function ToolDetailPage() {
           </div>
         </section>
       )}
-
-      {/* 8. Focused FAQ */}
-      <section className="space-y-4">
-        <h2 className="font-display text-xl font-bold text-foreground">Tool FAQ</h2>
-        <FAQSection items={tool.faqs} compact />
-      </section>
     </div>
   );
 }

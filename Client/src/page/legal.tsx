@@ -2,9 +2,9 @@ import { Link } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import { buildRouteMeta } from '@/lib/seo';
 import {
+  CATEGORY_ORDER,
   getCategoryLabel,
   getRegistrySummary,
-  type ToolCategory,
 } from '@/data/toolsCatalog';
 
 export function meta() {
@@ -16,7 +16,6 @@ export function meta() {
   });
 }
 
-const CATEGORY_ORDER: ToolCategory[] = ['audio', 'video', 'image', 'pdf', 'utilities'];
 const REPO_ISSUES_URL = 'https://github.com/AMBIRASHAH-PRAJAPATI/RazTool/issues';
 const LAST_UPDATED = '23 December 2026';
 

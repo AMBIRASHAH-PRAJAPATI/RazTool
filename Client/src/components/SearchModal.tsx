@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Search, X } from 'lucide-react';
-import { MEDIA_TOOLS, getExecutionLabel } from '@/data/toolsCatalog';
+import { MEDIA_TOOLS, getExecutionLabel, matchesToolQuery, type MediaToolItem } from '@/data/toolsCatalog';
 
 interface SearchModalProps {
   open: boolean;
@@ -10,9 +10,9 @@ interface SearchModalProps {
 
 interface SearchEntry {
   id: string;
+  tool: MediaToolItem;
   title: string;
   subtitle: string;
-  keywords: string;
   badge: string;
   to: string;
 }
@@ -30,24 +30,17 @@ const SearchModal = ({ open, onClose }: SearchModalProps) => {
   const allEntries = useMemo<SearchEntry[]>(() => {
     return MEDIA_TOOLS.map((t) => ({
       id: `media-${t.slug}`,
+      tool: t,
       title: t.name,
       subtitle: t.description,
-      keywords: [t.slug, ...t.inputs, ...t.outputs, ...(t.keywords || [])].join(' ').toLowerCase(),
       badge: getExecutionLabel(t.processingMode),
       to: `/tools/${t.slug}`,
     }));
   }, []);
 
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return allEntries.slice(0, 8);
-    return allEntries.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.subtitle.toLowerCase().includes(q) ||
-        item.keywords.includes(q) ||
-        item.badge.toLowerCase().includes(q)
-    );
+    if (!query.trim()) return allEntries.slice(0, 8);
+    return allEntries.filter((item) => matchesToolQuery(item.tool, query));
   }, [query, allEntries]);
 
   useEffect(() => {
