@@ -364,7 +364,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
 });
 
 test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 58);
+  assert.equal(MEDIA_TOOLS.length, 59);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -491,8 +491,8 @@ test('Phase 2 tool registry, design tokens, layout order, and per-tool copy cont
   // Shared search matcher covers synonyms, formats, and category names
   assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'ringtone maker'));
   assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'MP3'));
-  assert.equal(getSitemapPaths().length, 61);
-  assert.equal(getPrerenderPaths().length, 62);
+  assert.equal(getSitemapPaths().length, 62);
+  assert.equal(getPrerenderPaths().length, 63);
 
   const cssSrc = readFileSync(resolve(CLIENT_ROOT, 'src/index.css'), 'utf8');
   for (const token of ['--space-page-x:', '--space-card:', '--touch-target:', '--duration-fast:', '--ease-standard:']) {
@@ -545,4 +545,8 @@ test('Phase 3 CSV <-> JSON utilities flatten nested objects, reject binary, and 
   );
   assert.ok(validateDataFile(new File([], 'empty.csv')));
   assert.ok(validateDataFile(new File(['a,b'], 'photo.png', { type: 'image/png' })));
+  assert.ok(validateDataFile(new File(['{}'], 'data.json', { type: 'application/json' }), 'csv-to-json'));
+  assert.ok(validateDataFile(new File(['a,b'], 'rows.csv', { type: 'text/csv' }), 'json-to-csv'));
+  assert.equal(validateDataFile(new File(['a,b'], 'rows.csv', { type: 'text/csv' }), 'csv-to-json'), null);
+  assert.equal(validateDataFile(new File(['{}'], 'data.json', { type: 'application/json' }), 'json-to-csv'), null);
 });

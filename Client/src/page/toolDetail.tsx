@@ -88,7 +88,8 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'image-combine-split': lazy(() => import('@/components/tools/ImageCombineSplitTool')),
   'image-metadata': lazy(() => import('@/components/tools/ImageMetadataTool')),
   'qr-code': lazy(() => import('@/components/tools/QrCodeTool')),
-  'csv-json': lazy(() => import('@/components/tools/CsvJsonTool')),
+  'csv-to-json': lazy(() => import('@/components/tools/CsvJsonTool').then((m) => ({ default: m.CsvToJsonTool }))),
+  'json-to-csv': lazy(() => import('@/components/tools/CsvJsonTool').then((m) => ({ default: m.JsonToCsvTool }))),
 };
 
 function renderWorkspace(slug: string) {

@@ -6,7 +6,6 @@ import {
   convertCsvToJson,
   convertJsonToCsv,
   decodeUtf8TextSafely,
-  detectDirection,
   validateDataFile,
   type ConversionDirection,
   type ConvertedDataResult,
@@ -46,8 +45,11 @@ const SAMPLE_JSON = `[
 
 const RAW_PREVIEW_LIMIT = 12_000;
 
-const CsvJsonTool = () => {
-  const [direction, setDirection] = useState<ConversionDirection>('csv-to-json');
+interface CsvJsonToolProps {
+  direction: ConversionDirection;
+}
+
+export const CsvJsonTool = ({ direction }: CsvJsonToolProps) => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [rawInput, setRawInput] = useState('');
   const [inputVersion, setInputVersion] = useState(0);
@@ -66,12 +68,16 @@ const CsvJsonTool = () => {
   const [resultKey, setResultKey] = useState('');
 
   const seqRef = useRef(0);
+  const isCsvToJson = direction === 'csv-to-json';
+  const acceptAttr = isCsvToJson
+    ? '.csv,.tsv,.txt,text/csv,text/tab-separated-values'
+    : '.json,.txt,application/json';
 
   const settingsKey = `${direction}:${inputVersion}:${csvDelimiter}:${jsonDelimiter}:${includeHeader}:${prettyJson}:${detectTypes}:${protectFormulas}`;
   const isStale = Boolean(result && resultKey !== settingsKey);
 
   const handleFileSelected = async (file: File) => {
-    const fileErr = validateDataFile(file);
+    const fileErr = validateDataFile(file, direction);
     if (fileErr) {
       setError(`"${file.name}": ${fileErr}`);
       return;
@@ -80,12 +86,10 @@ const CsvJsonTool = () => {
     try {
       const buffer = await file.arrayBuffer();
       const decoded = decodeUtf8TextSafely(buffer, file.name);
-      const guessed = detectDirection(file.name, decoded);
       setError('');
       setSourceFile(file);
       setRawInput(decoded);
       setInputVersion((v) => v + 1);
-      setDirection(guessed);
       setResult(null);
       setCopied(false);
     } catch (err) {
@@ -193,86 +197,55 @@ const CsvJsonTool = () => {
           <ImageFileHeader
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · Loaded locally`}
-            accept=".csv,.tsv,.json,.txt,text/csv,application/json"
+            accept={acceptAttr}
             onFileSelected={handleFileSelected}
             onReset={handleReset}
           />
         ) : (
           <MediaDropzone
             kind="pdf"
-            accept=".csv,.tsv,.json,.txt,text/csv,application/json"
-            title="Drop a CSV, TSV, or JSON file — or paste text below"
-            formatsLabel="CSV, TSV, JSON"
+            accept={acceptAttr}
+            title={isCsvToJson ? 'Drop a CSV or TSV file — or paste rows below' : 'Drop a JSON file — or paste JSON below'}
+            formatsLabel={isCsvToJson ? 'CSV, TSV' : 'JSON'}
             maxSizeLabel="Max 20 MB"
             disabled={processing}
             onFileSelected={handleFileSelected}
           />
         )}
 
-        {/* Mode switch */}
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-mono text-muted-foreground">Conversion mode</span>
-            <div className="flex flex-wrap items-center gap-2">
+        {/* Quick actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="csv-json-input" className="text-xs font-mono text-muted-foreground">
+            {isCsvToJson ? 'CSV or TSV input' : 'JSON input (object or array)'} · {formatBytes(inputBytes)}
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRawInput(isCsvToJson ? SAMPLE_CSV : SAMPLE_JSON);
+                setInputVersion((v) => v + 1);
+                setSourceFile(null);
+                setResult(null);
+                setError('');
+              }}
+              className="min-h-[44px] px-3 text-xs font-mono rounded-md border border-border bg-secondary text-foreground hover:border-foreground/40"
+            >
+              Load sample
+            </button>
+            {rawInput && (
               <button
                 type="button"
-                onClick={() => {
-                  setRawInput(direction === 'csv-to-json' ? SAMPLE_CSV : SAMPLE_JSON);
-                  setInputVersion((v) => v + 1);
-                  setSourceFile(null);
-                  setResult(null);
-                  setError('');
-                }}
-                className="min-h-[44px] px-3 text-xs font-mono rounded-md border border-border bg-secondary text-foreground hover:border-foreground/40"
+                onClick={handleReset}
+                className="min-h-[44px] px-3 text-xs font-mono rounded-md border border-border bg-background text-muted-foreground hover:text-foreground"
               >
-                Load sample
+                Clear input
               </button>
-              {rawInput && (
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  className="min-h-[44px] px-3 text-xs font-mono rounded-md border border-border bg-background text-muted-foreground hover:text-foreground"
-                >
-                  Clear input
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setDirection('csv-to-json')}
-              className={`min-h-[44px] px-3 py-2 text-xs sm:text-sm font-mono rounded-md border transition-colors ${
-                direction === 'csv-to-json'
-                  ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                  : 'bg-background text-muted-foreground border-border hover:text-foreground'
-              }`}
-            >
-              CSV / TSV → JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => setDirection('json-to-csv')}
-              className={`min-h-[44px] px-3 py-2 text-xs sm:text-sm font-mono rounded-md border transition-colors ${
-                direction === 'json-to-csv'
-                  ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                  : 'bg-background text-muted-foreground border-border hover:text-foreground'
-              }`}
-            >
-              JSON → CSV
-            </button>
+            )}
           </div>
         </div>
 
         {/* Paste / edit input */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-mono text-muted-foreground">
-            <label htmlFor="csv-json-input">
-              {direction === 'csv-to-json' ? 'CSV or TSV input' : 'JSON input (object or array)'}
-            </label>
-            <span>{formatBytes(inputBytes)}</span>
-          </div>
+        <div>
           <textarea
             id="csv-json-input"
             value={rawInput}
@@ -525,5 +498,8 @@ const CsvJsonTool = () => {
     </div>
   );
 };
+
+export const CsvToJsonTool = () => <CsvJsonTool direction="csv-to-json" />;
+export const JsonToCsvTool = () => <CsvJsonTool direction="json-to-csv" />;
 
 export default CsvJsonTool;

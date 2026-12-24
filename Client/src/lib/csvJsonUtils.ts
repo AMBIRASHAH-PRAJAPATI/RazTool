@@ -6,12 +6,34 @@ export const MAX_DATA_FILE_BYTES = 20 * 1024 * 1024; // 20 MB
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const PLAIN_NUMBER_RE = /^-?\d+(\.\d+)?$/;
 
-export function validateDataFile(file: File): string | null {
+export function validateDataFile(file: File, expected?: ConversionDirection): string | null {
   if (!file || file.size === 0) return 'The selected file is empty.';
   if (file.size > MAX_DATA_FILE_BYTES) {
     return 'File exceeds the 20 MB browser limit. Split it into smaller files or trim rows first.';
   }
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  if (expected === 'csv-to-json') {
+    if (ext === 'json') {
+      return 'This tool converts CSV or TSV to JSON. Open JSON to CSV for .json files.';
+    }
+    const allowedCsvExts = ['csv', 'tsv', 'txt'];
+    const allowedCsvMime = file.type.startsWith('text/') || file.type === 'application/csv' || file.type === 'application/vnd.ms-excel' || file.type === '';
+    if (!allowedCsvExts.includes(ext) && !allowedCsvMime) {
+      return 'Unsupported file type. Choose a .csv, .tsv, or plain text file.';
+    }
+    return null;
+  }
+  if (expected === 'json-to-csv') {
+    if (ext === 'csv' || ext === 'tsv') {
+      return 'This tool converts JSON to CSV. Open CSV to JSON for .csv or .tsv files.';
+    }
+    const allowedJsonExts = ['json', 'txt'];
+    const allowedJsonMime = file.type === 'application/json' || file.type.startsWith('text/') || file.type === '';
+    if (!allowedJsonExts.includes(ext) && !allowedJsonMime) {
+      return 'Unsupported file type. Choose a .json or plain text file.';
+    }
+    return null;
+  }
   const allowedExts = ['csv', 'tsv', 'json', 'txt'];
   const allowedMime =
     file.type.startsWith('text/') ||
