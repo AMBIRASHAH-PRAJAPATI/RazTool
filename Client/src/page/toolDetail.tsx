@@ -64,6 +64,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'pdf-page-numbers': lazy(() => import('@/components/tools/PdfPageNumbersTool')),
   'crop-pdf': lazy(() => import('@/components/tools/CropPdfTool')),
   'pdf-to-text': lazy(() => import('@/components/tools/PdfTextExtractorTool')),
+  'ocr': lazy(() => import('@/components/tools/OcrTool')),
   'pdf-metadata': lazy(() => import('@/components/tools/PdfMetadataTool')),
   'unlock-pdf': lazy(() => import('@/components/tools/UnlockPdfTool')),
   'sign-pdf': lazy(() => import('@/components/tools/SignPdfTool')),

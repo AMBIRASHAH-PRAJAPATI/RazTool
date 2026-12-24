@@ -68,7 +68,7 @@ function LegalPage() {
             <strong>In-browser tools ({localCount} tools under /tools):</strong> Your audio, video, image, and PDF files stay inside your browser memory and are never uploaded to our server. Temporary Blob preview URLs are revoked automatically when you replace a file, reset, or close the tab.
           </li>
           <li>
-            <strong>Third-party engine &amp; font requests:</strong> FFmpeg.wasm tools download the WebAssembly engine core from public CDNs (jsDelivr with unpkg fallback, or a configured self-hosted base URL), and Background Remover loads MediaPipe Vision WASM + the Selfie Segmenter model from jsDelivr / Google Cloud Storage on first use — your media files themselves are never sent to those CDNs. Web fonts may be requested from Google Fonts depending on your browser cache.
+            <strong>Third-party engine &amp; font requests:</strong> FFmpeg.wasm tools download the WebAssembly engine core from public CDNs (jsDelivr with unpkg fallback, or a configured self-hosted base URL), Background Remover loads MediaPipe Vision WASM + the Selfie Segmenter model from jsDelivr / Google Cloud Storage on first use, and OCR downloads open-source Tesseract.js worker and language data from jsDelivr on first run — your files themselves never leave your device. Web fonts may be requested from Google Fonts depending on your browser cache.
           </li>
           <li>
             <strong>Cookies &amp; local storage:</strong> RazTool stores only UI preferences (theme mode, starred favourite tools, and recently used tools) in your browser&apos;s <code className="font-mono">localStorage</code>. No user accounts, advertising cookies, or tracking analytics are used.

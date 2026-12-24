@@ -46,6 +46,11 @@ import {
   validateDataFile,
 } from '../src/lib/csvJsonUtils.ts';
 import {
+  detectMagicSignature,
+  resolveOcrPdfPages,
+  validateOcrFileWithSignature,
+} from '../src/lib/ocrUtils.ts';
+import {
   MEDIA_TOOLS,
   getPrerenderPaths,
   getRegistrySummary,
@@ -364,7 +369,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
 });
 
 test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 59);
+  assert.equal(MEDIA_TOOLS.length, 60);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -491,8 +496,8 @@ test('Phase 2 tool registry, design tokens, layout order, and per-tool copy cont
   // Shared search matcher covers synonyms, formats, and category names
   assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'ringtone maker'));
   assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'MP3'));
-  assert.equal(getSitemapPaths().length, 62);
-  assert.equal(getPrerenderPaths().length, 63);
+  assert.equal(getSitemapPaths().length, 63);
+  assert.equal(getPrerenderPaths().length, 64);
 
   const cssSrc = readFileSync(resolve(CLIENT_ROOT, 'src/index.css'), 'utf8');
   for (const token of ['--space-page-x:', '--space-card:', '--touch-target:', '--duration-fast:', '--ease-standard:']) {
@@ -549,4 +554,41 @@ test('Phase 3 CSV <-> JSON utilities flatten nested objects, reject binary, and 
   assert.ok(validateDataFile(new File(['a,b'], 'rows.csv', { type: 'text/csv' }), 'json-to-csv'));
   assert.equal(validateDataFile(new File(['a,b'], 'rows.csv', { type: 'text/csv' }), 'csv-to-json'), null);
   assert.equal(validateDataFile(new File(['{}'], 'data.json', { type: 'application/json' }), 'json-to-csv'), null);
+});
+
+test('Phase 3 OCR utilities validate magic signatures and PDF page caps', async () => {
+  assert.equal(detectMagicSignature(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31])), 'pdf');
+  assert.equal(
+    detectMagicSignature(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+    'png'
+  );
+  assert.equal(detectMagicSignature(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), 'jpeg');
+  assert.equal(detectMagicSignature(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61])), 'gif');
+  assert.equal(detectMagicSignature(new Uint8Array([0x42, 0x4d, 0x00, 0x00])), 'bmp');
+  assert.equal(detectMagicSignature(new Uint8Array([0x48, 0x65, 0x6c, 0x6c, 0x6f])), 'unknown');
+
+  const spoofedPdf = new File([new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03])], 'fake.pdf', {
+    type: 'application/pdf',
+  });
+  const spoofCheck = await validateOcrFileWithSignature(spoofedPdf);
+  assert.ok('error' in spoofCheck);
+
+  const validPng = new File(
+    [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])],
+    'scan.png',
+    { type: 'image/png' }
+  );
+  const pngCheck = await validateOcrFileWithSignature(validPng);
+  assert.deepEqual(pngCheck, { kind: 'image', signature: 'png' });
+
+  assert.deepEqual(
+    resolveOcrPdfPages({ mode: 'custom', selectedPages: [], customText: '1-20' }, 40).pages,
+    Array.from({ length: 20 }, (_, i) => i + 1)
+  );
+  assert.deepEqual(
+    resolveOcrPdfPages({ mode: 'selected', selectedPages: [2, 5, 9], customText: '' }, 10).pages,
+    [2, 5, 9]
+  );
+  assert.ok(resolveOcrPdfPages({ mode: 'all', selectedPages: [], customText: '' }, 25).error);
+  assert.ok(resolveOcrPdfPages({ mode: 'custom', selectedPages: [], customText: '8-3' }, 10).error);
 });
