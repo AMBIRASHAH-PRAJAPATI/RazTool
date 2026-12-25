@@ -15,12 +15,15 @@ import {
   findBlobUnderTargetBytes,
 } from '../src/lib/targetSizeSearch.ts';
 import {
+  commitReorderStep,
   createInitialPdfPageScope,
   formatPageListCompact,
   moveArrayItem,
   parsePageRanges,
+  removePositionsByRange,
   resolvePdfPageScope,
   swapArrayItems,
+  undoReorderStep,
 } from '../src/lib/pdfPageRanges.ts';
 import {
   computePdfCropMarginsBox,
@@ -653,4 +656,37 @@ test('Phase 3 Protect PDF utilities encrypt lossless PDFs and validate passwords
     type: 'application/pdf',
   });
   assert.ok(await validatePdfForProtection(spoof));
+});
+
+test('Phase 3 Delete & Reorder PDF pages removes ranges cleanly and handles atomic Undo', () => {
+  const sample = ['p1', 'p2', 'p3', 'p4', 'p5'];
+  const deleted = removePositionsByRange(sample, '2, 4-5');
+  assert.equal(deleted.error, undefined);
+  assert.equal(deleted.removedCount, 3);
+  assert.deepEqual(deleted.nextList, ['p1', 'p3']);
+
+  const allBlocked = removePositionsByRange(sample, '1-5');
+  assert.ok(allBlocked.error);
+  assert.deepEqual(allBlocked.nextList, sample);
+
+  const outOfBounds = removePositionsByRange(sample, '2-9');
+  assert.ok(outOfBounds.error);
+
+  const s0 = { items: sample, past: [] as string[][] };
+  const s1 = commitReorderStep(s0, (prev) => swapArrayItems(prev, 0, 4));
+  const sNoOp = commitReorderStep(s1, (prev) => prev);
+  assert.equal(s1.past.length, 1);
+  assert.equal(sNoOp.past.length, 1);
+
+  const s2 = commitReorderStep(s1, (prev) => removePositionsByRange(prev, '2-3').nextList);
+  assert.deepEqual(s2.items, ['p5', 'p4', 'p1']);
+  assert.equal(s2.past.length, 2);
+
+  const u1 = undoReorderStep(s2);
+  assert.deepEqual(u1.items, ['p5', 'p2', 'p3', 'p4', 'p1']);
+  assert.equal(u1.past.length, 1);
+
+  const u2 = undoReorderStep(u1);
+  assert.deepEqual(u2.items, sample);
+  assert.equal(u2.past.length, 0);
 });
