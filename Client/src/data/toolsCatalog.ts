@@ -381,7 +381,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     maxSize: '250 MB',
     limitations: [
-      'Works best on steady background hiss, hum, or fan noise rather than sudden spikes like claps or traffic; strong settings can dull voices — preview before downloading.',
+      'Works best on steady background hiss, hum, or fan noise rather than sudden spikes like claps or traffic. Strong settings can dull voices, so preview before downloading.',
       'Up to 250 MB in browser memory.',
     ],
     steps: [
@@ -414,7 +414,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     inputs: ['MP3', 'WAV', 'AAC', 'M4A', 'OGG', 'FLAC'],
     outputs: ['MP3', 'WAV', 'M4A', 'OGG', 'FLAC'],
     maxSize: '250 MB · under 3 min',
-    limitations: ['Holds decoded audio samples in memory while reversing — best for clips under 3 minutes (up to 250 MB).'],
+    limitations: ['Holds decoded audio samples in memory while reversing. Works best for clips under 3 minutes (up to 250 MB).'],
     steps: [
       'Load a local audio file.',
       'Toggle optional 50 ms edge fades and pick target format.',
@@ -1139,7 +1139,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       },
       {
         question: 'Are my scanned PDFs or ID photos uploaded to a server?',
-        answer: 'No. Only the open-source OCR worker and language pack download from CDN on first use — all image and PDF recognition runs inside your browser tab.',
+        answer: 'No. Only the open-source OCR worker and language pack download from CDN on first use, while all image and PDF recognition runs inside your browser tab.',
       },
     ],
     relatedSlugs: ['pdf-to-text', 'pdf-to-image', 'image-enhancer'],
@@ -1210,7 +1210,48 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
       { question: 'Is my PDF password ever sent to a server?', answer: 'No. Decryption runs completely inside browser memory; neither your PDF nor your password leaves your device.' },
       { question: 'Why does an encrypted PDF rebuild as page images?', answer: 'Browser decryption renders decrypted pages cleanly onto Canvas before re-saving without password protection, while unprotected inputs copy vectors directly.' },
     ],
-    relatedSlugs: ['pdf-metadata', 'flatten-pdf', 'compress-pdf'],
+    relatedSlugs: ['protect-pdf', 'pdf-metadata', 'flatten-pdf'],
+  },
+  {
+    id: 'protect-pdf',
+    slug: 'protect-pdf',
+    name: 'Protect PDF with Password',
+    category: 'pdf',
+    description: 'Lock any PDF with an open password, optional owner password, and print/copy/edit permission flags locally.',
+    directAnswer: 'Encrypt local PDF files with an open password and custom print, copy, and edit permissions completely inside your browser without uploading the document.',
+    seoTitle: 'Protect PDF with Password — Encrypt PDF Locally | RazTool',
+    seoDescription: 'Lock PDF documents with an open password and granular print, copy, and edit permissions locally in your browser with zero uploads.',
+    keywords: ['protect pdf', 'password protect pdf', 'encrypt pdf online', 'lock pdf with password'],
+    synonyms: ['add password to pdf', 'secure pdf file', 'restrict pdf copying'],
+    engine: 'pdf-lib + pdf-encrypt-lite',
+    processingMode: 'browser',
+    status: 'available',
+    phase: 8,
+    phaseLabel: 'Available',
+    inputs: ['PDF'],
+    outputs: ['PDF'],
+    maxSize: '50 MB',
+    limitations: [
+      'Uses standard 128-bit RC4 PDF encryption; test the locked PDF in your target viewers (Acrobat, Preview, Chrome, Edge) and save your password safely because forgotten passwords cannot be recovered.',
+      'Passwords require standard ASCII or Latin characters; already-encrypted PDFs must be unlocked first.',
+    ],
+    steps: [
+      'Drop an unprotected PDF document onto the workspace (up to 50 MB).',
+      'Enter and confirm an open password (minimum 4 characters) and optionally add a separate owner password.',
+      'Toggle permissions for printing, copying text/images, modifying pages, or filling forms.',
+      'Click Protect PDF with Password and download the encrypted PDF.',
+    ],
+    faqs: [
+      {
+        question: 'Does encrypting my PDF flatten selectable text into images?',
+        answer: 'No. Standard encryption locks the existing PDF structure losslessly so text, fonts, and links stay sharp once unlocked.',
+      },
+      {
+        question: 'Do any passwords or documents leave my browser?',
+        answer: 'No. Encryption runs inside browser memory, so neither your PDF nor your password is transmitted anywhere.',
+      },
+    ],
+    relatedSlugs: ['unlock-pdf', 'flatten-pdf', 'pdf-metadata'],
   },
   {
     id: 'sign-pdf',
@@ -1267,7 +1308,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     maxSize: '50 MB',
     limitations: [
       'Max 50 MB PDF; embeds original page vectors cleanly onto the chosen sheet dimensions.',
-      'Fill mode crops edges slightly when source and target aspect ratios differ — verify with the live preview.',
+      'Fill mode crops edges slightly when source and target aspect ratios differ. Verify with the live preview before exporting.',
     ],
     steps: [
       'Drop a PDF file and inspect the live Fit/Fill sheet preview across pages.',
@@ -1854,7 +1895,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
     ],
     faqs: [
       { question: 'Which exact files are inside the ZIP pack?', answer: 'favicon-16x16.png, favicon-32x32.png, apple-touch-icon.png (180×180), icon-192.png, icon-512.png, icon-maskable-512.png, and site.webmanifest.' },
-      { question: 'Does it include a legacy .ico file?', answer: 'No — modern browsers support SVG and PNG favicons directly; convert one of the generated PNGs if a legacy .ico is required.' },
+      { question: 'Does it include a legacy .ico file?', answer: 'No. Modern browsers support SVG and PNG favicons directly; convert one of the generated PNGs if you need a legacy .ico file.' },
     ],
     relatedSlugs: ['image-resizer', 'image-cropper', 'qr-code'],
   },

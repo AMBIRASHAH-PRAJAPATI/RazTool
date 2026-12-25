@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { ArrowDown, ArrowUp, Download, Film, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { MAX_MEDIA_FILE_BYTES, formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useToolJob } from '@/lib/useToolJob';
@@ -400,9 +401,18 @@ const VideoMergerTool = () => {
           </ul>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label className="text-xs font-mono space-y-1">
-              <span className="text-muted-foreground block">Output resolution (auto-padded)</span>
+            <div className="text-xs font-mono space-y-1">
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="merger-resolution" className="text-muted-foreground">
+                  Output resolution
+                </label>
+                <HelpTooltip
+                  label="About output resolution"
+                  text="Clips are resized proportionally to fit this frame with padding if needed. Choosing a higher size like 720p can make the output file larger than the combined inputs."
+                />
+              </div>
               <select
+                id="merger-resolution"
                 value={resolutionId}
                 disabled={job.processing}
                 onChange={(e) => setResolutionId(e.target.value)}
@@ -412,7 +422,7 @@ const VideoMergerTool = () => {
                   <option key={r.id} value={r.id}>{r.label}</option>
                 ))}
               </select>
-            </label>
+            </div>
 
             <div className="text-xs font-mono space-y-1">
               <span className="text-muted-foreground block">Audio handling</span>
@@ -457,10 +467,6 @@ const VideoMergerTool = () => {
               message={`${willUpscaleCount} ${willUpscaleCount === 1 ? 'clip is' : 'clips are'} smaller than ${selectedRes.w}×${selectedRes.h} and will be upscaled, which may soften quality and increase file size.`}
             />
           )}
-
-          <p className="text-[11px] font-mono text-muted-foreground">
-            Note: Re-encoding clips to a higher resolution (e.g. 720p) can produce a larger file than the combined inputs. Choose 480p for smaller output.
-          </p>
 
           <div className="flex justify-end pt-1">
             <Button

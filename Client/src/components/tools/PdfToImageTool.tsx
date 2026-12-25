@@ -347,7 +347,7 @@ const PdfToImageTool = () => {
         />
       )}
 
-      {isStale && <StaleResultNotice message="Settings changed — render pages again to update downloads." />}
+      {isStale && <StaleResultNotice message="Settings changed. Render pages again to update downloads." />}
 
       {pages.length > 0 && !isStale && sourceFile && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">

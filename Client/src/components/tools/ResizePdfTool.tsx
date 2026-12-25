@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { Download, Scaling } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
 import {
@@ -275,7 +276,13 @@ const ResizePdfTool = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <div className="space-y-1">
-                <span className="text-xs font-mono text-muted-foreground block">Orientation</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-mono text-muted-foreground">Orientation</span>
+                  <HelpTooltip
+                    label="How orientation works"
+                    text="Auto keeps each page portrait or landscape as it is now. Choose Portrait or Landscape to force every page to match."
+                  />
+                </div>
                 <div className="grid grid-cols-3 gap-1 rounded border border-border bg-card p-1">
                   {(['auto', 'portrait', 'landscape'] as const).map((o) => (
                     <button
@@ -296,7 +303,13 @@ const ResizePdfTool = () => {
               </div>
 
               <div className="space-y-1">
-                <span className="text-xs font-mono text-muted-foreground block">Scaling</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-mono text-muted-foreground">Scaling</span>
+                  <HelpTooltip
+                    label="Fit cleanly vs Fill page"
+                    text="Fit cleanly keeps the whole page visible inside the target sheet. Fill page stretches to cover the whole sheet and crops overhanging edges."
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-1 rounded border border-border bg-card p-1">
                   {([
                     { id: 'contain', label: 'Fit cleanly' },
@@ -347,7 +360,7 @@ const ResizePdfTool = () => {
           </div>
 
           {fitMode === 'cover' && (
-            <WarningBanner message="Fill page scales to cover the target sheet and crops overhanging edges — check the sheet preview above before exporting." />
+            <WarningBanner message="Fill page covers the target sheet and crops overhanging edges. Check the sheet preview above before exporting." />
           )}
 
           <EstimatePanel

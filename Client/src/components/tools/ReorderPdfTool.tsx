@@ -120,7 +120,7 @@ const ReorderPdfTool = () => {
   const handleSwapClick = (idx: number) => {
     if (swapPickIdx === null) {
       setSwapPickIdx(idx);
-      setSwapStatus(`Selected position ${idx + 1} (Page ${cards[idx].origPageNum}) — click another page to swap`);
+      setSwapStatus(`Selected position ${idx + 1} (Page ${cards[idx].origPageNum}). Click another page to swap.`);
       return;
     }
     if (swapPickIdx === idx) {
@@ -534,7 +534,7 @@ const ReorderPdfTool = () => {
       )}
 
       {job.snapshot && job.isStale && (
-        <StaleResultNotice message="Page order changed — save again to generate an updated PDF." />
+        <StaleResultNotice message="Page order changed. Save again to generate an updated PDF." />
       )}
 
       {job.snapshot && !job.isStale && sourceFile && (

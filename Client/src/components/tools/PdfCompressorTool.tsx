@@ -459,7 +459,7 @@ const PdfCompressorTool = () => {
       )}
 
       {job.snapshot && job.isStale && (
-        <StaleResultNotice message="Compression settings changed — compress again to update the PDF." />
+        <StaleResultNotice message="Compression settings changed. Compress again to update the PDF." />
       )}
 
       {job.snapshot && !job.isStale && sourceFile && (

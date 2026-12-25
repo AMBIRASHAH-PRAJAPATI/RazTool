@@ -64,7 +64,7 @@ async function createAndLoadFFmpeg(onStatus?: (message: string) => void): Promis
       const sourceLabel =
         i === 0
           ? 'Downloading FFmpeg.wasm engine'
-          : `Primary engine source unavailable — trying fallback (${i + 1}/${bases.length})`;
+          : `Primary engine source unavailable, trying fallback (${i + 1}/${bases.length})`;
       onStatus?.(`${sourceLabel} (first use only, cached by browser)...`);
       coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript');
       wasmURL = await fetchToBlobUrlWithProgress(
@@ -72,7 +72,7 @@ async function createAndLoadFFmpeg(onStatus?: (message: string) => void): Promis
         'application/wasm',
         onStatus
           ? (pct) => {
-              onStatus(`${sourceLabel} (${pct}%) — cached after first download`);
+              onStatus(`${sourceLabel} (${pct}%) · cached after first download`);
             }
           : undefined
       );

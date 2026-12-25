@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Check, Copy, Download, FileSpreadsheet, Table2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import {
   convertCsvToJson,
@@ -205,7 +206,7 @@ export const CsvJsonTool = ({ direction }: CsvJsonToolProps) => {
           <MediaDropzone
             kind="pdf"
             accept={acceptAttr}
-            title={isCsvToJson ? 'Drop a CSV or TSV file — or paste rows below' : 'Drop a JSON file — or paste JSON below'}
+            title={isCsvToJson ? 'Drop a CSV or TSV file, or paste rows below' : 'Drop a JSON file, or paste JSON below'}
             formatsLabel={isCsvToJson ? 'CSV, TSV' : 'JSON'}
             maxSizeLabel="Max 20 MB"
             disabled={processing}
@@ -335,26 +336,38 @@ export const CsvJsonTool = ({ direction }: CsvJsonToolProps) => {
                   />
                   <span>Pretty JSON</span>
                 </label>
-                <label className="flex items-center gap-2 min-h-[44px] px-3 rounded border border-border bg-background text-xs font-mono cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={detectTypes}
-                    onChange={(e) => setDetectTypes(e.target.checked)}
-                    className="w-4 h-4 accent-primary"
+                <div className="flex items-center justify-between gap-1 min-h-[44px] px-3 rounded border border-border bg-background text-xs font-mono">
+                  <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={detectTypes}
+                      onChange={(e) => setDetectTypes(e.target.checked)}
+                      className="w-4 h-4 accent-primary"
+                    />
+                    <span className="truncate">Auto types</span>
+                  </label>
+                  <HelpTooltip
+                    label="What auto types does"
+                    text="Converts text like 42, true, or null into real numbers and booleans instead of strings."
                   />
-                  <span>Auto types</span>
-                </label>
+                </div>
               </div>
             ) : (
-              <label className="flex items-center gap-2.5 min-h-[44px] px-3 rounded border border-border bg-background text-xs font-mono cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={protectFormulas}
-                  onChange={(e) => setProtectFormulas(e.target.checked)}
-                  className="w-4 h-4 accent-primary"
+              <div className="flex items-center justify-between gap-2 min-h-[44px] px-3 rounded border border-border bg-background text-xs font-mono">
+                <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={protectFormulas}
+                    onChange={(e) => setProtectFormulas(e.target.checked)}
+                    className="w-4 h-4 accent-primary"
+                  />
+                  <span>Spreadsheet formula guard</span>
+                </label>
+                <HelpTooltip
+                  label="Why spreadsheet formula guard matters"
+                  text="Adds a leading quote before values starting with =, +, -, or @ so Excel and Google Sheets treat them as plain text instead of formulas."
                 />
-                <span>Formula injection guard (&apos; prefix on = + - @)</span>
-              </label>
+              </div>
             )}
           </div>
         </div>

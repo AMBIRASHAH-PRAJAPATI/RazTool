@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, Languages, ScanText, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview } from '@/lib/pdfJsLoader';
 import { createInitialPdfPageScope, type PdfPageScopeState } from '@/lib/pdfPageRanges';
@@ -200,7 +201,7 @@ const OcrTool = () => {
   const combinedText = useMemo(() => {
     return filteredPages
       .map((p) =>
-        fileKind === 'pdf' && includeHeaders ? `--- Page ${p.pageNum} ---\n${p.text}` : p.text
+        fileKind === 'pdf' && includeHeaders ? `Page ${p.pageNum}\n${p.text}` : p.text
       )
       .join('\n\n')
       .trim();
@@ -248,7 +249,7 @@ const OcrTool = () => {
             maxSizeLabel="Max 50 MB · Up to 20 PDF pages per run"
             onFileSelected={handleFileSelected}
           />
-          <WarningBanner message="Best on clean printed text or typed scans — accuracy is weak on cursive handwriting. First run downloads ~4–15 MB OCR language data while your file stays on your device." />
+          <WarningBanner message="Works best on clean printed text or typed scans. Accuracy drops on cursive handwriting, and the first run fetches about 4 to 15 MB of language data while your file stays on your device." />
           {error && <ToolErrorBanner message={error} />}
         </div>
       ) : (
@@ -286,13 +287,19 @@ const OcrTool = () => {
             {/* Controls */}
             <div className={`${previewUrl.url ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-4`}>
               <div className="space-y-1.5">
-                <label
-                  htmlFor="ocr-language"
-                  className="text-xs font-mono text-muted-foreground inline-flex items-center gap-1.5"
-                >
-                  <Languages className="w-3.5 h-3.5" />
-                  Document language
-                </label>
+                <div className="flex items-center gap-1.5">
+                  <label
+                    htmlFor="ocr-language"
+                    className="text-xs font-mono text-muted-foreground inline-flex items-center gap-1.5"
+                  >
+                    <Languages className="w-3.5 h-3.5" />
+                    Document language
+                  </label>
+                  <HelpTooltip
+                    label="About OCR language packs"
+                    text="Matches the main language in your document. First use downloads 4 to 15 MB of language data once, and works best on clear printed text rather than handwriting."
+                  />
+                </div>
                 <select
                   id="ocr-language"
                   value={language}
@@ -326,8 +333,6 @@ const OcrTool = () => {
                   )}
                 </div>
               )}
-
-              <WarningBanner message="Accuracy is limited on cursive handwriting, heavy skew, or very low contrast scans. First use fetches language training data from CDN (~4–15 MB)." />
 
               <EstimatePanel
                 items={[

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { ArrowRightLeft, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import {
   AUDIO_FORMAT_META,
   type AudioOutputFormat,
@@ -173,9 +174,15 @@ const AudioConverterTool = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="conv-bitrate" className="text-xs font-mono text-muted-foreground block">
-                {outputFormat === 'ogg' ? 'Audio quality (Vorbis VBR)' : 'Audio bitrate'}
-              </label>
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="conv-bitrate" className="text-xs font-mono text-muted-foreground">
+                  {outputFormat === 'ogg' ? 'Audio quality (Vorbis VBR)' : 'Audio bitrate'}
+                </label>
+                <HelpTooltip
+                  label="About audio bitrate"
+                  text="Higher bitrates keep finer detail with a larger file size. 192 kbps is plenty for most songs and voice recordings. Lossless WAV and FLAC ignore bitrate."
+                />
+              </div>
               <select
                 id="conv-bitrate"
                 value={bitrate}
@@ -189,7 +196,7 @@ const AudioConverterTool = () => {
               </select>
               {!isLossy && (
                 <p className="text-[11px] font-mono text-muted-foreground">
-                  {AUDIO_FORMAT_META[outputFormat].label} is lossless — bitrate control does not apply.
+                  {AUDIO_FORMAT_META[outputFormat].label} is lossless, so bitrate control does not apply.
                 </p>
               )}
             </div>

@@ -202,7 +202,7 @@ export const ToolErrorBanner: React.FC<ErrorBannerProps> = ({
 );
 
 export const StaleResultNotice: React.FC<{ message?: string }> = ({
-  message = 'Settings changed — process again to generate an updated file.',
+  message = 'Settings changed. Process again to generate an updated file.',
 }) => (
   <div
     className="p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200"

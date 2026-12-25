@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
 
 type DenoisePresetId = 'speech' | 'gentle' | 'strong' | 'custom';
@@ -99,8 +100,14 @@ const AudioDenoiseTool = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
             <div className="space-y-1">
-              <div className="flex justify-between text-xs font-mono">
-                <span className="text-muted-foreground">Noise reduction</span>
+              <div className="flex justify-between items-center text-xs font-mono">
+                <span className="text-muted-foreground inline-flex items-center gap-1">
+                  <span>Noise reduction</span>
+                  <HelpTooltip
+                    label="About noise reduction"
+                    text="Controls how strongly steady background noise is reduced. High settings remove more noise but can make voices sound slightly hollow."
+                  />
+                </span>
                 <span className="font-semibold">{Math.abs(noiseFloorDb)} dB</span>
               </div>
               <input
@@ -118,8 +125,14 @@ const AudioDenoiseTool = () => {
             </div>
 
             <div className="space-y-1">
-              <div className="flex justify-between text-xs font-mono">
-                <span className="text-muted-foreground">Rumble cut (HPF)</span>
+              <div className="flex justify-between items-center text-xs font-mono">
+                <span className="text-muted-foreground inline-flex items-center gap-1">
+                  <span>Low rumble cut</span>
+                  <HelpTooltip
+                    label="About low rumble cut"
+                    text="Trims deep bass rumble from wind, traffic, mic bumps, and air conditioning below this frequency."
+                  />
+                </span>
                 <span className="font-semibold">{highpassHz} Hz</span>
               </div>
               <input
@@ -138,8 +151,14 @@ const AudioDenoiseTool = () => {
             </div>
 
             <div className="space-y-1">
-              <div className="flex justify-between text-xs font-mono">
-                <span className="text-muted-foreground">High hiss roll-off</span>
+              <div className="flex justify-between items-center text-xs font-mono">
+                <span className="text-muted-foreground inline-flex items-center gap-1">
+                  <span>High hiss roll-off</span>
+                  <HelpTooltip
+                    label="About high hiss roll-off"
+                    text="Softens sharp high-pitched hiss above this limit. Set to Off if you want full vocal brightness."
+                  />
+                </span>
                 <span className="font-semibold">{lowpassHz > 0 ? `${(lowpassHz / 1000).toFixed(1)} kHz` : 'Off'}</span>
               </div>
               <input

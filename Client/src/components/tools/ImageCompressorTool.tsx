@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, Minimize2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import {
   downloadBlob,
   formatExtForMime,
@@ -266,8 +267,14 @@ const ImageCompressorTool = () => {
 
               {compressMode === 'quality' ? (
                 <div className="space-y-2">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">Quality</span>
+                  <div className="flex justify-between items-center text-xs font-mono">
+                    <span className="text-muted-foreground inline-flex items-center gap-1">
+                      <span>Quality</span>
+                      <HelpTooltip
+                        label="About image quality"
+                        text="WebP and JPG support adjustable lossy compression. PNG exports without quality loss, so choose WebP or set a smaller Max width to shrink PNG files."
+                      />
+                    </span>
                     <span className="font-semibold text-foreground">
                       {outputMime === 'image/png' ? 'Lossless (PNG)' : `${Math.round(quality * 100)}%`}
                     </span>
@@ -282,9 +289,6 @@ const ImageCompressorTool = () => {
                     onChange={(e) => setQuality(parseFloat(e.target.value))}
                     className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
                   />
-                  <p className="text-[11px] text-muted-foreground">
-                    WebP and JPG support lossy compression. PNG exports lossless; use WebP or Max Width to shrink PNGs.
-                  </p>
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -310,9 +314,15 @@ const ImageCompressorTool = () => {
                     ))}
                   </div>
                   <div className="flex items-center gap-2">
-                    <label htmlFor="target-kb-input" className="text-xs font-mono text-muted-foreground shrink-0">
-                      Max KB:
-                    </label>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <label htmlFor="target-kb-input" className="text-xs font-mono text-muted-foreground">
+                        Max KB:
+                      </label>
+                      <HelpTooltip
+                        label="How Max KB works"
+                        text="Automatically tests lower quality steps until the exported JPG or WebP fits under your target file size."
+                      />
+                    </div>
                     <input
                       id="target-kb-input"
                       type="number"
@@ -332,16 +342,19 @@ const ImageCompressorTool = () => {
                       className="w-full h-10 px-3 text-xs font-mono bg-card border border-border rounded-md"
                     />
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Auto-tunes lossy {outputMime === 'image/jpeg' ? 'JPG' : 'WebP'} quality cleanly to stay under {targetKb} KB.
-                  </p>
                 </div>
               )}
             </div>
 
             <div className="p-4 rounded-md bg-background border border-border space-y-3">
               <div className="space-y-1.5">
-                <span className="text-xs font-mono text-muted-foreground block">Max width</span>
+                <div className="flex items-center gap-1">
+                  <span className="text-xs font-mono text-muted-foreground">Max width</span>
+                  <HelpTooltip
+                    label="About max width"
+                    text="Scales down oversized photos before compressing them, which makes a big difference for large phone camera images."
+                  />
+                </div>
                 <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
                   {MAX_WIDTH_OPTIONS.map((opt) => (
                     <button

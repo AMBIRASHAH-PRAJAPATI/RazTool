@@ -51,6 +51,11 @@ import {
   validateOcrFileWithSignature,
 } from '../src/lib/ocrUtils.ts';
 import {
+  protectPdfBytes,
+  validatePdfForProtection,
+  validateProtectionPasswords,
+} from '../src/lib/protectPdfUtils.ts';
+import {
   MEDIA_TOOLS,
   getPrerenderPaths,
   getRegistrySummary,
@@ -369,7 +374,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
 });
 
 test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 60);
+  assert.equal(MEDIA_TOOLS.length, 61);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -496,8 +501,8 @@ test('Phase 2 tool registry, design tokens, layout order, and per-tool copy cont
   // Shared search matcher covers synonyms, formats, and category names
   assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'ringtone maker'));
   assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'MP3'));
-  assert.equal(getSitemapPaths().length, 63);
-  assert.equal(getPrerenderPaths().length, 64);
+  assert.equal(getSitemapPaths().length, 64);
+  assert.equal(getPrerenderPaths().length, 65);
 
   const cssSrc = readFileSync(resolve(CLIENT_ROOT, 'src/index.css'), 'utf8');
   for (const token of ['--space-page-x:', '--space-card:', '--touch-target:', '--duration-fast:', '--ease-standard:']) {
@@ -591,4 +596,61 @@ test('Phase 3 OCR utilities validate magic signatures and PDF page caps', async 
   );
   assert.ok(resolveOcrPdfPages({ mode: 'all', selectedPages: [], customText: '' }, 25).error);
   assert.ok(resolveOcrPdfPages({ mode: 'custom', selectedPages: [], customText: '8-3' }, 10).error);
+});
+
+test('Phase 3 Protect PDF utilities encrypt lossless PDFs and validate passwords & signatures', async () => {
+  const { PDFDocument } = await import('pdf-lib');
+  const doc = await PDFDocument.create();
+  doc.addPage([300, 300]).drawText('Confidential RazTool PDF');
+  const plainBytes = await doc.save();
+
+  const encrypted = await protectPdfBytes({
+    pdfBytes: plainBytes,
+    userPassword: 'open-secret',
+    ownerPassword: 'owner-secret',
+    permissions: { allowPrinting: true, allowCopying: false, allowModifying: false },
+  });
+  const encStr = new TextDecoder().decode(encrypted);
+  assert.ok(encStr.startsWith('%PDF-'));
+  assert.ok(encStr.includes('/Encrypt'));
+
+  await assert.rejects(
+    () => protectPdfBytes({ pdfBytes: encrypted, userPassword: 'new-pass' }),
+    /already password-protected/i
+  );
+
+  assert.ok(
+    await validateProtectionPasswords({
+      userPassword: 'abc',
+      confirmPassword: 'abc',
+      ownerPassword: '',
+    })
+  );
+  assert.ok(
+    await validateProtectionPasswords({
+      userPassword: 'pass1',
+      confirmPassword: 'pass2',
+      ownerPassword: '',
+    })
+  );
+  assert.ok(
+    await validateProtectionPasswords({
+      userPassword: '🔒secret',
+      confirmPassword: '🔒secret',
+      ownerPassword: '',
+    })
+  );
+  assert.equal(
+    await validateProtectionPasswords({
+      userPassword: 'valid-pass',
+      confirmPassword: 'valid-pass',
+      ownerPassword: '',
+    }),
+    null
+  );
+
+  const spoof = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'bad.pdf', {
+    type: 'application/pdf',
+  });
+  assert.ok(await validatePdfForProtection(spoof));
 });

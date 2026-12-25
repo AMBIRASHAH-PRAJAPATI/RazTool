@@ -927,7 +927,7 @@ const SignPdfTool = () => {
                 <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono text-muted-foreground">
                   <span>Pinned pages:</span>
                   {Object.keys(pageSignatures).length === 0 ? (
-                    <span>None yet — navigate pages above, set signature &amp; click Pin.</span>
+                    <span>None yet. Navigate pages above, set your signature, and click Pin.</span>
                   ) : (
                     Object.entries(pageSignatures)
                       .sort((a, b) => Number(a[0]) - Number(b[0]))

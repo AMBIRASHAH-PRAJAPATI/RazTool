@@ -291,7 +291,7 @@ const MergePdfTool = () => {
         />
       )}
 
-      {job.snapshot && job.isStale && <StaleResultNotice message="PDF list or order changed — merge again to update." />}
+      {job.snapshot && job.isStale && <StaleResultNotice message="PDF list or order changed. Merge again to update." />}
 
       {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">

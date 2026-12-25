@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { Contrast, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
 import { loadPdfJs, MAX_PDF_PAGES, renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
 import {
@@ -262,7 +263,13 @@ const GrayscalePdfTool = () => {
           <div className="space-y-4 p-4 rounded-md bg-background border border-border">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <span className="text-xs font-mono text-muted-foreground block">Tone preset</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-mono text-muted-foreground">Tone preset</span>
+                  <HelpTooltip
+                    label="About tone presets"
+                    text="True Grayscale keeps smooth shading for photos. High-Contrast makes ink darker for crisp scanning and laser printing."
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-1.5 rounded border border-border bg-card p-1">
                   {([
                     { id: 'grayscale', label: 'True Grayscale' },
@@ -286,7 +293,13 @@ const GrayscalePdfTool = () => {
               </div>
 
               <div className="space-y-1.5">
-                <span className="text-xs font-mono text-muted-foreground block">Print clarity</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-mono text-muted-foreground">Print clarity</span>
+                  <HelpTooltip
+                    label="About print clarity"
+                    text="Print Sharp renders pages at 2x scale for clear fine text. Smaller File renders at 1.5x to keep file size lighter."
+                  />
+                </div>
                 <div className="grid grid-cols-2 gap-1.5 rounded border border-border bg-card p-1">
                   {([
                     { id: 'print', label: 'Print Sharp (2×)' },
@@ -320,7 +333,7 @@ const GrayscalePdfTool = () => {
             )}
           </div>
 
-          <WarningBanner message="Pages become images — embedded text won't be selectable and file size may grow significantly." />
+          <WarningBanner message="Pages become images, so embedded text will not be selectable and file size may grow." />
 
           <EstimatePanel
             items={[

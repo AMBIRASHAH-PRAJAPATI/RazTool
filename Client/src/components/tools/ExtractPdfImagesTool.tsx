@@ -506,7 +506,7 @@ const ExtractPdfImagesTool = () => {
       )}
 
       {isStale && !processing && (
-        <StaleResultNotice message="Output format changed — extract again to generate matching files." />
+        <StaleResultNotice message="Output format changed. Extract again to generate matching files." />
       )}
 
       {sourceFile && !processing && pageCount > 0 && items.length === 0 && !error && (

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FileText, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import { loadPdfJs, validatePdfFile } from '@/lib/pdfJsLoader';
 import { joinPdfTextItems } from '@/lib/pdfLibHelpers';
@@ -111,7 +112,7 @@ const PdfTextExtractorTool = () => {
 
   const combinedText = useMemo(() => {
     return filteredPages
-      .map((p) => (includeHeaders ? `--- Page ${p.pageNum} ---\n${p.text}` : p.text))
+      .map((p) => (includeHeaders ? `Page ${p.pageNum}\n${p.text}` : p.text))
       .join('\n\n')
       .trim();
   }, [filteredPages, includeHeaders]);
@@ -205,15 +206,21 @@ const PdfTextExtractorTool = () => {
               />
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs font-mono text-muted-foreground cursor-pointer sm:justify-end">
-              <input
-                type="checkbox"
-                checked={includeHeaders}
-                onChange={(e) => setIncludeHeaders(e.target.checked)}
-                className="w-4 h-4 accent-lime-600"
+            <div className="inline-flex items-center gap-1.5 sm:justify-end">
+              <label className="inline-flex items-center gap-2 text-xs font-mono text-muted-foreground cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeHeaders}
+                  onChange={(e) => setIncludeHeaders(e.target.checked)}
+                  className="w-4 h-4 accent-lime-600"
+                />
+                <span>Include page headers</span>
+              </label>
+              <HelpTooltip
+                label="What page headers add"
+                text="Adds a Page 1, Page 2 label above each page when copying text or saving a TXT or Markdown file."
               />
-              <span>Include page separator headers</span>
-            </label>
+            </div>
           </div>
 
           <textarea

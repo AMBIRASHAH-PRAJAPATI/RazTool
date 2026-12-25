@@ -67,6 +67,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'ocr': lazy(() => import('@/components/tools/OcrTool')),
   'pdf-metadata': lazy(() => import('@/components/tools/PdfMetadataTool')),
   'unlock-pdf': lazy(() => import('@/components/tools/UnlockPdfTool')),
+  'protect-pdf': lazy(() => import('@/components/tools/ProtectPdfTool')),
   'sign-pdf': lazy(() => import('@/components/tools/SignPdfTool')),
   'resize-pdf': lazy(() => import('@/components/tools/ResizePdfTool')),
   'pdf-grayscale': lazy(() => import('@/components/tools/GrayscalePdfTool')),

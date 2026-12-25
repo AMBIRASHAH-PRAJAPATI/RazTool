@@ -537,7 +537,7 @@ const SplitPdfTool = () => {
         />
       )}
 
-      {isStale && <StaleResultNotice message="Page selection or rotation changed — export again to update." />}
+      {isStale && <StaleResultNotice message="Page selection or rotation changed. Export again to update." />}
 
       {singleBlob && !isStale && sourceFile && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">

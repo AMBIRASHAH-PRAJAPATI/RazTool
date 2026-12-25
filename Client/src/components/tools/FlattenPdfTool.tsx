@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { Download, Layers } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
 import { assemblePdfFromJpegPages, type PdfPageImage } from '@/lib/pdfBuilder';
 import { loadPdfJs, MAX_PDF_PAGES, validatePdfFile } from '@/lib/pdfJsLoader';
@@ -185,7 +186,13 @@ const FlattenPdfTool = () => {
           />
 
           <div className="space-y-3 p-4 rounded-md bg-background border border-border">
-            <span className="text-xs font-mono text-muted-foreground block">Flatten method</span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-mono text-muted-foreground">Flatten method</span>
+              <HelpTooltip
+                label="Compare flatten methods"
+                text="Form fields locks typed inputs while keeping text selectable. Visual flatten saves pages as pictures so signatures, stamps, and highlights stay fixed in place."
+              />
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
@@ -222,7 +229,7 @@ const FlattenPdfTool = () => {
           </div>
 
           {mode === 'visual' && (
-            <WarningBanner message="Visual flatten converts pages into images — text won't be selectable, file size may grow significantly, and pop-up sticky-note text is removed." />
+            <WarningBanner message="Visual flatten turns pages into images. Text will not be selectable, file size may grow, and pop-up sticky note text is removed." />
           )}
 
           <EstimatePanel
