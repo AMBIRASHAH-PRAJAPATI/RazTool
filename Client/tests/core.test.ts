@@ -34,6 +34,7 @@ import {
   joinPdfTextItems,
 } from '../src/lib/pdfLibHelpers.ts';
 import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
+import { CROP_PRESET_LIST, parseOptionalFormMaxKb } from '../src/lib/formCropPresets.ts';
 import {
   buildColorKeyAlphaMask,
   parseHexRgb,
@@ -689,4 +690,18 @@ test('Phase 3 Delete & Reorder PDF pages removes ranges cleanly and handles atom
   const u2 = undoReorderStep(u1);
   assert.deepEqual(u2.items, sample);
   assert.equal(u2.past.length, 0);
+});
+
+test('Phase 3 Form Photo & Signature presets enforce valid ratios, pixels, and KB bounds', () => {
+  const formPresets = CROP_PRESET_LIST.filter((p) => p.group === 'form');
+  assert.ok(formPresets.length >= 6);
+  for (const preset of formPresets) {
+    assert.ok(preset.targetPx && preset.targetPx.w > 0 && preset.targetPx.h > 0, `${preset.id} missing targetPx`);
+    assert.ok(preset.ratio && Math.abs(preset.ratio - preset.targetPx.w / preset.targetPx.h) < 0.01);
+  }
+  assert.deepEqual(parseOptionalFormMaxKb(''), { value: null });
+  assert.deepEqual(parseOptionalFormMaxKb('20'), { value: 20 });
+  assert.ok(parseOptionalFormMaxKb('2').error);
+  assert.ok(parseOptionalFormMaxKb('9999').error);
+  assert.ok(parseOptionalFormMaxKb('abc').error);
 });
