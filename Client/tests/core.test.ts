@@ -55,6 +55,12 @@ import {
   validateExcelFile,
 } from '../src/lib/excelUtils.ts';
 import {
+  boxToCanvasPixels,
+  findTextRedactionBoxes,
+  moveRedactionBox,
+  normalizeRedactionBox,
+} from '../src/lib/pdfRedactUtils.ts';
+import {
   buildColorKeyAlphaMask,
   parseHexRgb,
   refineProbabilityMask,
@@ -397,7 +403,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
 });
 
 test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 64);
+  assert.equal(MEDIA_TOOLS.length, 65);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -1011,4 +1017,51 @@ test('Phase 3 Excel to CSV/JSON validates .xlsx, parses multi-sheet workbooks, g
   const zipBytes = new Uint8Array(await zipOut.blob.arrayBuffer());
   const zipText = new TextDecoder().decode(zipBytes);
   assert.ok(zipText.includes('Sales.csv') && zipText.includes('Notes.csv'));
+});
+
+test('Phase 3 Redact PDF utilities normalize boxes, clamp moves, map pixels, and match text spans', () => {
+  // Too-tiny click (<0.6%) must be ignored cleanly
+  assert.equal(normalizeRedactionBox(10, 10, 10.2, 10.2, 1, 'tiny'), null);
+
+  // Reverse corner drag normalizes top-left + width/height within [0..100] and preserves per-box fill
+  const box = normalizeRedactionBox(40, 60, 15, 20, 2, 'b1', 'manual', '#ffffff');
+  assert.ok(box);
+  assert.deepEqual(box, {
+    id: 'b1',
+    pageNum: 2,
+    xPct: 15,
+    yPct: 20,
+    wPct: 25,
+    hPct: 40,
+    fillHex: '#ffffff',
+    source: 'manual',
+  });
+
+  // Moving beyond edge clamps safely inside page bounds
+  const moved = moveRedactionBox(box!, 90, 90);
+  assert.equal(moved.xPct, 75);
+  assert.equal(moved.yPct, 60);
+
+  // Canvas pixel mapping adds 1px safety bleed inside bounds
+  const px = boxToCanvasPixels(box!, 1000, 1000);
+  assert.deepEqual(px, { x: 149, y: 199, width: 252, height: 402 });
+
+  // Case-insensitive phrase match spanning multiple PDF tokens computes accurate percentage box
+  const hits = findTextRedactionBoxes(
+    [
+      { str: 'Account ', transform: [12, 0, 0, 12, 60, 700], width: 45 },
+      { str: 'SSN: ', transform: [12, 0, 0, 12, 105, 700], width: 30 },
+      { str: '123-45', transform: [12, 0, 0, 12, 136, 700], width: 40 },
+      { str: '-6789', transform: [12, 0, 0, 12, 176, 700], width: 30 },
+    ],
+    600,
+    800,
+    1,
+    '123-45-6789'
+  );
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].pageNum, 1);
+  assert.ok(hits[0].xPct > 20 && hits[0].xPct < 24);
+  assert.ok(hits[0].wPct > 11 && hits[0].wPct < 14);
+  assert.ok(hits[0].yPct > 10 && hits[0].yPct < 14);
 });

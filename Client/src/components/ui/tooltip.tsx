@@ -100,4 +100,32 @@ function HelpTooltip({
   )
 }
 
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, HelpTooltip }
+interface ActionTooltipProps {
+  label: string
+  children: React.ReactNode
+  side?: React.ComponentProps<typeof TooltipContent>["side"]
+  align?: React.ComponentProps<typeof TooltipContent>["align"]
+}
+
+/** Hover/focus label tooltip wrapper for icon-only toolbar action buttons. */
+function ActionTooltip({
+  label,
+  children,
+  side = "top",
+  align = "center",
+}: ActionTooltipProps) {
+  return (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex">{children}</span>
+        </TooltipTrigger>
+        <TooltipContent side={side} align={align}>
+          {label}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
+
+export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, HelpTooltip, ActionTooltip }

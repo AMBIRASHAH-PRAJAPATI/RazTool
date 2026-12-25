@@ -13,7 +13,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { HelpTooltip, ActionTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
 import { MAX_PDF_PAGES, renderPdfThumbnails, validatePdfFile } from '@/lib/pdfJsLoader';
 import {
@@ -417,17 +417,19 @@ const ReorderPdfTool = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={job.processing || history.length === 0}
-                  onClick={handleUndo}
-                  className="min-h-[44px]"
-                >
-                  <Undo2 className="w-3.5 h-3.5 mr-1.5" />
-                  Undo
-                </Button>
+                <ActionTooltip label="Undo">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label="Undo"
+                    disabled={job.processing || history.length === 0}
+                    onClick={handleUndo}
+                    className="min-h-[44px] w-11 p-0"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </Button>
+                </ActionTooltip>
                 <Button
                   type="button"
                   size="sm"
