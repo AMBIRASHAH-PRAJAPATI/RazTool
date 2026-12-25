@@ -101,7 +101,7 @@ export interface SinglePdfPreviewInfo {
  * cleanly without rasterizing all pages (used by Watermark, Page Numbers, and Crop PDF).
  */
 export async function renderSinglePdfPagePreview(
-  file: File,
+  file: Blob,
   pageNum = 1,
   maxSide = 560
 ): Promise<SinglePdfPreviewInfo> {

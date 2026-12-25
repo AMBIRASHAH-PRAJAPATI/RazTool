@@ -36,6 +36,11 @@ import {
 import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
 import { CROP_PRESET_LIST, parseOptionalFormMaxKb } from '../src/lib/formCropPresets.ts';
 import {
+  normalizeWinAnsiText,
+  renderWordBlocksToPdf,
+  validateDocxFile,
+} from '../src/lib/wordToPdfUtils.ts';
+import {
   buildColorKeyAlphaMask,
   parseHexRgb,
   refineProbabilityMask,
@@ -378,7 +383,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
 });
 
 test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 61);
+  assert.equal(MEDIA_TOOLS.length, 62);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -505,8 +510,8 @@ test('Phase 2 tool registry, design tokens, layout order, and per-tool copy cont
   // Shared search matcher covers synonyms, formats, and category names
   assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'ringtone maker'));
   assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'MP3'));
-  assert.equal(getSitemapPaths().length, 64);
-  assert.equal(getPrerenderPaths().length, 65);
+  assert.equal(getSitemapPaths().length, MEDIA_TOOLS.length + 3);
+  assert.equal(getPrerenderPaths().length, MEDIA_TOOLS.length + 4);
 
   const cssSrc = readFileSync(resolve(CLIENT_ROOT, 'src/index.css'), 'utf8');
   for (const token of ['--space-page-x:', '--space-card:', '--touch-target:', '--duration-fast:', '--ease-standard:']) {
@@ -704,4 +709,36 @@ test('Phase 3 Form Photo & Signature presets enforce valid ratios, pixels, and K
   assert.ok(parseOptionalFormMaxKb('2').error);
   assert.ok(parseOptionalFormMaxKb('9999').error);
   assert.ok(parseOptionalFormMaxKb('abc').error);
+});
+
+test('Phase 3 Word to PDF validates DOCX packages, normalizes WinAnsi, and exports selectable PDFs', async () => {
+  const legacyDoc = new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])], 'notes.doc', {
+    type: 'application/msword',
+  });
+  assert.match((await validateDocxFile(legacyDoc)) ?? '', /\.docx/i);
+
+  const spoofDocx = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'fake.docx', {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+  assert.ok(await validateDocxFile(spoofDocx));
+
+  const norm = normalizeWinAnsiText('“Hello” — test•item… A → B ≥ 1 🚀');
+  assert.equal(norm.text, '"Hello" - test*item... A -> B >= 1 ?');
+  assert.equal(norm.replacedCount, 1);
+
+  const longLines = Array.from({ length: 45 }, (_, idx) => ({
+    type: 'paragraph' as const,
+    runs: [{ text: `Paragraph ${idx + 1}: Sample structured document sentence wrapping across lines cleanly.` }],
+  }));
+  const pdfOut = await renderWordBlocksToPdf(
+    [
+      { type: 'heading', level: 1, text: 'Quarterly Review' },
+      { type: 'list-item', marker: '1.', runs: [{ text: 'First agenda item', bold: true }] },
+      { type: 'table', rows: [['Metric', 'Status'], ['Uptime', '99.9%']] },
+      ...longLines,
+    ],
+    { paper: 'a4', margin: 'normal', baseFontSize: 11, includeImages: true }
+  );
+  assert.ok(pdfOut.pageCount >= 2, 'Long Word block sequence should paginate across pages');
+  assert.equal(new TextDecoder().decode(pdfOut.bytes.slice(0, 5)), '%PDF-');
 });

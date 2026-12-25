@@ -30,6 +30,7 @@
     "isbot": "^5.2.6",
     "jsqr": "^1.4.0",
     "lucide-react": "^0.541.0",
+    "mammoth": "^1.13.1",
     "papaparse": "^5.7.2",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
