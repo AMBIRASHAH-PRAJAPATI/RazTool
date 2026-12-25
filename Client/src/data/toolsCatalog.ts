@@ -2106,7 +2106,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
         answer: 'When enabled, numeric and boolean cells export as JSON numbers and booleans rather than quoted strings.',
       },
     ],
-    relatedSlugs: ['json-to-csv', 'pdf-to-text', 'qr-code'],
+    relatedSlugs: ['json-to-csv', 'excel-to-csv', 'pdf-to-text'],
   },
   {
     id: 'json-to-csv',
@@ -2146,7 +2146,47 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
         answer: 'Headers and cells beginning with =, +, -, @, tab, or carriage return are prefixed cleanly so spreadsheet apps treat them as plain text instead of formulas.',
       },
     ],
-    relatedSlugs: ['csv-to-json', 'pdf-metadata', 'image-metadata'],
+    relatedSlugs: ['csv-to-json', 'excel-to-csv', 'pdf-metadata'],
+  },
+  {
+    id: 'excel-to-csv',
+    slug: 'excel-to-csv',
+    name: 'Excel to CSV / JSON Converter',
+    category: 'utilities',
+    description: 'Convert Excel (.xlsx) worksheets into CSV tables or JSON arrays locally with sheet selection and ZIP export.',
+    directAnswer: 'Extract rows from any Excel (.xlsx) worksheet into clean CSV or JSON files locally in your browser without uploading spreadsheets.',
+    seoTitle: 'Excel to CSV & JSON Converter Online | RazTool',
+    seoDescription: 'Convert multi-sheet Excel (.xlsx) workbooks into CSV or JSON locally in your browser up to 20 MB with formula protection and ZIP download.',
+    keywords: ['excel to csv', 'xlsx to csv', 'excel to json', 'xlsx to json', 'convert spreadsheet to csv'],
+    synonyms: ['spreadsheet converter', 'workbook to json', 'excel sheet extractor'],
+    engine: 'ReadExcelFile + PapaParse',
+    processingMode: 'browser',
+    status: 'available',
+    phase: 8,
+    phaseLabel: 'Available',
+    inputs: ['XLSX'],
+    outputs: ['CSV', 'JSON', 'ZIP', 'Copy'],
+    maxSize: '20 MB',
+    limitations: [
+      'Supports modern .xlsx spreadsheets up to 20 MB locally; save legacy .xls files as .xlsx first.',
+      'Formatting, cell colors, and active formulas are not preserved; cached cell values export as plain CSV or JSON.',
+    ],
+    steps: [
+      'Drop or choose an Excel (.xlsx) workbook from your device.',
+      'Pick a worksheet tab and choose CSV or JSON along with header, delimiter, and formula-guard options.',
+      'Inspect the live table or text preview, then copy output or download a single sheet or all sheets as a ZIP.',
+    ],
+    faqs: [
+      {
+        question: 'Does Excel to CSV or JSON keep cell colors and formulas?',
+        answer: 'No. Cell background colors, fonts, and live formulas are omitted; only the stored cell values export cleanly into CSV or JSON.',
+      },
+      {
+        question: 'Can I convert a workbook with multiple sheets at once?',
+        answer: 'Yes. You can switch between sheets to export individually or download all non-empty sheets together in one ZIP archive.',
+      },
+    ],
+    relatedSlugs: ['csv-to-json', 'json-to-csv', 'pdf-to-word'],
   },
 ];
 

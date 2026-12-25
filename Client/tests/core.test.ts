@@ -49,6 +49,12 @@ import {
   stripBulletPrefixFromSpans,
 } from '../src/lib/pdfToWordUtils.ts';
 import {
+  buildExcelAllSheetsZip,
+  convertExcelSheetToOutput,
+  parseExcelWorkbook,
+  validateExcelFile,
+} from '../src/lib/excelUtils.ts';
+import {
   buildColorKeyAlphaMask,
   parseHexRgb,
   refineProbabilityMask,
@@ -391,7 +397,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
 });
 
 test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 63);
+  assert.equal(MEDIA_TOOLS.length, 64);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -878,4 +884,131 @@ test('Phase 3 PDF to Word groups headings, split rows, tables, and strips icon g
   assert.equal(bytes[1], 0x4b); // 'K'
   const textView = new TextDecoder().decode(bytes);
   assert.ok(textView.includes('word/document.xml'), 'DOCX ZIP should contain word/document.xml');
+});
+
+test('Phase 3 Excel to CSV/JSON validates .xlsx, parses multi-sheet workbooks, guards formulas, and zips sheets', async () => {
+  assert.match((await validateExcelFile(new File([], 'empty.xlsx'))) || '', /empty/i);
+  assert.match(
+    (await validateExcelFile(new File(['legacy'], 'old.xls', { type: 'application/vnd.ms-excel' }))) || '',
+    /legacy \.xls/i
+  );
+  assert.match(
+    (await validateExcelFile(new File(['not-a-zip'], 'fake.xlsx'))) || '',
+    /ZIP package/i
+  );
+
+  // Build a minimal valid two-sheet .xlsx package in memory using buildZipBlob.
+  const xmlBlob = (xml: string) => new Blob([xml], { type: 'application/xml' });
+  const xlsxBlob = await buildZipBlob([
+    {
+      name: '[Content_Types].xml',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+          '<Default Extension="xml" ContentType="application/xml"/>' +
+          '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+          '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+          '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+          '</Types>'
+      ),
+    },
+    {
+      name: '_rels/.rels',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+          '</Relationships>'
+      ),
+    },
+    {
+      name: 'xl/workbook.xml',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+          '<sheets><sheet name="Sales" sheetId="1" r:id="rId1"/><sheet name="Notes" sheetId="2" r:id="rId2"/></sheets>' +
+          '</workbook>'
+      ),
+    },
+    {
+      name: 'xl/_rels/workbook.xml.rels',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+          '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>' +
+          '</Relationships>'
+      ),
+    },
+    {
+      name: 'xl/worksheets/sheet1.xml',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+          '<row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Name</t></is></c><c r="C1" t="inlineStr"><is><t>Formula</t></is></c></row>' +
+          '<row r="2"><c r="A2" t="inlineStr"><is><t> Asha </t></is></c><c r="B2"><v>42</v></c><c r="C2" t="inlineStr"><is><t>=CMD()</t></is></c></row>' +
+          '</sheetData></worksheet>'
+      ),
+    },
+    {
+      name: 'xl/worksheets/sheet2.xml',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+          '<row r="1"><c r="A1" t="inlineStr"><is><t>Topic</t></is></c></row>' +
+          '<row r="2"><c r="A2" t="inlineStr"><is><t>Verified</t></is></c></row>' +
+          '</sheetData></worksheet>'
+      ),
+    },
+  ]);
+
+  const xlsxFile = new File([await xlsxBlob.arrayBuffer()], 'report.xlsx', {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  assert.equal(await validateExcelFile(xlsxFile), null);
+
+  const sheets = await parseExcelWorkbook(await xlsxFile.arrayBuffer());
+  assert.equal(sheets.length, 2);
+  assert.equal(sheets[0].name, 'Sales');
+  assert.equal(sheets[1].name, 'Notes');
+
+  const csvOut = await convertExcelSheetToOutput(sheets[0], {
+    format: 'csv',
+    firstRowAsHeader: true,
+    skipEmptyRows: true,
+    trimCells: true,
+    delimiter: ',',
+    protectFormulas: true,
+    prettyJson: true,
+  });
+  assert.deepEqual(csvOut.columns, ['Name', 'Name (2)', 'Formula']);
+  assert.ok(csvOut.text.includes('Asha,42,\'=CMD()'), 'Formula injection prefix and trimming should apply');
+
+  const jsonOut = await convertExcelSheetToOutput(sheets[0], {
+    format: 'json',
+    firstRowAsHeader: true,
+    skipEmptyRows: true,
+    trimCells: true,
+    delimiter: ',',
+    protectFormulas: true,
+    prettyJson: true,
+  });
+  const parsedJson = JSON.parse(jsonOut.text);
+  assert.equal(parsedJson[0].Name, 'Asha');
+  assert.equal(parsedJson[0]['Name (2)'], 42);
+
+  const zipOut = await buildExcelAllSheetsZip(sheets, 'report', {
+    format: 'csv',
+    firstRowAsHeader: true,
+    skipEmptyRows: true,
+    trimCells: true,
+    delimiter: ',',
+    protectFormulas: true,
+    prettyJson: true,
+  });
+  assert.equal(zipOut.exportedCount, 2);
+  const zipBytes = new Uint8Array(await zipOut.blob.arrayBuffer());
+  const zipText = new TextDecoder().decode(zipBytes);
+  assert.ok(zipText.includes('Sales.csv') && zipText.includes('Notes.csv'));
 });
