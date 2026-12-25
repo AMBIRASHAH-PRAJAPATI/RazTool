@@ -9,7 +9,7 @@ import { formatTimeSeconds } from '@/lib/audioUtils';
 const ASPECT_PRESETS: { label: string; ratio: number | null }[] = [
   { label: 'Free', ratio: null },
   { label: '16:9', ratio: 16 / 9 },
-  { label: '9:16 Reels', ratio: 9 / 16 },
+  { label: '9:16 Vertical', ratio: 9 / 16 },
   { label: '1:1 Square', ratio: 1 },
   { label: '4:5 Portrait', ratio: 4 / 5 },
 ];

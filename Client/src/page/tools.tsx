@@ -2,18 +2,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, AudioLines, ChevronDown, Clock, FileImage, FileText, Film, Search, Star, Wrench } from 'lucide-react';
 import {
+  CATEGORY_ORDER,
   MEDIA_TOOLS,
   getCategoryLabel,
   getRegistrySummary,
+  matchesToolQuery,
   type ToolCategory,
 } from '@/data/toolsCatalog';
 import { buildRouteMeta } from '@/lib/seo';
 
 export function meta() {
   return buildRouteMeta({
-    title: 'All 57 Local Media Tools (+ 2 Link Tools) — Audio, Video, Image & PDF | RazTool',
+    title: 'All 57 Local Media Tools — Audio, Video, Image & PDF | RazTool',
     description:
-      'Browse 57 local in-browser tools plus 2 server-assisted URL utilities (59 total): PNG/JPG/WebP, PDF sign/compress/resize/flatten/extract, App Icons, QR, audio & video.',
+      'Browse 57 local in-browser tools for PNG/JPG/WebP, PDF sign/compress/resize/flatten/extract, App Icons, QR, audio & video.',
     keywords: [
       'all media tools',
       'png to jpg',
@@ -29,11 +31,7 @@ export function meta() {
 
 const CATEGORY_TABS: { id: 'all' | ToolCategory; label: string }[] = [
   { id: 'all', label: 'All Tools' },
-  { id: 'audio', label: 'Audio' },
-  { id: 'video', label: 'Video' },
-  { id: 'image', label: 'Image' },
-  { id: 'pdf', label: 'PDF' },
-  { id: 'utilities', label: 'Utilities' },
+  ...CATEGORY_ORDER.map((id) => ({ id, label: getCategoryLabel(id) })),
 ];
 
 const FORMAT_OPTIONS = [
@@ -53,6 +51,10 @@ const FORMAT_OPTIONS = [
   'WEBP',
   'SVG',
   'PDF',
+  'DOCX',
+  'XLSX',
+  'CSV',
+  'JSON',
   'TXT',
   'ZIP',
 ];
@@ -129,13 +131,7 @@ function MediaToolsPage() {
         if (!allFormats.includes(formatFilter)) return false;
       }
       if (q) {
-        return (
-          tool.name.toLowerCase().includes(q) ||
-          tool.description.toLowerCase().includes(q) ||
-          tool.inputs.some((i) => i.toLowerCase().includes(q)) ||
-          tool.outputs.some((o) => o.toLowerCase().includes(q)) ||
-          Boolean(tool.keywords?.some((kw) => kw.toLowerCase().includes(q)))
-        );
+        return matchesToolQuery(tool, q);
       }
       return true;
     });
@@ -175,7 +171,7 @@ function MediaToolsPage() {
           All Media Tools
         </h1>
         <p className="text-muted-foreground max-w-2xl mx-auto sm:mx-0 text-base text-pretty">
-          Filter by category or format. All {localCount} tools run locally in your browser (via Web Audio, Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders) without uploading files, alongside {getRegistrySummary().platformCount} server-assisted URL utilities ({localCount + getRegistrySummary().platformCount} total).
+          Filter by category or format. All {localCount} tools run locally in your browser (via Web Audio, Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders) without uploading files.
         </p>
       </div>
 

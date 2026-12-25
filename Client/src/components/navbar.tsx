@@ -5,27 +5,32 @@ import {
   FileImage,
   FileText,
   Film,
-  Instagram,
   Menu,
   Moon,
-  Puzzle,
   Search,
   Sun,
   Wrench,
   X,
-  Youtube,
+  type LucideIcon,
 } from 'lucide-react';
+import { NAV_CATEGORY_IDS, getCategoryLabel, type ToolCategory } from '@/data/toolsCatalog';
 import SearchModal from './SearchModal';
+
+const CATEGORY_ICONS: Record<ToolCategory, LucideIcon> = {
+  audio: AudioLines,
+  video: Film,
+  image: FileImage,
+  pdf: FileText,
+  utilities: Wrench,
+};
 
 const NAV_ITEMS = [
   { to: '/tools', label: 'Tools', icon: Wrench },
-  { to: '/tools?category=audio', label: 'Audio', icon: AudioLines },
-  { to: '/tools?category=video', label: 'Video', icon: Film },
-  { to: '/tools?category=image', label: 'Image', icon: FileImage },
-  { to: '/tools?category=pdf', label: 'PDF', icon: FileText },
-  { to: '/youtube', label: 'YouTube', icon: Youtube },
-  { to: '/instagram', label: 'Instagram', icon: Instagram },
-  { to: '/extension', label: 'Extension', icon: Puzzle },
+  ...NAV_CATEGORY_IDS.map((cat) => ({
+    to: `/tools?category=${cat}`,
+    label: getCategoryLabel(cat),
+    icon: CATEGORY_ICONS[cat],
+  })),
 ];
 
 const Navbar = () => {

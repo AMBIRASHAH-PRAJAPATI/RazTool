@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download, PackageCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import {
   canvasToBlob,
   createOutputCanvas,
@@ -238,7 +239,7 @@ const AppIconGeneratorTool = () => {
           />
 
           {Math.min(dims.w, dims.h) > 0 && Math.min(dims.w, dims.h) < 256 && (
-            <WarningBanner message="Source image is smaller than 256 px — larger 512 px PWA icons may look slightly soft. Upload a higher-res PNG or SVG for razor-sharp icons." />
+            <WarningBanner message="Your source image is smaller than 256 px, so large 512 px icons may look soft. Use a higher-resolution PNG or SVG for sharper results." />
           )}
 
           {/* Live Adaptive Preview */}
@@ -289,7 +290,13 @@ const AppIconGeneratorTool = () => {
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-mono text-muted-foreground block">App Name (for site.webmanifest)</label>
+                <div className="flex items-center gap-1.5">
+                  <label className="text-xs font-mono text-muted-foreground">App Name</label>
+                  <HelpTooltip
+                    label="Where App Name is used"
+                    text="Saved inside the generated site.webmanifest file for Android and desktop shortcuts."
+                  />
+                </div>
                 <input
                   type="text"
                   maxLength={32}
@@ -315,8 +322,14 @@ const AppIconGeneratorTool = () => {
               )}
 
               <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Padding</span>
+                <div className="flex justify-between items-center text-xs font-mono">
+                  <span className="text-muted-foreground inline-flex items-center gap-1">
+                    <span>Padding</span>
+                    <HelpTooltip
+                      label="About icon padding"
+                      text="Adds breathing room around your logo inside each icon box so rounded Android maskable icons do not trim the edges."
+                    />
+                  </span>
                   <span className="font-semibold">{paddingPct}%</span>
                 </div>
                 <input
@@ -373,7 +386,7 @@ const AppIconGeneratorTool = () => {
 
       {isStale && (
         <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 text-xs font-mono text-amber-900 dark:text-amber-200">
-          Settings changed — generate again to update the icon pack.
+          Settings changed. Generate again to update the icon pack.
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, ImagePlus, QrCode, ScanLine, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { canvasToBlob, downloadBlob, loadImageElement, validateImageFile } from '@/lib/imageUtils';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import {
@@ -374,7 +375,13 @@ const QrCodeTool = () => {
                 <div className="space-y-1.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <label className="text-xs font-mono text-muted-foreground block">Email address</label>
+                      <div className="flex items-center gap-1.5">
+                        <label className="text-xs font-mono text-muted-foreground">Email address</label>
+                        <HelpTooltip
+                          label="How Email QR codes open"
+                          text="Builds a standard mailto link. Built-in camera apps open your mail app, while Google Lens can sometimes read the domain as a website link when a subject is included."
+                        />
+                      </div>
                       <input
                         type="email"
                         value={emailAddr}
@@ -394,15 +401,18 @@ const QrCodeTool = () => {
                       />
                     </div>
                   </div>
-                  <p className="text-[11px] font-mono text-muted-foreground">
-                    Generates a standard <code className="text-foreground">mailto:</code> link. Built-in phone camera apps open Mail/Gmail directly; Google Lens may treat the domain as a website link when a subject query is included.
-                  </p>
                 </div>
               )}
 
               {kind === 'phone' && (
                 <div className="space-y-1.5">
-                  <label className="text-xs font-mono text-muted-foreground block">Phone number</label>
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-xs font-mono text-muted-foreground">Phone number</label>
+                    <HelpTooltip
+                      label="Phone QR number format"
+                      text="Always start with + and your country code, like +1 or +91. Without +, Google Lens may treat the digits as plain text instead of a phone number."
+                    />
+                  </div>
                   <input
                     type="tel"
                     value={phoneNum}
@@ -411,7 +421,7 @@ const QrCodeTool = () => {
                     className="w-full h-10 px-3 text-sm font-mono bg-background border border-border rounded-md"
                   />
                   <p className="text-[11px] font-mono text-muted-foreground">
-                    Include your country code with <strong className="text-foreground">+</strong> (e.g. <code className="text-foreground">+91 9876543210</code> or <code className="text-foreground">+1 5551234567</code>) so Google Lens and phone cameras recognize it as a callable number.
+                    Include + and your country code (for example +91 or +1) so phone cameras and Google Lens call it cleanly.
                   </p>
                 </div>
               )}
@@ -447,17 +457,23 @@ const QrCodeTool = () => {
                   <option value={512}>512×512 px</option>
                   <option value={1024}>1024×1024 px</option>
                 </select>
-                <select
-                  aria-label="Error correction level"
-                  value={effectiveEcc}
-                  disabled={Boolean(logoFile)}
-                  onChange={(e) => setEcc(e.target.value as EccLevel)}
-                  className="h-9 px-2 text-xs font-mono bg-card border border-border rounded-md disabled:opacity-60"
-                >
-                  <option value="M">ECC M (15%)</option>
-                  <option value="Q">ECC Q (25%)</option>
-                  <option value="H">ECC H (30%)</option>
-                </select>
+                <div className="flex items-center gap-1">
+                  <select
+                    aria-label="Error correction level"
+                    value={effectiveEcc}
+                    disabled={Boolean(logoFile)}
+                    onChange={(e) => setEcc(e.target.value as EccLevel)}
+                    className="h-9 flex-1 min-w-0 px-2 text-xs font-mono bg-card border border-border rounded-md disabled:opacity-60"
+                  >
+                    <option value="M">ECC M (15%)</option>
+                    <option value="Q">ECC Q (25%)</option>
+                    <option value="H">ECC H (30%)</option>
+                  </select>
+                  <HelpTooltip
+                    label="What is QR error correction?"
+                    text="Higher levels add backup data so the QR code still scans even if scratched or covered. Adding a center logo sets this to 30% automatically."
+                  />
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-md bg-background border border-border text-xs font-mono">

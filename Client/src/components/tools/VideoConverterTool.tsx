@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowRightLeft } from 'lucide-react';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 import { getVideoCodecArgs } from '@/lib/videoUtils';
 import SingleVideoWorkspace from './SingleVideoWorkspace';
@@ -36,16 +37,15 @@ const VideoConverterTool = () => {
         return (
           <div className="space-y-3">
             <div className="p-4 rounded-md bg-background border border-border space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-mono text-muted-foreground">
-                  Encoding preset ({outputFormat === 'webm' ? 'VP8 + Vorbis — fixed bitrate mode' : 'H.264 (superfast) + AAC'})
+                  Encoding preset
                 </span>
+                <HelpTooltip
+                  label="About video encoding presets"
+                  text="Lower CRF numbers give sharper MP4 or MOV video at a larger file size. WebM exports at a steady 1200 kbps bitrate."
+                />
               </div>
-              {outputFormat === 'webm' && (
-                <p className="text-[11px] font-mono text-muted-foreground">
-                  CRF presets apply to H.264 (MP4/MOV). WebM uses constant bitrate (1200k).
-                </p>
-              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {QUALITY_PRESETS.map((preset) => (
                   <button

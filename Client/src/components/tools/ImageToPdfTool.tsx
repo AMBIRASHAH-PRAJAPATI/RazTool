@@ -461,7 +461,7 @@ const ImageToPdfTool = () => {
         </div>
       )}
 
-      {job.snapshot && job.isStale && <StaleResultNotice message="Pages or size changed — generate PDF again." />}
+      {job.snapshot && job.isStale && <StaleResultNotice message="Pages or size changed. Generate PDF again." />}
 
       {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">

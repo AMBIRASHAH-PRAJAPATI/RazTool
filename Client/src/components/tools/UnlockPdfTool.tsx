@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { Download, Eye, EyeOff, KeyRound, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
 import { assemblePdfFromJpegPages, type PdfPageImage } from '@/lib/pdfBuilder';
 import { loadPdfJs, MAX_PDF_PAGES, validatePdfFile } from '@/lib/pdfJsLoader';
@@ -209,10 +210,16 @@ const UnlockPdfTool = () => {
           ) : (
             <div className="space-y-4 p-4 rounded-md bg-background border border-border">
               <div className="space-y-1.5">
-                <label htmlFor="pdf-password" className="text-xs font-mono text-muted-foreground flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>Current PDF password</span>
-                </label>
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="pdf-password" className="text-xs font-mono text-muted-foreground flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Current PDF password</span>
+                  </label>
+                  <HelpTooltip
+                    label="Why is the current password needed?"
+                    text="Your browser needs the existing password to open the file and save a new copy without the lock."
+                  />
+                </div>
                 <div className="relative">
                   <input
                     id="pdf-password"
@@ -237,7 +244,13 @@ const UnlockPdfTool = () => {
               </div>
 
               <div className="space-y-1.5">
-                <span className="text-xs font-mono text-muted-foreground block">Output render clarity</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-mono text-muted-foreground">Output render clarity</span>
+                  <HelpTooltip
+                    label="About output render clarity"
+                    text="2x keeps print text crisp, while 1.5x produces a smaller file. Unlocked pages save as images, so text cannot be selected."
+                  />
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {([
                     { id: 'print', label: 'High Clarity (2× DPI)' },
@@ -259,14 +272,11 @@ const UnlockPdfTool = () => {
                   ))}
                 </div>
               </div>
-              <p className="text-[11px] font-mono text-muted-foreground">
-                Note: The existing password must be known so your browser can decrypt and remove the lock.
-              </p>
             </div>
           )}
 
           {isEncrypted && (
-            <WarningBanner message="Pages are rebuilt as images without encryption — embedded text won't be selectable and file size may grow significantly." />
+            <WarningBanner message="Pages are rebuilt as images without encryption, so text will not be selectable and file size may grow." />
           )}
 
           <EstimatePanel

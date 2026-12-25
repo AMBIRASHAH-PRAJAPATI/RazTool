@@ -139,3 +139,61 @@ export function resolvePdfPageScope(
   }
   return parsePageRanges(scope.customText, safeCount);
 }
+
+/**
+ * Remove 1-indexed page positions specified by a range string while keeping at least 1 item.
+ */
+export function removePositionsByRange<T>(
+  list: T[],
+  rawRange: string
+): { nextList: T[]; removedCount: number; error?: string } {
+  if (list.length <= 1) {
+    return { nextList: list, removedCount: 0, error: 'Keep at least 1 page in the PDF.' };
+  }
+  const parsed = parsePageRanges(rawRange, list.length);
+  if (parsed.error) {
+    return { nextList: list, removedCount: 0, error: parsed.error };
+  }
+  if (parsed.pages.length >= list.length) {
+    return {
+      nextList: list,
+      removedCount: 0,
+      error: 'You cannot delete every page. Keep at least 1 page in the PDF.',
+    };
+  }
+  const toDelete = new Set(parsed.pages);
+  const nextList = list.filter((_, idx) => !toDelete.has(idx + 1));
+  return { nextList, removedCount: list.length - nextList.length };
+}
+
+export interface ReorderHistoryState<T> {
+  items: T[];
+  past: T[][];
+}
+
+/**
+ * Applies a pure list update and pushes the previous snapshot onto bounded history.
+ */
+export function commitReorderStep<T>(
+  state: ReorderHistoryState<T>,
+  updater: (prev: T[]) => T[],
+  maxHistory = 30
+): ReorderHistoryState<T> {
+  const next = updater(state.items);
+  if (next === state.items) return state;
+  return {
+    items: next,
+    past: [...state.past.slice(-(maxHistory - 1)), state.items],
+  };
+}
+
+/**
+ * Restores the most recent history snapshot if available.
+ */
+export function undoReorderStep<T>(state: ReorderHistoryState<T>): ReorderHistoryState<T> {
+  if (state.past.length === 0) return state;
+  return {
+    items: state.past[state.past.length - 1],
+    past: state.past.slice(0, -1),
+  };
+}

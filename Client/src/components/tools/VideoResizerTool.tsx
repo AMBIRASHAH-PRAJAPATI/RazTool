@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Lock, Maximize2, Unlock } from 'lucide-react';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 import { getVideoCodecArgs, makeEven } from '@/lib/videoUtils';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
@@ -190,7 +191,13 @@ const VideoResizerTool = () => {
             )}
 
             <div className="space-y-1.5">
-              <span className="text-xs font-mono text-muted-foreground block">Aspect fit behavior</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-mono text-muted-foreground">Aspect fit behavior</span>
+                <HelpTooltip
+                  label="Compare aspect fit modes"
+                  text="Fit adds black bars so nothing is cut off. Fill zooms in to cover the frame and crops extra edges. Stretch reshapes the video to fill the new size."
+                />
+              </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {([
                   { id: 'contain', label: 'Fit (Pad)' },

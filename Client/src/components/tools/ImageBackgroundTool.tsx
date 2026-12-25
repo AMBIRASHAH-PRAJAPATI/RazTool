@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import {
   createOutputCanvas,
   downloadBlob,
@@ -544,8 +545,14 @@ const ImageBackgroundTool = () => {
             {removalMode === 'ai-portrait' ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div className="space-y-1">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">Subject threshold</span>
+                  <div className="flex justify-between items-center text-xs font-mono">
+                    <span className="text-muted-foreground inline-flex items-center gap-1">
+                      <span>Subject threshold</span>
+                      <HelpTooltip
+                        label="About subject threshold"
+                        text="Sets how strict the cutout is around the edges of a person. Raise it to keep faint hair or edges, or lower it to remove leftover background halo."
+                      />
+                    </span>
                     <span className="font-semibold">{aiThreshold}%</span>
                   </div>
                   <input
@@ -589,8 +596,14 @@ const ImageBackgroundTool = () => {
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <div className="flex justify-between text-xs font-mono">
-                      <span className="text-muted-foreground">Tolerance</span>
+                    <div className="flex justify-between items-center text-xs font-mono">
+                      <span className="text-muted-foreground inline-flex items-center gap-1">
+                        <span>Tolerance</span>
+                        <HelpTooltip
+                          label="About color tolerance"
+                          text="Controls how close a pixel must be to the picked color to be removed. Raise it for uneven lighting or light shadows."
+                        />
+                      </span>
                       <span className="font-semibold">{keyTolerance}</span>
                     </div>
                     <input

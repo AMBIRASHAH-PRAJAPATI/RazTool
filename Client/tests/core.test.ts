@@ -15,12 +15,15 @@ import {
   findBlobUnderTargetBytes,
 } from '../src/lib/targetSizeSearch.ts';
 import {
+  commitReorderStep,
   createInitialPdfPageScope,
   formatPageListCompact,
   moveArrayItem,
   parsePageRanges,
+  removePositionsByRange,
   resolvePdfPageScope,
   swapArrayItems,
+  undoReorderStep,
 } from '../src/lib/pdfPageRanges.ts';
 import {
   computePdfCropMarginsBox,
@@ -31,13 +34,64 @@ import {
   joinPdfTextItems,
 } from '../src/lib/pdfLibHelpers.ts';
 import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
+import { CROP_PRESET_LIST, parseOptionalFormMaxKb } from '../src/lib/formCropPresets.ts';
+import {
+  normalizeWinAnsiText,
+  renderWordBlocksToPdf,
+  validateDocxFile,
+} from '../src/lib/wordToPdfUtils.ts';
+import {
+  buildDocxBlobFromPages,
+  buildPdfWordBlocksFromItems,
+  extractHorizontalRulesFromOpList,
+  extractPdfLibFontDescriptors,
+  inspectSfntFontStyle,
+  stripBulletPrefixFromSpans,
+} from '../src/lib/pdfToWordUtils.ts';
+import {
+  buildExcelAllSheetsZip,
+  convertExcelSheetToOutput,
+  parseExcelWorkbook,
+  validateExcelFile,
+} from '../src/lib/excelUtils.ts';
+import {
+  boxToCanvasPixels,
+  findTextRedactionBoxes,
+  moveRedactionBox,
+  normalizeRedactionBox,
+} from '../src/lib/pdfRedactUtils.ts';
 import {
   buildColorKeyAlphaMask,
   parseHexRgb,
   refineProbabilityMask,
   sampleCornerBackdropColor,
 } from '../src/lib/backgroundMatte.ts';
-import { MEDIA_TOOLS, getRegistrySummary } from '../src/data/toolsCatalog.ts';
+import {
+  convertCsvToJson,
+  convertJsonToCsv,
+  decodeUtf8TextSafely,
+  flattenRecord,
+  sanitizeCsvCell,
+  validateDataFile,
+} from '../src/lib/csvJsonUtils.ts';
+import {
+  detectMagicSignature,
+  resolveOcrPdfPages,
+  validateOcrFileWithSignature,
+} from '../src/lib/ocrUtils.ts';
+import {
+  protectPdfBytes,
+  validatePdfForProtection,
+  validateProtectionPasswords,
+} from '../src/lib/protectPdfUtils.ts';
+import {
+  MEDIA_TOOLS,
+  getPrerenderPaths,
+  getRegistrySummary,
+  getRelatedTools,
+  getSitemapPaths,
+  matchesToolQuery,
+} from '../src/data/toolsCatalog.ts';
 
 const CLIENT_ROOT = resolve(import.meta.dirname, '..');
 
@@ -348,8 +402,8 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
   assert.equal(a4AutoLandscape.targetH, 595.28);
 });
 
-test('release-v1.7 P0 gate contracts hold (57+2 counts, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 57);
+test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
+  assert.equal(MEDIA_TOOLS.length, 65);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -415,4 +469,599 @@ test('pdf page scopes and zero-margin page numbers validate bounds cleanly', () 
   assert.ok(bySlug.get('reorder-pdf')?.limitations.join(' ').includes('80 pages'));
   assert.ok(!bySlug.get('pdf-page-numbers')?.steps.join(' ').includes('Start on page'));
   assert.ok(!bySlug.get('video-merger')?.limitations.join(' ').includes('Video only (mute)'));
+});
+
+test('Phase 1 removes YouTube, Instagram, and extension references from Client', () => {
+  const routesSrc = readFileSync(resolve(CLIENT_ROOT, 'src/routes.ts'), 'utf8');
+  const rrConfigSrc = readFileSync(resolve(CLIENT_ROOT, 'react-router.config.ts'), 'utf8');
+  const homeDataSrc = readFileSync(resolve(CLIENT_ROOT, 'src/data/homeData.json'), 'utf8');
+  const catalogSrc = readFileSync(resolve(CLIENT_ROOT, 'src/data/toolsCatalog.ts'), 'utf8');
+  const navSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/navbar.tsx'), 'utf8');
+  const footerSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/Footer.tsx'), 'utf8');
+  const searchSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/SearchModal.tsx'), 'utf8');
+  const legalSrc = readFileSync(resolve(CLIENT_ROOT, 'src/page/legal.tsx'), 'utf8');
+
+  for (const [label, src] of [
+    ['routes.ts', routesSrc],
+    ['react-router.config.ts', rrConfigSrc],
+    ['homeData.json', homeDataSrc],
+    ['toolsCatalog.ts', catalogSrc],
+    ['navbar.tsx', navSrc],
+    ['Footer.tsx', footerSrc],
+    ['SearchModal.tsx', searchSrc],
+    ['legal.tsx', legalSrc],
+  ] as const) {
+    assert.ok(!/youtube|instagram|platformTools|YOUTUBE_TOOL_CARDS/i.test(src), `Found removed platform term in ${label}`);
+    assert.ok(!/\breel\b|\breels\b/i.test(src), `Found Reels reference in ${label}`);
+    assert.ok(!/extension/i.test(src), `Found removed extension term in ${label}`);
+  }
+});
+
+test('Phase 2 tool registry, design tokens, layout order, and per-tool copy contracts hold', () => {
+  const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
+  const answers = new Set<string>();
+  const jargonRe =
+    /CropBox|MediaBox|Info dictionary|PKCS#12|AcroForm|Operator XObject|MIT\/Apache|afftdn|areverse|setpts|palettegen|videoWidth|-c:v copy|-c copy|\(-vn\)/i;
+
+  for (const tool of MEDIA_TOOLS) {
+    assert.ok(tool.maxSize.trim().length > 0, `Missing maxSize on ${tool.slug}`);
+    assert.ok(tool.directAnswer.trim().length > 20, `Missing directAnswer on ${tool.slug}`);
+    assert.ok(!answers.has(tool.directAnswer), `Duplicate directAnswer on ${tool.slug}`);
+    answers.add(tool.directAnswer);
+
+    assert.ok(tool.faqs.length >= 2, `Expected at least 2 FAQs on ${tool.slug}`);
+    assert.equal(tool.relatedSlugs.length, 3, `Expected 3 relatedSlugs on ${tool.slug}`);
+    const related = getRelatedTools(tool, 3);
+    assert.equal(related.length, 3);
+    for (const rel of tool.relatedSlugs) {
+      assert.ok(slugSet.has(rel) && rel !== tool.slug, `Invalid relatedSlug ${rel} on ${tool.slug}`);
+    }
+
+    const combinedCopy = [
+      tool.description,
+      tool.directAnswer,
+      ...tool.limitations,
+      ...tool.steps,
+      ...tool.faqs.flatMap((f) => [f.question, f.answer]),
+    ].join('\n');
+    assert.ok(!jargonRe.test(combinedCopy), `Found internal jargon in ${tool.slug} copy`);
+  }
+
+  // Shared search matcher covers synonyms, formats, and category names
+  assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'ringtone maker'));
+  assert.ok(matchesToolQuery(MEDIA_TOOLS[0], 'MP3'));
+  assert.equal(getSitemapPaths().length, MEDIA_TOOLS.length + 3);
+  assert.equal(getPrerenderPaths().length, MEDIA_TOOLS.length + 4);
+
+  const cssSrc = readFileSync(resolve(CLIENT_ROOT, 'src/index.css'), 'utf8');
+  for (const token of ['--space-page-x:', '--space-card:', '--touch-target:', '--duration-fast:', '--ease-standard:']) {
+    assert.ok(cssSrc.includes(token), `Missing design token ${token}`);
+  }
+
+  const detailSrc = readFileSync(resolve(CLIENT_ROOT, 'src/page/toolDetail.tsx'), 'utf8');
+  assert.ok(!detailSrc.includes('Common uses:'), 'Common uses keyword strip should be removed');
+  assert.ok(!detailSrc.includes('{tool.engine}'), 'Internal engine badge should not render in tool header');
+  assert.ok(detailSrc.includes('SoftwareApplication'));
+  assert.ok(detailSrc.indexOf('Frequently asked questions') < detailSrc.indexOf('Related tools'));
+});
+
+test('Phase 3 CSV <-> JSON utilities flatten nested objects, reject binary, and block formula injection', async () => {
+  assert.equal(sanitizeCsvCell('=CMD()'), "'=CMD()");
+  assert.equal(sanitizeCsvCell('+1+1'), "'+1+1");
+  assert.equal(sanitizeCsvCell('-2+3'), "'-2+3");
+  assert.equal(sanitizeCsvCell('@SUM(A1)'), "'@SUM(A1)");
+  assert.equal(sanitizeCsvCell('\t=1+1'), "'\t=1+1");
+  assert.equal(sanitizeCsvCell(-42.5), '-42.5');
+  assert.equal(sanitizeCsvCell('-42.5'), '-42.5');
+
+  const flat = flattenRecord({
+    id: 1,
+    user: { name: 'Asha', meta: { tier: 'pro' } },
+    tags: ['a', 'b'],
+  });
+  assert.deepEqual(flat, {
+    id: 1,
+    'user.name': 'Asha',
+    'user.meta.tier': 'pro',
+    tags: '["a","b"]',
+  });
+
+  const csvOut = await convertJsonToCsv(
+    JSON.stringify([
+      { '=bad': '=1+1', user: { name: 'Rohan' }, note: '-cmd|calc' },
+    ])
+  );
+  assert.equal(csvOut.rowCount, 1);
+  assert.ok(csvOut.text.startsWith("'=bad,user.name,note\n'=1+1,Rohan,'-cmd|calc"));
+
+  const jsonOut = await convertCsvToJson('name,score\nAsha,94\n', { dynamicTyping: true });
+  assert.equal(jsonOut.rowCount, 1);
+  assert.deepEqual(JSON.parse(jsonOut.text), [{ name: 'Asha', score: 94 }]);
+
+  assert.throws(
+    () => decodeUtf8TextSafely(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00]).buffer, 'fake.csv'),
+    /binary data/i
+  );
+  assert.ok(validateDataFile(new File([], 'empty.csv')));
+  assert.ok(validateDataFile(new File(['a,b'], 'photo.png', { type: 'image/png' })));
+  assert.ok(validateDataFile(new File(['{}'], 'data.json', { type: 'application/json' }), 'csv-to-json'));
+  assert.ok(validateDataFile(new File(['a,b'], 'rows.csv', { type: 'text/csv' }), 'json-to-csv'));
+  assert.equal(validateDataFile(new File(['a,b'], 'rows.csv', { type: 'text/csv' }), 'csv-to-json'), null);
+  assert.equal(validateDataFile(new File(['{}'], 'data.json', { type: 'application/json' }), 'json-to-csv'), null);
+});
+
+test('Phase 3 OCR utilities validate magic signatures and PDF page caps', async () => {
+  assert.equal(detectMagicSignature(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31])), 'pdf');
+  assert.equal(
+    detectMagicSignature(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+    'png'
+  );
+  assert.equal(detectMagicSignature(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), 'jpeg');
+  assert.equal(detectMagicSignature(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61])), 'gif');
+  assert.equal(detectMagicSignature(new Uint8Array([0x42, 0x4d, 0x00, 0x00])), 'bmp');
+  assert.equal(detectMagicSignature(new Uint8Array([0x48, 0x65, 0x6c, 0x6c, 0x6f])), 'unknown');
+
+  const spoofedPdf = new File([new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03])], 'fake.pdf', {
+    type: 'application/pdf',
+  });
+  const spoofCheck = await validateOcrFileWithSignature(spoofedPdf);
+  assert.ok('error' in spoofCheck);
+
+  const validPng = new File(
+    [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])],
+    'scan.png',
+    { type: 'image/png' }
+  );
+  const pngCheck = await validateOcrFileWithSignature(validPng);
+  assert.deepEqual(pngCheck, { kind: 'image', signature: 'png' });
+
+  assert.deepEqual(
+    resolveOcrPdfPages({ mode: 'custom', selectedPages: [], customText: '1-20' }, 40).pages,
+    Array.from({ length: 20 }, (_, i) => i + 1)
+  );
+  assert.deepEqual(
+    resolveOcrPdfPages({ mode: 'selected', selectedPages: [2, 5, 9], customText: '' }, 10).pages,
+    [2, 5, 9]
+  );
+  assert.ok(resolveOcrPdfPages({ mode: 'all', selectedPages: [], customText: '' }, 25).error);
+  assert.ok(resolveOcrPdfPages({ mode: 'custom', selectedPages: [], customText: '8-3' }, 10).error);
+});
+
+test('Phase 3 Protect PDF utilities encrypt lossless PDFs and validate passwords & signatures', async () => {
+  const { PDFDocument } = await import('pdf-lib');
+  const doc = await PDFDocument.create();
+  doc.addPage([300, 300]).drawText('Confidential RazTool PDF');
+  const plainBytes = await doc.save();
+
+  const encrypted = await protectPdfBytes({
+    pdfBytes: plainBytes,
+    userPassword: 'open-secret',
+    ownerPassword: 'owner-secret',
+    permissions: { allowPrinting: true, allowCopying: false, allowModifying: false },
+  });
+  const encStr = new TextDecoder().decode(encrypted);
+  assert.ok(encStr.startsWith('%PDF-'));
+  assert.ok(encStr.includes('/Encrypt'));
+
+  await assert.rejects(
+    () => protectPdfBytes({ pdfBytes: encrypted, userPassword: 'new-pass' }),
+    /already password-protected/i
+  );
+
+  assert.ok(
+    await validateProtectionPasswords({
+      userPassword: 'abc',
+      confirmPassword: 'abc',
+      ownerPassword: '',
+    })
+  );
+  assert.ok(
+    await validateProtectionPasswords({
+      userPassword: 'pass1',
+      confirmPassword: 'pass2',
+      ownerPassword: '',
+    })
+  );
+  assert.ok(
+    await validateProtectionPasswords({
+      userPassword: '🔒secret',
+      confirmPassword: '🔒secret',
+      ownerPassword: '',
+    })
+  );
+  assert.equal(
+    await validateProtectionPasswords({
+      userPassword: 'valid-pass',
+      confirmPassword: 'valid-pass',
+      ownerPassword: '',
+    }),
+    null
+  );
+
+  const spoof = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'bad.pdf', {
+    type: 'application/pdf',
+  });
+  assert.ok(await validatePdfForProtection(spoof));
+});
+
+test('Phase 3 Delete & Reorder PDF pages removes ranges cleanly and handles atomic Undo', () => {
+  const sample = ['p1', 'p2', 'p3', 'p4', 'p5'];
+  const deleted = removePositionsByRange(sample, '2, 4-5');
+  assert.equal(deleted.error, undefined);
+  assert.equal(deleted.removedCount, 3);
+  assert.deepEqual(deleted.nextList, ['p1', 'p3']);
+
+  const allBlocked = removePositionsByRange(sample, '1-5');
+  assert.ok(allBlocked.error);
+  assert.deepEqual(allBlocked.nextList, sample);
+
+  const outOfBounds = removePositionsByRange(sample, '2-9');
+  assert.ok(outOfBounds.error);
+
+  const s0 = { items: sample, past: [] as string[][] };
+  const s1 = commitReorderStep(s0, (prev) => swapArrayItems(prev, 0, 4));
+  const sNoOp = commitReorderStep(s1, (prev) => prev);
+  assert.equal(s1.past.length, 1);
+  assert.equal(sNoOp.past.length, 1);
+
+  const s2 = commitReorderStep(s1, (prev) => removePositionsByRange(prev, '2-3').nextList);
+  assert.deepEqual(s2.items, ['p5', 'p4', 'p1']);
+  assert.equal(s2.past.length, 2);
+
+  const u1 = undoReorderStep(s2);
+  assert.deepEqual(u1.items, ['p5', 'p2', 'p3', 'p4', 'p1']);
+  assert.equal(u1.past.length, 1);
+
+  const u2 = undoReorderStep(u1);
+  assert.deepEqual(u2.items, sample);
+  assert.equal(u2.past.length, 0);
+});
+
+test('Phase 3 Form Photo & Signature presets enforce valid ratios, pixels, and KB bounds', () => {
+  const formPresets = CROP_PRESET_LIST.filter((p) => p.group === 'form');
+  assert.ok(formPresets.length >= 6);
+  for (const preset of formPresets) {
+    assert.ok(preset.targetPx && preset.targetPx.w > 0 && preset.targetPx.h > 0, `${preset.id} missing targetPx`);
+    assert.ok(preset.ratio && Math.abs(preset.ratio - preset.targetPx.w / preset.targetPx.h) < 0.01);
+  }
+  assert.deepEqual(parseOptionalFormMaxKb(''), { value: null });
+  assert.deepEqual(parseOptionalFormMaxKb('20'), { value: 20 });
+  assert.ok(parseOptionalFormMaxKb('2').error);
+  assert.ok(parseOptionalFormMaxKb('9999').error);
+  assert.ok(parseOptionalFormMaxKb('abc').error);
+});
+
+test('Phase 3 Word to PDF validates DOCX packages, normalizes WinAnsi, and exports selectable PDFs', async () => {
+  const legacyDoc = new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])], 'notes.doc', {
+    type: 'application/msword',
+  });
+  assert.match((await validateDocxFile(legacyDoc)) ?? '', /\.docx/i);
+
+  const spoofDocx = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'fake.docx', {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+  assert.ok(await validateDocxFile(spoofDocx));
+
+  const norm = normalizeWinAnsiText('“Hello” — test•item… A → B ≥ 1 🚀');
+  assert.equal(norm.text, '"Hello" - test*item... A -> B >= 1 ?');
+  assert.equal(norm.replacedCount, 1);
+
+  const longLines = Array.from({ length: 45 }, (_, idx) => ({
+    type: 'paragraph' as const,
+    runs: [{ text: `Paragraph ${idx + 1}: Sample structured document sentence wrapping across lines cleanly.` }],
+  }));
+  const pdfOut = await renderWordBlocksToPdf(
+    [
+      { type: 'heading', level: 1, text: 'Quarterly Review' },
+      { type: 'list-item', marker: '1.', runs: [{ text: 'First agenda item', bold: true }] },
+      { type: 'table', rows: [['Metric', 'Status'], ['Uptime', '99.9%']] },
+      ...longLines,
+    ],
+    { paper: 'a4', margin: 'normal', baseFontSize: 11, includeImages: true }
+  );
+  assert.ok(pdfOut.pageCount >= 2, 'Long Word block sequence should paginate across pages');
+  assert.equal(new TextDecoder().decode(pdfOut.bytes.slice(0, 5)), '%PDF-');
+});
+
+test('Phase 3 PDF to Word groups headings, split rows, tables, and strips icon glyphs into valid DOCX', async () => {
+  const blocks = buildPdfWordBlocksFromItems(
+    [
+      { str: 'Ambirashah Prajapati', transform: [20, 0, 0, 20, 210, 760], width: 170, fontName: 'g_bold' },
+      { str: '§', transform: [11, 0, 0, 11, 50, 730], width: 8, fontName: 'FontAwesome5Free' },
+      { str: 'Bhopal, India', transform: [11, 0, 0, 11, 65, 730], width: 70, fontName: 'g_reg' },
+      { str: 'IIIT Bhopal', transform: [11, 0, 0, 11, 50, 700], width: 65, fontName: 'g_bold' },
+      { str: 'Dec 2021 - May 2025', transform: [11, 0, 0, 11, 430, 700], width: 110, fontName: 'g_bold' },
+      { str: 'Category', transform: [11, 0, 0, 11, 120, 670], width: 50, fontName: 'g_bold' },
+      { str: 'Status', transform: [11, 0, 0, 11, 250, 670], width: 40, fontName: 'g_bold' },
+      { str: 'Direct map', transform: [11, 0, 0, 11, 120, 650], width: 55, fontName: 'g_reg' },
+      { str: 'Done and verified', transform: [11, 0, 0, 11, 250, 650], width: 90, fontName: 'g_reg' },
+      { str: '• Key takeaway one wraps close to the right edge before', transform: [11, 0, 0, 11, 50, 620], width: 455, fontName: 'g_reg' },
+      { str: 'wrapped continuation.', transform: [11, 0, 0, 11, 60, 607], width: 110, fontName: 'g_reg' },
+    ],
+    { g_bold: { fontFamily: 'Helvetica-Bold' }, g_reg: { fontFamily: 'Helvetica' } }
+  );
+  assert.equal(blocks[0].type, 'heading');
+  assert.equal(blocks[1].type, 'paragraph');
+  assert.equal(blocks[1].text, 'Bhopal, India');
+  assert.equal(blocks[2].type, 'split-row');
+  assert.equal(blocks[3].type, 'table');
+  if (blocks[3].type === 'table') {
+    assert.equal(blocks[3].rows.length, 2);
+    assert.deepEqual(blocks[3].rows[0], ['Category', 'Status']);
+  }
+  assert.equal(blocks[4].type, 'list-item');
+  assert.match(blocks[4].text, /wrapped continuation/);
+
+  const resumeLike = buildPdfWordBlocksFromItems(
+    [
+      { str: '• Built workers and fixed ', transform: [10, 0, 0, 10, 60, 580], width: 120, fontName: 'f_reg' },
+      { str: '50+ issues.', transform: [10, 0, 0, 10, 182, 580], width: 60, fontName: 'f_bold' },
+      { str: 'Edopia | AI Platform - Go, Svelte 5', transform: [10, 0, 0, 10, 58, 566], width: 210, fontName: 'f_it' },
+    ],
+    {
+      f_reg: { fontFamily: 'serif', bold: false, italic: false },
+      f_bold: { fontFamily: 'serif', bold: true, italic: false },
+      f_it: { fontFamily: 'serif', bold: false, italic: true },
+    }
+  );
+  assert.equal(resumeLike.length, 2);
+  assert.equal(resumeLike[0].type, 'list-item');
+  if (resumeLike[0].type === 'list-item') {
+    assert.ok(resumeLike[0].spans.some((s) => s.bold && s.text.includes('50+ issues')));
+    assert.equal(resumeLike[0].spans[0].fontSize, 10);
+    assert.equal(resumeLike[0].spans[0].fontFamily, 'serif');
+  }
+  assert.equal(resumeLike[1].type, 'paragraph');
+  if (resumeLike[1].type === 'paragraph') {
+    assert.ok(resumeLike[1].spans.some((s) => s.italic && s.text.includes('Edopia')));
+  }
+
+  // Verify binary SFNT head + OS/2 parser detects Bold (700) & Italic flags accurately.
+  const fakeSfnt = new Uint8Array(12 + 32 + 46 + 64);
+  const dv = new DataView(fakeSfnt.buffer);
+  dv.setUint32(0, 0x00010000, false);
+  dv.setUint16(4, 2, false);
+  // Table 0: 'head' at offset 44, length 46
+  fakeSfnt.set([0x68, 0x65, 0x61, 0x64], 12);
+  dv.setUint32(20, 44, false);
+  dv.setUint32(24, 46, false);
+  dv.setUint16(44 + 44, 0x03, false); // macStyle bold + italic
+  // Table 1: 'OS/2' at offset 90, length 64
+  fakeSfnt.set([0x4f, 0x53, 0x2f, 0x32], 28);
+  dv.setUint32(36, 90, false);
+  dv.setUint32(40, 64, false);
+  dv.setUint16(90 + 4, 700, false); // usWeightClass 700
+  dv.setUint16(90 + 62, 0x21, false); // fsSelection Bold + Italic
+  assert.deepEqual(inspectSfntFontStyle(fakeSfnt), { bold: true, italic: true, weight: 700 });
+
+  // Verify pdf-lib FontDescriptor extraction inspects BaseFont styles cleanly.
+  const { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const samplePdf = await PDFDocument.create();
+  const samplePage = samplePdf.addPage([612, 792]);
+  const timesBold = await samplePdf.embedFont(StandardFonts.TimesRomanBold);
+  samplePage.drawText('Test', { x: 40, y: 700, size: 12, font: timesBold });
+  const descMap = await extractPdfLibFontDescriptors(await samplePdf.save());
+  assert.ok(descMap.size > 0, 'extractPdfLibFontDescriptors should read embedded font dicts');
+
+  // Verify isolated middle-dot bullet spans strip cleanly (no double bullets) and vector underlines attach to tokens.
+  const stripped = stripBulletPrefixFromSpans([
+    { text: '·', fontSize: 8 },
+    { text: ' Developed RPCs', fontSize: 9.5 },
+  ]);
+  assert.equal(stripped.length, 1);
+  assert.equal(stripped[0].text, 'Developed RPCs');
+
+  const rules = extractHorizontalRulesFromOpList(
+    {
+      fnArray: [91],
+      argsArray: [[20, [[0, 60, 498, 1, 145, 498]], [60, 498, 145, 498]]],
+    },
+    { save: 10, restore: 11, transform: 12, constructPath: 91 }
+  );
+  assert.equal(rules.length, 1);
+  const underlinedBlocks = buildPdfWordBlocksFromItems(
+    [
+      { str: 'Awarded ', transform: [10, 0, 0, 10, 20, 500], width: 38, fontName: 'g_reg' },
+      { str: 'Best Paper Award', transform: [10, 0, 0, 10, 60, 500], width: 85, fontName: 'g_reg' },
+    ],
+    { g_reg: { fontFamily: 'serif' } },
+    rules
+  );
+  assert.equal(underlinedBlocks[0].type, 'paragraph');
+  if (underlinedBlocks[0].type === 'paragraph') {
+    const underlinedSpan = underlinedBlocks[0].spans.find((s) => s.text.includes('Best Paper Award'));
+    assert.equal(underlinedSpan?.underline, true);
+  }
+
+  const blob = await buildDocxBlobFromPages(
+    [
+      {
+        pageNum: 1,
+        blocks,
+        rawText: blocks.map((b) => (b.type === 'table' ? b.rows.flat().join(' ') : b.text)).join('\n'),
+        wordCount: 16,
+      },
+    ],
+    { title: 'Report', detectHeadings: true, includePageBreaks: true }
+  );
+  assert.ok(blob.size > 1000, 'Generated DOCX blob should be non-trivial');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  assert.equal(bytes[0], 0x50); // 'P'
+  assert.equal(bytes[1], 0x4b); // 'K'
+  const textView = new TextDecoder().decode(bytes);
+  assert.ok(textView.includes('word/document.xml'), 'DOCX ZIP should contain word/document.xml');
+});
+
+test('Phase 3 Excel to CSV/JSON validates .xlsx, parses multi-sheet workbooks, guards formulas, and zips sheets', async () => {
+  assert.match((await validateExcelFile(new File([], 'empty.xlsx'))) || '', /empty/i);
+  assert.match(
+    (await validateExcelFile(new File(['legacy'], 'old.xls', { type: 'application/vnd.ms-excel' }))) || '',
+    /legacy \.xls/i
+  );
+  assert.match(
+    (await validateExcelFile(new File(['not-a-zip'], 'fake.xlsx'))) || '',
+    /ZIP package/i
+  );
+
+  // Build a minimal valid two-sheet .xlsx package in memory using buildZipBlob.
+  const xmlBlob = (xml: string) => new Blob([xml], { type: 'application/xml' });
+  const xlsxBlob = await buildZipBlob([
+    {
+      name: '[Content_Types].xml',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+          '<Default Extension="xml" ContentType="application/xml"/>' +
+          '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+          '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+          '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+          '</Types>'
+      ),
+    },
+    {
+      name: '_rels/.rels',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+          '</Relationships>'
+      ),
+    },
+    {
+      name: 'xl/workbook.xml',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+          '<sheets><sheet name="Sales" sheetId="1" r:id="rId1"/><sheet name="Notes" sheetId="2" r:id="rId2"/></sheets>' +
+          '</workbook>'
+      ),
+    },
+    {
+      name: 'xl/_rels/workbook.xml.rels',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+          '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>' +
+          '</Relationships>'
+      ),
+    },
+    {
+      name: 'xl/worksheets/sheet1.xml',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+          '<row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Name</t></is></c><c r="C1" t="inlineStr"><is><t>Formula</t></is></c></row>' +
+          '<row r="2"><c r="A2" t="inlineStr"><is><t> Asha </t></is></c><c r="B2"><v>42</v></c><c r="C2" t="inlineStr"><is><t>=CMD()</t></is></c></row>' +
+          '</sheetData></worksheet>'
+      ),
+    },
+    {
+      name: 'xl/worksheets/sheet2.xml',
+      blob: xmlBlob(
+        '<?xml version="1.0" encoding="UTF-8"?>' +
+          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+          '<row r="1"><c r="A1" t="inlineStr"><is><t>Topic</t></is></c></row>' +
+          '<row r="2"><c r="A2" t="inlineStr"><is><t>Verified</t></is></c></row>' +
+          '</sheetData></worksheet>'
+      ),
+    },
+  ]);
+
+  const xlsxFile = new File([await xlsxBlob.arrayBuffer()], 'report.xlsx', {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  assert.equal(await validateExcelFile(xlsxFile), null);
+
+  const sheets = await parseExcelWorkbook(await xlsxFile.arrayBuffer());
+  assert.equal(sheets.length, 2);
+  assert.equal(sheets[0].name, 'Sales');
+  assert.equal(sheets[1].name, 'Notes');
+
+  const csvOut = await convertExcelSheetToOutput(sheets[0], {
+    format: 'csv',
+    firstRowAsHeader: true,
+    skipEmptyRows: true,
+    trimCells: true,
+    delimiter: ',',
+    protectFormulas: true,
+    prettyJson: true,
+  });
+  assert.deepEqual(csvOut.columns, ['Name', 'Name (2)', 'Formula']);
+  assert.ok(csvOut.text.includes('Asha,42,\'=CMD()'), 'Formula injection prefix and trimming should apply');
+
+  const jsonOut = await convertExcelSheetToOutput(sheets[0], {
+    format: 'json',
+    firstRowAsHeader: true,
+    skipEmptyRows: true,
+    trimCells: true,
+    delimiter: ',',
+    protectFormulas: true,
+    prettyJson: true,
+  });
+  const parsedJson = JSON.parse(jsonOut.text);
+  assert.equal(parsedJson[0].Name, 'Asha');
+  assert.equal(parsedJson[0]['Name (2)'], 42);
+
+  const zipOut = await buildExcelAllSheetsZip(sheets, 'report', {
+    format: 'csv',
+    firstRowAsHeader: true,
+    skipEmptyRows: true,
+    trimCells: true,
+    delimiter: ',',
+    protectFormulas: true,
+    prettyJson: true,
+  });
+  assert.equal(zipOut.exportedCount, 2);
+  const zipBytes = new Uint8Array(await zipOut.blob.arrayBuffer());
+  const zipText = new TextDecoder().decode(zipBytes);
+  assert.ok(zipText.includes('Sales.csv') && zipText.includes('Notes.csv'));
+});
+
+test('Phase 3 Redact PDF utilities normalize boxes, clamp moves, map pixels, and match text spans', () => {
+  // Too-tiny click (<0.6%) must be ignored cleanly
+  assert.equal(normalizeRedactionBox(10, 10, 10.2, 10.2, 1, 'tiny'), null);
+
+  // Reverse corner drag normalizes top-left + width/height within [0..100] and preserves per-box fill
+  const box = normalizeRedactionBox(40, 60, 15, 20, 2, 'b1', 'manual', '#ffffff');
+  assert.ok(box);
+  assert.deepEqual(box, {
+    id: 'b1',
+    pageNum: 2,
+    xPct: 15,
+    yPct: 20,
+    wPct: 25,
+    hPct: 40,
+    fillHex: '#ffffff',
+    source: 'manual',
+  });
+
+  // Moving beyond edge clamps safely inside page bounds
+  const moved = moveRedactionBox(box!, 90, 90);
+  assert.equal(moved.xPct, 75);
+  assert.equal(moved.yPct, 60);
+
+  // Canvas pixel mapping adds 1px safety bleed inside bounds
+  const px = boxToCanvasPixels(box!, 1000, 1000);
+  assert.deepEqual(px, { x: 149, y: 199, width: 252, height: 402 });
+
+  // Case-insensitive phrase match spanning multiple PDF tokens computes accurate percentage box
+  const hits = findTextRedactionBoxes(
+    [
+      { str: 'Account ', transform: [12, 0, 0, 12, 60, 700], width: 45 },
+      { str: 'SSN: ', transform: [12, 0, 0, 12, 105, 700], width: 30 },
+      { str: '123-45', transform: [12, 0, 0, 12, 136, 700], width: 40 },
+      { str: '-6789', transform: [12, 0, 0, 12, 176, 700], width: 30 },
+    ],
+    600,
+    800,
+    1,
+    '123-45-6789'
+  );
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].pageNum, 1);
+  assert.ok(hits[0].xPct > 20 && hits[0].xPct < 24);
+  assert.ok(hits[0].wPct > 11 && hits[0].wPct < 14);
+  assert.ok(hits[0].yPct > 10 && hits[0].yPct < 14);
 });

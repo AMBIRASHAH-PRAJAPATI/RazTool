@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AudioWaveform } from 'lucide-react';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
 import { EstimatePanel } from './ToolWorkspaceShell';
 
@@ -11,7 +12,7 @@ interface LoudnessPreset {
 }
 
 const LOUDNESS_PRESETS: LoudnessPreset[] = [
-  { id: 'streaming', label: '-14 LUFS · Streaming', hint: 'YouTube, Spotify, Reels', targetLufs: -14 },
+  { id: 'streaming', label: '-14 LUFS · Streaming', hint: 'Streaming platforms & web audio', targetLufs: -14 },
   { id: 'podcast', label: '-16 LUFS · Podcasts', hint: 'Apple Podcasts & spoken word', targetLufs: -16 },
   { id: 'balanced', label: '-18 LUFS · Balanced', hint: 'Voiceovers & headroom', targetLufs: -18 },
   { id: 'broadcast', label: '-23 LUFS · Broadcast', hint: 'EBU R128 standard', targetLufs: -23 },
@@ -48,9 +49,15 @@ const AudioNormalizerTool = () => {
         return (
           <div className="space-y-3 p-4 rounded-md bg-background border border-border">
             <div className="space-y-2">
-              <span className="text-xs font-mono text-muted-foreground block">
-                Target loudness preset (ITU-R BS.1770 / EBU R128)
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-mono text-muted-foreground">
+                  Target loudness preset
+                </span>
+                <HelpTooltip
+                  label="What loudness presets mean"
+                  text="Matches standard LUFS volume targets used by streaming apps and podcast players. -14 is great for YouTube and music; -16 works well for podcasts."
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 {LOUDNESS_PRESETS.map((preset) => (
                   <button
@@ -79,9 +86,15 @@ const AudioNormalizerTool = () => {
             </div>
 
             <div className="space-y-1.5">
-              <span className="text-xs font-mono text-muted-foreground block">
-                True-peak ceiling (prevents clipping)
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-mono text-muted-foreground">
+                  True-peak ceiling
+                </span>
+                <HelpTooltip
+                  label="About true-peak ceiling"
+                  text="Keeps the loudest peaks safely below zero so audio does not crackle or clip after exporting."
+                />
+              </div>
               <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-card p-1">
                 {TRUE_PEAK_CEILINGS.map((tp) => (
                   <button

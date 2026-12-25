@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Gauge } from 'lucide-react';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { buildAtempoChain, formatTimeSeconds } from '@/lib/audioUtils';
 import { getVideoCodecArgs } from '@/lib/videoUtils';
 import SingleVideoWorkspace from './SingleVideoWorkspace';
@@ -174,9 +175,15 @@ const VideoSpeedTool = () => {
               </div>
 
               <div className="space-y-2 pt-2 border-t border-border/60">
-                <span className="text-xs font-mono text-muted-foreground block">
-                  Encoding &amp; size mode
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-mono text-muted-foreground">
+                    Encoding &amp; size mode
+                  </span>
+                  <HelpTooltip
+                    label="Compare encoding modes"
+                    text="Smaller file re-encodes smoothly at compact file sizes. Higher quality keeps sharper motion detail. Fast MP4 copy keeps the original video stream for H.264 MP4 clips up to 2x."
+                  />
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {ENCODE_MODES.map((opt) => (
                     <button
@@ -198,13 +205,6 @@ const VideoSpeedTool = () => {
                     </button>
                   ))}
                 </div>
-                <p className="text-[11px] font-mono text-muted-foreground">
-                  {encodeMode === 'smaller'
-                    ? 'Smaller file (CRF 28 + superfast) re-encodes smoothly while keeping output compact across MP4 and WebM.'
-                    : encodeMode === 'quality'
-                      ? 'Higher quality (CRF 23 + superfast) produces sharper video detail, which can increase file size on compressed clips.'
-                      : 'Fast MP4 copy rescales video timestamps without re-encoding, preserving original video quality and file size (works best with H.264 MP4 up to 2×).'}
-                </p>
               </div>
             </div>
 
@@ -225,7 +225,7 @@ const VideoSpeedTool = () => {
             )}
 
             {Math.abs(speed - 1) < 0.01 && !muteAudio && (
-              <WarningBanner message="Speed is set to 1.00× — drag toward 0.25× for slow motion or 2.0×–4.0× for timelapse." />
+              <WarningBanner message="Speed is set to 1.00×. Drag toward 0.25× for slow motion or 2.0× to 4.0× for timelapse." />
             )}
           </div>
         );

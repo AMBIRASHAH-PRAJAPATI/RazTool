@@ -1,68 +1,39 @@
-# RazTool - Media Utility Platform & Multi-Platform Downloader
+# RazTool — In-Browser Media, Document & Data Studio
 
-A privacy-first web media studio and multi-platform downloader combining **browser-side Audio/Video tools** (`FFmpeg.wasm` + Web Audio API) with **YouTube and Instagram utilities** across web and browser extension surfaces.
+A privacy-first local web utility suite combining **65 in-browser tools** for Audio, Video, Image, PDF, OCR, Office documents, and Spreadsheets (`https://raztool.pages.dev`). All tools under `Client/` process user files directly in browser memory via Web Audio API, HTML5 Canvas, WebAssembly, and local JS engines without uploading user files to a server.
 
-## 🚀 Overview
+## Overview
 
-RazTool consists of three main components plus architecture/scope documentation:
+- **`Client/`**: React 19 + React Router v7 (SSG prerendering across 69 paths: `/`, `/tools`, `/legal`, `/404`, and 65 `/tools/:slug` routes) + TypeScript + TailwindCSS v4 + Radix UI web application (`https://raztool.pages.dev`).
+- **`server/`**: Legacy Node.js/Express API kept unchanged in the repository (no longer wired to `Client/`, which runs 100% locally in the browser).
+- **`extension/`**: Legacy browser extension folder (removed from `Client/` routes and navigation).
 
-- **Client (`Client/`)**: React 19 + React Router v7 + TypeScript web application featuring an Editorial Utility + Swiss Grid UI, 57 live in-browser media tools, and YouTube/Instagram URL utilities (`https://raztool.pages.dev`).
-- **Server (`server/`)**: Node.js/Express/TypeScript backend API for YouTube format resolution/muxing/MP3 transcoding and Instagram media extraction/proxying (`https://raztool.duckdns.org`).
-- **Extension (`extension/`)**: Chrome Manifest V3 browser extension (React + TypeScript — upcoming).
-
-## 📁 Project Structure
+## Repository Structure
 
 ```text
 RazTool/
-├── server/          # Backend API (Node.js + Express 5 + TypeScript + ffmpeg-static)
-├── Client/          # Web application (React 19 + React Router v7 + Vite 7 + FFmpeg.wasm)
-├── extension/       # Chrome browser extension (Manifest V3 + React + TypeScript)
+├── Client/          # Active web application (React 19, React Router v7, Vite 7, 65 local tools)
+├── server/          # Legacy backend API (kept untouched)
+├── extension/       # Legacy browser extension workspace
 └── README.md        # This file
 ```
 
-## 🔧 Technologies Used
+## Technologies Used in `Client/`
 
-### Backend (`server/`)
-- **Runtime**: Node.js (`^22.22.2 || >=24.15.0`)
-- **Framework**: Express.js 5.1 + TypeScript
-- **Media Processing**: `@distube/ytdl-core` (`^5.2.3`), `ffmpeg-static` (`^5.3.0`), `puppeteer` (`^24.17.1`)
-- **Security & Performance**: `cors` allowlist, `express-rate-limit` (`trust proxy = 1`), SSRF guard on Instagram media proxy, in-memory `VideoInfo` cache (10-min TTL, max 100 entries)
-- **Config**: `dotenv`
+- **Framework & Routing**: React `19.1.0`, React Router `^7.18.7` (`ssr: false` static prerendering), TypeScript `~5.8.3`, Vite `7.0.4`
+- **Styling & UI**: TailwindCSS `4.1.12`, Radix UI (`Accordion`, `Avatar`, `Separator`, `Slot`, `Tabs`, `Tooltip`), `lucide-react`, `class-variance-authority`, `Space Grotesk` + `Inter` + `JetBrains Mono`
+- **Audio & Video**: `@ffmpeg/ffmpeg` (`^0.12.15`), `@ffmpeg/core` (`^0.12.10` single-thread via CDN or `VITE_FFMPEG_BASE_URL`), Web Audio API, HTML5 Canvas
+- **Images & Vision**: HTML5 Canvas, `@mediapipe/tasks-vision` (`^1.5.0`), `qrcode` (`^1.5.4`), `jsqr` (`^1.4.0`)
+- **PDF & Office Documents**: `pdfjs-dist` (`^6.5.438`), `pdf-lib` (`^1.17.1`), `@pdfsmaller/pdf-encrypt-lite` (`^1.2.0`), `tesseract.js` (`^7.0.0`), `mammoth` (`^1.13.1`), `docx` (`^9.21.0`)
+- **Spreadsheets & Data**: `read-excel-file` (`^9.3.32`), `papaparse` (`^5.7.2`)
 
-### Frontend (`Client/`)
-- **Framework**: React 19.1.0 + React Router v7 (`^7.18.7`, SSG prerendering) + TypeScript
-- **Build Tool**: Vite 7.0.4 (`optimizeDeps.exclude` for `@ffmpeg/ffmpeg` and `@ffmpeg/util`)
-- **In-Browser Media Processing**: `@ffmpeg/ffmpeg` (`^0.12.15`), `@ffmpeg/core` (`^0.12.10` single-thread via CDN with optional `VITE_FFMPEG_BASE_URL`), `@ffmpeg/util`, Web Audio API, HTML5 Video, Canvas
-- **Styling & UI**: TailwindCSS 4.1.12, Radix UI, Lucide React, `Space Grotesk` + `Inter` + `JetBrains Mono`
-- **Routing**: React Router DOM 7
-
-### Extension (`extension/`)
-- **Framework**: React 19.1.0 + TypeScript
-- **Build Tool**: Vite 7.0.4 with `@crxjs/vite-plugin`
-- **Extension API**: Chrome Extension Manifest V3
-- **Styling**: TailwindCSS 4.1.11
-
-## 🛠️ Quick Start
+## Quick Start (`Client/`)
 
 ### Prerequisites
-- Node.js (v22 or higher recommended for Node `fetch` / `Readable.fromWeb` and `@distube/ytdl-core` v5)
-- npm or pnpm
-- Chrome browser (for extension)
+- Node.js `v22+` (v24 recommended for native TypeScript stripping in `npm test`)
+- npm
 
-### 1. Start the Backend Server (Required for YouTube & Instagram URL tools)
-
-```bash
-cd server
-npm install
-cp .env.example .env
-npm run dev
-```
-
-The server will run on `http://localhost:4000` (health check: `GET /health`). For production, run `npm run typecheck && npm run build && npm start` (`node dist/server.js`).
-
-> **Note:** Local Media Tools under `/tools` run 100% in the browser without the backend, while `/youtube` and `/instagram` require the server to be running.
-
-### 2. Launch the Web Client
+### Run Locally
 
 ```bash
 cd Client
@@ -70,262 +41,110 @@ npm install
 npm run dev
 ```
 
-The web app will be available at `http://localhost:5173`.
+The app runs at `http://localhost:5173`.
 
-### 3. Install the Browser Extension
+### Verify & Build
 
 ```bash
-cd extension
-npm install
+cd Client
+npm run lint
+npm run typecheck
+npm test
 npm run build
+npm run preview
 ```
 
-Then load the extension in Chrome:
+`npm run build` outputs static prerendered HTML and assets to `Client/build/client/`.
 
-1. Open Chrome and go to `chrome://extensions/`
-2. Enable **Developer mode** in the top right
-3. Click **Load unpacked** and select the `extension/dist` folder
-4. The extension will appear in your extensions list
+## Tool Catalogue (65 Local Browser Tools)
 
-## 🔗 Component Integration & Workflow
+### Audio Tools (11)
+- **MP3 Cutter / Trimmer** (`/tools/mp3-cutter`): Interactive waveform trim handles, preview playback, fades, and MP3/WAV export.
+- **Audio Extractor from Video** (`/tools/audio-extractor`): Extracts audio from local MP4, WebM, MOV, or MKV videos into MP3, WAV, M4A, OGG, or FLAC.
+- **Audio Converter** (`/tools/audio-converter`): Converts between MP3, WAV, M4A (AAC), OGG (Vorbis VBR), and FLAC.
+- **Audio Merger** (`/tools/audio-merger`): Multi-track concatenation with normalized stereo output.
+- **Audio Speed Changer** (`/tools/audio-speed`): `0.50x`–`2.00x` pitch-preserved tempo adjustment.
+- **Audio Volume Changer** (`/tools/audio-volume`): `-15 dB` to `+15 dB` gain adjustment with clipping warning.
+- **Audio Fade In / Out** (`/tools/audio-fade`): Quarter-sine, linear, and exponential fade curves.
+- **Silence Sections** (`/tools/silence-sections`): Mute or remove selected ranges on the waveform with safety duration guards.
+- **Audio Loudness Normalizer** (`/tools/audio-normalizer`): Two-pass EBU R128 loudness normalization (`-14 LUFS`, `-16 LUFS`, `-23 LUFS`).
+- **Audio Noise Reducer** (`/tools/audio-denoise`): FFT noise reduction with high-pass and preset modes.
+- **Audio Reverse** (`/tools/audio-reverse`): Reverses tracks with optional edge fade smoothing.
 
-### Architecture Overview
+### Video Tools (11)
+- **Mute Video** (`/tools/mute-video`): Stream-copies video (`-an`) without re-encoding.
+- **Video Speed Changer** (`/tools/video-speed`): `0.25x`–`4.0x` playback speed scaling with optional audio tempo sync.
+- **Video Cutter / Trimmer** (`/tools/video-cutter`): Filmstrip trim scrubber with fast copy or frame-accurate encode.
+- **Video Format Converter** (`/tools/video-converter`): Converts between MP4, WebM, and MOV with quality presets.
+- **Video Resizer** (`/tools/video-resizer`): Presets (`1080p`, `720p`, `480p`, `9:16`, `1:1`) and custom dimensions with Fit, Fill, and Stretch modes.
+- **Video Cropper** (`/tools/video-cropper`): Interactive frame crop overlay with aspect presets.
+- **Video Compressor** (`/tools/video-compressor`): CRF compression presets and optional downscaling.
+- **Video Merger** (`/tools/video-merger`): Joins multiple clips with resolution normalization.
+- **Video to GIF** (`/tools/video-to-gif`): Palette-optimized animated GIF export with FPS and width controls.
+- **GIF to MP4** (`/tools/gif-to-mp4`): Converts animated GIFs into compact faststart H.264 MP4 videos.
+- **Loop & Reverse Video** (`/tools/video-loop-reverse`): Creates multi-loop, reversed, or boomerang MP4/WebM/GIF clips.
 
-```text
-┌────────────────────────┐    ┌─────────────────┐    ┌────────────────────────┐
-│        Client          │    │   Extension     │    │        Server          │
-│ (React 19 + FFmpeg.wasm│    │ (Chrome Ext.)   │    │  (Node.js + Express)   │
-│      Port: 5173)       │    │                 │    │       Port: 4000       │
-└───────────┬────────────┘    └────────┬────────┘    └───────────┬────────────┘
-            │                          │                         │
-   ┌────────┴────────┐                 │                         │
-   │ Local Browser   │                 └─────────────────────────┤
-   │ Tools (/tools)  │                                           │
-   │  • Web Audio    │         REST API (VITE_API_URL):          │
-   │  • FFmpeg.wasm  │         • POST /api/youtube/video-info    │
-   │  (Zero upload)  │         • GET  /api/youtube/download      │
-   └─────────────────┘         • POST /api/instagram/content-info│
-                               • GET  /api/instagram/download    │
-```
+### PDF & Office Document Tools (22)
+- **Image to PDF** (`/tools/image-to-pdf`): Combines JPG, PNG, and WebP images with ordering, sizing, and Target KB compression.
+- **Compress PDF** (`/tools/compress-pdf`): Size-targeted PDF compression directly in browser memory.
+- **PDF to Image** (`/tools/pdf-to-image`): Renders PDF pages to PNG, JPG, or WebP plus batch ZIP download.
+- **Merge PDF** (`/tools/merge-pdf`): Combines multiple PDF documents in custom order.
+- **Split PDF** (`/tools/split-pdf`): Splits by range, selected pages, or individual single-page ZIP exports.
+- **Delete, Swap & Reorder PDF Pages** (`/tools/reorder-pdf`): Visual drag-and-drop page organizer with multi-step Undo (`rotate`, `swap`, `duplicate`, `delete ranges`).
+- **Watermark PDF** (`/tools/watermark-pdf`): Adds text or logo watermarks with live preview, page scope selector, and rotation.
+- **Add Page Numbers to PDF** (`/tools/pdf-page-numbers`): Positions formatted numbers across chosen page ranges.
+- **Crop PDF Pages** (`/tools/crop-pdf`): Interactive crop guides, presets, and page scope selection.
+- **PDF Text Extractor** (`/tools/pdf-to-text`): Extracts selectable text per page with search filter, Markdown/TXT export, and Copy.
+- **OCR: Image & Scanned PDF to Text** (`/tools/ocr`): Client-side text recognition (`Tesseract.js`) for PNG, JPG, WebP, BMP images and scanned PDFs (up to 25 pages) with multi-language packs and TXT/Copy export.
+- **PDF Metadata Viewer / Editor** (`/tools/pdf-metadata`): Reads, edits, or strips Document Info and XMP properties losslessly.
+- **Unlock PDF** (`/tools/unlock-pdf`): Decrypts password-protected PDFs with your open password locally.
+- **Protect PDF with Password** (`/tools/protect-pdf`): Encrypts PDFs locally (`128-bit RC4`) with open password, optional owner password, and print/copy/edit permission flags.
+- **Redact PDF** (`/tools/redact-pdf`): Click-and-drag redaction boxes or Find & Mark text matches, independent Black/White box fill colors, icon-only toolbar actions with `ActionTooltip`, top-right corner delete cross, page summary slide-over drawer, optional metadata strip, and permanent page rasterization so redacted text cannot be recovered.
+- **Sign PDF** (`/tools/sign-pdf`): Draw, type, or upload signatures; Page 1 starts ready with one box and Page 2+ places multiple signatures wherever clicked, with drag/resize/rotate, corner delete cross, Undo, and slide-over page summary drawer.
+- **Resize PDF Pages** (`/tools/resize-pdf`): Scales pages cleanly to A4, Letter, Legal, or A5 across Fit/Fill modes and page scopes.
+- **Grayscale PDF** (`/tools/pdf-grayscale`): Converts pages into print-ready grayscale or thresholded B&W images.
+- **Flatten PDF** (`/tools/flatten-pdf`): Locks interactive form fields losslessly or flattens annotations visually.
+- **Extract Images from PDF** (`/tools/pdf-extract-images`): Extracts embedded raster photos/graphics into PNG/JPG + ZIP.
+- **Word to PDF** (`/tools/word-to-pdf`): Converts `.docx` files via `Mammoth` with paper/margin/font controls and live PDF preview.
+- **PDF to Word** (`/tools/pdf-to-word`): Reconstructs headings, split rows, tables, lists, font weights/styles, and vector underlines from PDF text layers into `.docx` with side-by-side Word Page vs. Original PDF comparison.
 
-### Communication Flow
+### Image Studio Tools (14)
+- **Image Cropper** (`/tools/image-cropper`): Interactive aspect/freeform cropper plus government/exam **Form Photo & Signature Presets** (Passport, PAN, UPSC, SSC, JEE/NEET) with exact pixel & Target KB compression.
+- **Image Compressor** (`/tools/image-compressor`): Single and batch compression with Target KB convergence.
+- **Background Remover & Changer** (`/tools/image-background`): On-device matte segmentation (`MediaPipe` + floodfill) with custom backdrop colors or transparent PNG.
+- **Image Format Converter** (`/tools/image-converter`): Batch conversion across PNG, JPG, WebP, and AVIF.
+- **Image Combine & Split** (`/tools/image-combine-split`): Side-by-side collage joining or grid splitting into ZIP.
+- **Image Upscaler** (`/tools/image-upscaler`): Bicubic Canvas upscaling (`1.5x`, `2x`, `3x`) with edge clarity controls.
+- **Image Enhancer** (`/tools/image-enhancer`): Surface smoothing, exposure, contrast, and saturation controls with split compare.
+- **Image Resizer** (`/tools/image-resizer`): Single & batch pixel resizing with Fit/Fill/Exact modes.
+- **Image Watermark** (`/tools/image-watermark`): Live draggable text and logo watermark overlay.
+- **Image Rotate, Flip & Round** (`/tools/image-transform`): Lossless rotation, mirroring, rounded corners, and frames.
+- **Image Filters** (`/tools/image-filters`): Brightness, contrast, blur, pixelate, grayscale, sepia with real-time Canvas preview.
+- **Frames & Borders** (`/tools/image-frames`): Solid/Matte borders and aspect framing.
+- **App Icon & Favicon Generator** (`/tools/app-icon-generator`): Generates `16`–`512px` icons, maskable icons, and `site.webmanifest` in one ZIP.
+- **Video Thumbnail Extractor** (`/tools/video-thumbnail`): Scrub local video frames and export stills.
 
-1. **Local Media Tools (`/tools`, `/tools/:slug`)**: Process audio, video, image, and PDF files directly inside the user's browser via Web Audio API, HTML5 Canvas, and single-thread `FFmpeg.wasm` (loaded from optional `VITE_FFMPEG_BASE_URL`, jsDelivr, or unpkg fallback). No user media leaves the device.
-2. **Server (`server/`)**: Provides cached YouTube stream lookups, on-the-fly H.264 + AAC MP4 muxing (`-movflags +faststart`), 192kbps MP3 transcoding, and Instagram GraphQL/embed/meta/Puppeteer extraction + inline media proxying.
-3. **Client (`Client/`)**: Offers the Editorial Utility landing page (`/`), searchable tool directory (`/tools`), individual tool workspaces (`/tools/:slug`), YouTube 6-mode suite (`/youtube`), Instagram Reels utility (`/instagram`), Extension guide (`/extension`), and Legal/Privacy pages (`/legal`).
-4. **Extension (`extension/`)**: Integrates with browser workflows and communicates with the configured API endpoint.
+### Utility & Data Tools (7)
+- **Video Metadata Viewer** (`/tools/video-metadata`): Inspects streams, codecs, bitrates, and resolution locally.
+- **Audio Metadata Editor** (`/tools/audio-metadata`): Edits ID3/container tags without re-encoding.
+- **Image Metadata Viewer & Stripper** (`/tools/image-metadata`): Inspects and strips EXIF/camera/GPS tags.
+- **QR Code Generator & Scanner** (`/tools/qr-code`): Creates customizable PNG/SVG QR codes (URL, text, Wi-Fi, email, tel) and decodes screenshots/webcam frames locally.
+- **CSV to JSON Converter** (`/tools/csv-to-json`): Delimiter auto-detection, header mapping, auto types, and table/JSON preview.
+- **JSON to CSV Converter** (`/tools/json-to-csv`): Dot-notation object flattening and spreadsheet formula injection guard.
+- **Excel to CSV / JSON Converter** (`/tools/excel-to-csv`): Multi-sheet `.xlsx` parsing via `read-excel-file`, live Table/Text preview, header deduplication, CSV formula guard, and all-sheets ZIP export.
 
-## 📚 API Endpoints
+### Upcoming Enhancements
+- **Compare PDF** (`/tools/compare-pdf`, Phase 3 final tool): Local side-by-side and inline text diff comparison between two PDF documents (`diff` / `jsdiff` + `PDF.js`).
+- **Word <-> PDF Bonus Document Formatting**: Extracting text colors, table cell background fills, custom/vertical box borders, drawn arrow paths, embedded PDF raster images into `.docx`, native Word numbered lists, expanded link/rect underlines, and `.docx` colors/highlights/Unicode arrows in Word to PDF.
+- **Interactive Tool Richness Batches (1 to 4)**: Multi-item drag-and-drop & Undo across list/merger tools, icon-only toolbar toolbars with `ActionTooltip` and centered corner `X` crosses across remaining components, visual Crop/Watermark/Background upgrades, and A/B audio/video result playback.
 
-### Base URL
-`http://localhost:4000`
+## Individual Component Documentation
 
-### YouTube Endpoints
+- **[Client Documentation](./Client/README.md)**: Web app setup, registry architecture, test suite, FFmpeg/PDF engines, and Cloudflare Pages deployment.
 
-#### Get Video Information
-```http
-POST /api/youtube/video-info
-Content-Type: application/json
+## Security & Privacy Notes
 
-{
-  "url": "https://www.youtube.com/watch?v=VIDEO_ID"
-}
-```
-
-**Response:**
-```json
-{
-  "videoId": "VIDEO_ID",
-  "title": "Video Title",
-  "channel": "Channel Name",
-  "duration": 180,
-  "viewCount": 1000000,
-  "formats": {
-    "combined": [
-      {
-        "itag": "135-140",
-        "quality": "480p",
-        "filesize": 12345678,
-        "mimeType": "video/mp4",
-        "ext": "mp4",
-        "url": "https://...",
-        "type": "combined"
-      }
-    ],
-    "videoOnly": [...],
-    "audioOnly": [
-      {
-        "itag": "140-mp3",
-        "quality": "130kbps",
-        "mimeType": "audio/mpeg",
-        "ext": "mp3",
-        "url": "https://...",
-        "type": "audio-only"
-      }
-    ]
-  },
-  "thumbnail": "https://..."
-}
-```
-
-#### Download Video / Audio
-```http
-GET /api/youtube/download?url=VIDEO_URL&itag=FORMAT_ITAG
-```
-Supports single `itag`s, muxed `<videoItag>-<audioItag>` pairs (H.264 + default-language AAC), and `<audioItag>-mp3` transcoding.
-
-### Instagram Endpoints
-
-#### Content Information
-```http
-POST /api/instagram/content-info
-Content-Type: application/json
-
-{
-  "url": "https://www.instagram.com/reel/REEL_ID/"
-}
-```
-
-#### Download / Proxy Media
-```http
-GET /api/instagram/download?media_url=ENCODED_CDN_URL&filename=output.mp4&inline=1
-```
-Pass `inline=1` to stream inline for browser `<video>` / `<img>` previews; omit `inline` to force attachment download.
-
-## 🎯 Features
-
-### In-Browser Media Tools (`/tools`) — Phases 1–6A Live
-- **MP3 Cutter / Trimmer** (`/tools/mp3-cutter`): Canvas waveform, start/end handles, audio selection preview, fade-in/out, and MP3/WAV export.
-- **Audio Extractor from Video** (`/tools/audio-extractor`): Extracts audio tracks from local MP4, WebM, MOV, or MKV videos into MP3, WAV, or M4A (AAC).
-- **Mute Video** (`/tools/mute-video`): Strips audio via stream copy (`-c:v copy -an`) with zero video re-encoding.
-- **Audio Converter** (`/tools/audio-converter`): Converts between MP3, WAV, M4A (AAC), OGG (Vorbis VBR mono/stereo safe), and FLAC with selectable bitrate/quality presets.
-- **Audio Merger** (`/tools/audio-merger`): Multi-file upload, track reordering, 44.1 kHz stereo normalization, and MP3/WAV/M4A/OGG export.
-- **Audio Speed Changer** (`/tools/audio-speed`): `0.50x`–`2.00x` tempo adjustment with pitch preservation (`atempo`) and `source → expected` duration readout.
-- **Audio Volume Changer** (`/tools/audio-volume`): `-15 dB` to `+15 dB` gain adjustment (`volume`).
-- **Audio Fade In / Fade Out** (`/tools/audio-fade`): Quarter-sine, linear, and exponential fade ramps.
-- **Silence Sections** (`/tools/silence-sections`): Waveform range selector to mute (`volume=0`) or remove (`atrim` + `concat`) sections, with a `0.25s` minimum remaining-track guard on Remove.
-- **Video Cutter / Trimmer** (`/tools/video-cutter`): Timeline scrubber with playhead snap, frame-accurate or fast keyframe copy, and MP4/WebM export.
-- **Video Format Converter** (`/tools/video-converter`): Converts between MP4 (H.264), WebM (VP8), and MOV with CRF presets.
-- **Video Resizer** (`/tools/video-resizer`): Scales to 1080p, 720p, 480p, 9:16, 1:1, or custom aspect-locked dimensions with blur/Enter numeric commit and explicit `Fit (Pad)`, `Fill (Crop)`, and `Stretch` modes.
-- **Video Cropper** (`/tools/video-cropper`): Live crop overlay with Free, 16:9, 9:16, 1:1, and 4:5 presets.
-- **Video Compressor** (`/tools/video-compressor`): CRF quality presets and 720p downscaling in-browser.
-- **Video Merger** (`/tools/video-merger`): Multi-clip upload, ordering, resolution padding, and audio normalization.
-- **Video to GIF** (`/tools/video-to-gif`): Palette-optimized animated GIF export with start/duration/FPS/width controls.
-- **GIF to MP4** (`/tools/gif-to-mp4`): Converts animated GIFs into lightweight faststart H.264 MP4s.
-- **Video Thumbnail / Frame Extractor** (`/tools/video-thumbnail`): Scrub any frame on a local video and export full-resolution PNG or JPG stills.
-- **Image to PDF** (`/tools/image-to-pdf`): Arrange PNG, JPG, and WebP images into a multi-page PDF locally (A4, Letter, or Fit to Image).
-- **Video Metadata Viewer** (`/tools/video-metadata`): Inspect container, resolution, codec, FPS, and bitrate metadata with JSON copy.
-- **Audio Metadata Viewer / Editor** (`/tools/audio-metadata`): Read and update writable ID3/container tags (`Title`, `Artist`, `Album`, `Date`, `Track`, `Genre`, `Comment`) via lossless `-c copy` remuxing with dirty-state Save enablement.
-- **Image Studio (Phase 6A — Canvas)**: Compress (`/tools/image-compressor`), Resize (`/tools/image-resizer`), Crop (`/tools/image-cropper`), Format Converter (`/tools/image-converter`), Watermark (`/tools/image-watermark` with live overlay preview), Filters (`/tools/image-filters` with exact `<canvas>` pixelate preview), Rotate/Flip/Round/Border (`/tools/image-transform` with square circular avatar preview), Combine & Split (`/tools/image-combine-split`), and Metadata Viewer/Stripper (`/tools/image-metadata`).
-- **Phase 6B — Image Studio WASM/JS (Next)**: PDF to JPG/PNG, HEIC to JPG/PNG, Image OCR, and Background Removal.
-
-### Platform URL Utilities
-- **YouTube Suite (`/youtube`)**: 6 interactive mode cards (**YouTube to MP3**, **YouTube Video & Audio**, **YouTube to MP4**, **Shorts Download**, **YouTube Video Downloader**, **Video Only**) + QuickTime-compatible H.264 + AAC muxing and MP3 transcoding.
-- **Instagram Utility (`/instagram`)**: Supports `/p/`, `/reel/`, `/reels/`, `/tv/` with native-aspect inline video preview and download.
-
-### Technical Highlights
-- **Free-Tier Hosting Blueprint**: Deployed on **Cloudflare Pages** (`https://raztool.pages.dev`) + **AWS EC2 Ubuntu** behind Nginx & Let's Encrypt (`https://raztool.duckdns.org`).
-- **Safe Processing & Result Integrity**: Single authoritative registry (`Client/src/data/toolsCatalog.ts`), shared `useToolJob` & upgraded `useImageWorkspace` (stale-result invalidation, immutable snapshots, run-ID cancel tokens, output verification, safe `Change file` replacement), and automatic `useObjectUrl` cleanup.
-- **Anti-Ban & Resource Safeguards**: 100-entry `VideoInfo` cache, `express-rate-limit` with `trust proxy = 1`, SSRF guard on Instagram media proxy, automatic temp-file cleanup, and `URL.revokeObjectURL` cleanup.
-- **Command Search, Keyboard & Theme**: Keyboard-accessible `MediaDropzone`, `combobox`/`listbox` navigation + focus trap in `SearchModal`, `localStorage` favorites, Light/Dark theme toggle, and `prefers-reduced-motion` support.
-
-## 🚦 Development
-
-Each component can be developed independently:
-
-1. **Server**: Start dev with `npm run dev` (or prod with `npm run build && npm start`) in `server/`
-2. **Client**: Start with `npm run dev` in `Client/`
-3. **Extension**: Build with `npm run build` in `extension/`
-
-### Development Workflow
-1. Start the server (`cd server && npm run dev`)
-2. Start the client (`cd Client && npm run dev`)
-3. Typecheck server (`cd server && npm run typecheck`), typecheck client (`./Client/node_modules/.bin/tsc -p Client/tsconfig.json --noEmit`), and build client (`cd Client && npm run build`)
-
-## 🔧 Environment Configuration
-
-### Server (`server/.env`)
-```env
-PORT=4000
-NODE_ENV=development
-ALLOWED_ORIGIN=http://localhost:5173
-```
-
-### Client (`Client/.env`)
-```env
-VITE_API_URL=http://localhost:4000/api
-VITE_SITE_URL=https://raztool.pages.dev
-# Optional: self-hosted base URL containing ffmpeg-core.js & ffmpeg-core.wasm
-VITE_FFMPEG_BASE_URL=
-```
-
-### Extension (`extension/.env`)
-```env
-VITE_API_URL=http://localhost:4000/api
-```
-
-> **Important:** `Client/src/api.ts` reads `import.meta.env.VITE_API_URL` (including the `/api` suffix). Do not use `VITE_API_BASE_URL` unless you also update `api.ts`.
-
-## 📖 Individual Component Documentation
-
-- **[Server Documentation](./server/README.md)**: Backend API setup, endpoints, FFmpeg muxing, caching, and configuration
-- **[Client Documentation](./Client/README.md)**: Web application setup, FFmpeg.wasm loader, routes, and components
-- **[Extension Documentation](./extension/README.md)**: Browser extension installation, development, and Chrome setup
-
-## 🐛 Troubleshooting
-
-### Common Issues
-
-1. **Server Connection Errors**
-   - Ensure the backend server is running on port `4000`
-   - Verify `Client/.env` has `VITE_API_URL=http://localhost:4000/api`
-   - Check CORS configuration if deploying to a custom domain
-
-2. **FFmpeg.wasm Hangs on "Loading FFmpeg.wasm engine..."**
-   - Ensure `Client/vite.config.ts` keeps `optimizeDeps: { exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] }`
-   - Check network access to `cdn.jsdelivr.net` / `unpkg.com` (or configure `VITE_FFMPEG_BASE_URL` for self-hosted `ffmpeg-core.js` & `ffmpeg-core.wasm`)
-   - Clear `Client/node_modules/.vite` and restart `npm run dev`
-
-3. **YouTube / Instagram Fetch Errors**
-   - Make sure the server has outbound network access
-   - Update `@distube/ytdl-core` in `server/` if YouTube changes its player API
-   - Note that YouTube often returns `BOT_CHECK` (`503`) to cloud datacenter IPs
-
-4. **Extension Installation Issues**
-   - Build the extension first (`cd extension && npm run build`)
-   - Enable Developer Mode in Chrome and load `extension/dist`
-
-### Debug Mode
-```bash
-NODE_ENV=development npm run dev
-```
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Make your changes and verify `tsc` / `vite build`
-4. Update documentation (READMEs)
-5. Commit and submit a pull request
-
-## 📦 Dependencies Summary
-
-### Server
-- `express` (`^5.1.0`), `typescript`, `@distube/ytdl-core` (`^5.2.3`), `ffmpeg-static` (`^5.3.0`), `puppeteer` (`^24.17.1`), `cors`, `express-rate-limit`, `dotenv`
-
-### Client
-- `react` (`^19.1.0`), `react-router-dom` (`^7.8.2`), `typescript`, `vite` (`^7.0.4`), `tailwindcss` (`^4.1.12`), `@ffmpeg/ffmpeg`, `@ffmpeg/core`, `@ffmpeg/util`, Radix UI, `lucide-react`
-
-### Extension
-- `react` (`^19.1.0`), `typescript`, `@crxjs/vite-plugin`, `tailwindcss`, `lucide-react`
-
-## ⚠️ Disclaimer
-
-This tool is for educational and personal use only. Use official platform download or subscription options (such as YouTube Premium or creator exports) where available, and respect content creators' rights and platform terms of service.
-
-## 🔐 Security Considerations
-
-- Local browser tools (`/tools`) process files in memory and never upload user media to the server.
-- Validate file types, sizes (250 MB browser limit), and MIME headers on inputs.
-- Configure strict `ALLOWED_ORIGIN` CORS allowlists and HTTPS in production deployments.
-- Never commit `server/.env` or other `.env` credentials to version control.
+- All 65 tools under `Client/` process user files strictly in browser memory with zero user file uploads.
+- Spreadsheet CSV exporters include configurable formula-injection guards (`=`, `+`, `-`, `@`, tab, CR prefixes).
+- **Redact PDF** rasterizes redacted pages onto flattened bitmaps rather than overlaying reversible shapes so stripped text cannot be selected or uncovered.
+- Keep secrets out of `Client/` source files and `VITE_*` variables.

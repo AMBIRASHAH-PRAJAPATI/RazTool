@@ -274,7 +274,7 @@ const VideoThumbnailTool = () => {
         </div>
       )}
 
-      {job.snapshot && job.isStale && <StaleResultNotice message="Timestamp or format changed — capture frame again." />}
+      {job.snapshot && job.isStale && <StaleResultNotice message="Timestamp or format changed. Capture frame again." />}
 
       {job.snapshot && !job.isStale && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">

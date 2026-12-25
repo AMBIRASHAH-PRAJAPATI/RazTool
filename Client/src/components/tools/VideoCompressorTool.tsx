@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Minimize2 } from 'lucide-react';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
 import { EstimatePanel, WarningBanner, formatBytes } from './ToolWorkspaceShell';
 
@@ -124,9 +125,15 @@ const VideoCompressorTool = () => {
         return (
           <div className="space-y-3">
             <div className="p-4 rounded-md bg-background border border-border space-y-3">
-              <span className="text-xs font-mono text-muted-foreground block">
-                Compression preset (source-aware bitrate)
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-mono text-muted-foreground">
+                  Compression preset
+                </span>
+                <HelpTooltip
+                  label="How compression presets work"
+                  text="Adjusts target bitrate relative to your original clip. Web 480p also caps short-side height at 480 px to save extra space."
+                />
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {COMPRESSION_PRESETS.map((preset) => (
                   <button
@@ -157,7 +164,7 @@ const VideoCompressorTool = () => {
             />
 
             {estBytes >= meta.file.size * 0.95 && (
-              <WarningBanner message="This clip is already tightly compressed near the 120 kbps floor — choose Web 480p for additional file size savings." />
+              <WarningBanner message="This clip is already tightly compressed near the 120 kbps floor. Choose Web 480p for additional file size savings." />
             )}
           </div>
         );

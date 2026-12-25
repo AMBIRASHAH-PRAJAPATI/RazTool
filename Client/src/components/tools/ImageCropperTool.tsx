@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Crop, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
+import {
+  CROP_PRESET_LIST,
+  CROP_PRESET_MAP,
+  parseOptionalFormMaxKb,
+  type CropPresetId,
+} from '@/lib/formCropPresets';
 import {
   downloadBlob,
   stripExtension,
@@ -14,39 +21,14 @@ import {
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
+  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 import CropCanvasOverlay from './CropCanvas';
 
-type AspectPreset =
-  | 'free'
-  | '1:1'
-  | 'passport-in-eu'
-  | 'passport-us'
-  | '16:9'
-  | '9:16'
-  | '4:5';
-
-const PRESET_META: Record<
-  AspectPreset,
-  { label: string; ratio: number | null; printPx?: { w: number; h: number; note: string } }
-> = {
-  free: { label: 'Free', ratio: null },
-  '1:1': { label: '1:1', ratio: 1 },
-  'passport-in-eu': {
-    label: 'Passport 35×45 mm',
-    ratio: 35 / 45,
-    printPx: { w: 413, h: 531, note: 'India / EU / UK (35×45 mm @ 300 DPI)' },
-  },
-  'passport-us': {
-    label: 'Passport 2×2 in',
-    ratio: 1,
-    printPx: { w: 600, h: 600, note: 'US / Visa Square (2×2 in @ 300 DPI)' },
-  },
-  '16:9': { label: '16:9', ratio: 16 / 9 },
-  '9:16': { label: '9:16', ratio: 9 / 16 },
-  '4:5': { label: '4:5', ratio: 4 / 5 },
-};
+const ASPECT_PRESETS = CROP_PRESET_LIST.filter((p) => p.group === 'aspect');
+const FORM_PRESETS = CROP_PRESET_LIST.filter((p) => p.group === 'form');
+const KB_LIMIT_QUICK = [20, 30, 50, 100] as const;
 
 const ImageCropperTool = () => {
   const {
@@ -65,19 +47,24 @@ const ImageCropperTool = () => {
     exportImage,
     reset,
   } = useImageWorkspace();
-  const [preset, setPreset] = useState<AspectPreset>('free');
+  const [preset, setPreset] = useState<CropPresetId>('free');
   const [resizeToPrintPx, setResizeToPrintPx] = useState(true);
+  const [maxKbDraft, setMaxKbDraft] = useState('');
   const [crop, setCrop] = useState({ x: 0, y: 0, w: 100, h: 100 });
   const [drafts, setDrafts] = useState({ x: '0', y: '0', w: '100', h: '100' });
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
   const [clampNote, setClampNote] = useState('');
 
-  const passportTarget = PRESET_META[preset].printPx;
-  const targetOutW = passportTarget && resizeToPrintPx ? passportTarget.w : Math.max(1, crop.w);
-  const targetOutH = passportTarget && resizeToPrintPx ? passportTarget.h : Math.max(1, crop.h);
+  const activeMeta = CROP_PRESET_MAP[preset];
+  const presetTarget = activeMeta.targetPx;
+  const targetOutW = presetTarget && resizeToPrintPx ? presetTarget.w : Math.max(1, crop.w);
+  const targetOutH = presetTarget && resizeToPrintPx ? presetTarget.h : Math.max(1, crop.h);
+  const parsedMaxKb = parseOptionalFormMaxKb(maxKbDraft);
+  const activeTargetBytes =
+    parsedMaxKb.value && outputMime !== 'image/png' ? parsedMaxKb.value * 1024 : undefined;
 
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${crop.x}:${crop.y}:${crop.w}:${crop.h}:${outputMime}:${passportTarget ? resizeToPrintPx : 'native'}`
+    ? `${sourceFile.name}:${sourceFile.size}:${crop.x}:${crop.y}:${crop.w}:${crop.h}:${outputMime}:${presetTarget ? resizeToPrintPx : 'native'}:${parsedMaxKb.value ?? 'nolimit'}`
     : '';
 
   useEffect(() => {
@@ -93,9 +80,17 @@ const ImageCropperTool = () => {
     });
   }, [crop.x, crop.y, crop.w, crop.h]);
 
-  const applyPreset = (nextPreset: AspectPreset, imgW: number, imgH: number) => {
+  const applyPreset = (nextPreset: CropPresetId, imgW: number, imgH: number) => {
     setPreset(nextPreset);
-    const ratio = PRESET_META[nextPreset].ratio;
+    const meta = CROP_PRESET_MAP[nextPreset];
+    if (meta.group === 'form') {
+      setResizeToPrintPx(true);
+      if (meta.defaultMaxKb) {
+        setMaxKbDraft(String(meta.defaultMaxKb));
+        if (outputMime === 'image/png') setOutputMime('image/jpeg');
+      }
+    }
+    const ratio = meta.ratio;
     if (!ratio) {
       setCrop({
         x: Math.round(imgW * 0.1),
@@ -121,6 +116,7 @@ const ImageCropperTool = () => {
 
   const handleFileSelected = (file: File) =>
     selectFile(file, ({ file: loaded, width, height }) => {
+      setMaxKbDraft('');
       applyPreset('free', width, height);
       if (loaded.type === 'image/jpeg') setOutputMime('image/jpeg');
       else if (loaded.type === 'image/webp') setOutputMime('image/webp');
@@ -157,8 +153,9 @@ const ImageCropperTool = () => {
     });
   };
 
-  const handleCrop = () =>
-    exportImage(
+  const handleCrop = () => {
+    if (parsedMaxKb.error) return;
+    return exportImage(
       outputMime,
       0.92,
       (img, { createCanvas }) => {
@@ -169,12 +166,19 @@ const ImageCropperTool = () => {
         return canvas;
       },
       'Crop failed.',
-      settingsKey
+      settingsKey,
+      activeTargetBytes
     );
+  };
 
-  const handleReset = () => reset(() => setClampNote(''));
+  const handleReset = () =>
+    reset(() => {
+      setClampNote('');
+      setMaxKbDraft('');
+    });
 
   const handleResetSettings = () => {
+    setMaxKbDraft('');
     applyPreset('free', dims.w, dims.h);
     setClampNote('');
   };
@@ -223,38 +227,144 @@ const ImageCropperTool = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {(Object.keys(PRESET_META) as AspectPreset[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                aria-pressed={preset === p}
-                onClick={() => applyPreset(p, dims.w, dims.h)}
-                className={`min-h-[40px] px-3 py-1.5 text-xs font-mono rounded-md border transition-colors ${
-                  preset === p
-                    ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                }`}
-              >
-                {PRESET_META[p].label}
-              </button>
-            ))}
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              {ASPECT_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={preset === p.id}
+                  onClick={() => applyPreset(p.id, dims.w, dims.h)}
+                  className={`min-h-[44px] px-3 py-1.5 text-xs font-mono rounded-md border transition-colors ${
+                    preset === p.id
+                      ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
+                      : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-border/60">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-mono text-muted-foreground">
+                  Passport, Form Photo &amp; Signature presets
+                </span>
+                <HelpTooltip
+                  label="About form photo and signature presets"
+                  text="Applies standard dimensions and target KB size limits for exam and ID portals. Always verify your portal's latest official size rules before uploading."
+                />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {FORM_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={preset === p.id}
+                    onClick={() => applyPreset(p.id, dims.w, dims.h)}
+                    className={`min-h-[44px] px-3 py-1.5 text-xs font-mono rounded-md border transition-colors ${
+                      preset === p.id
+                        ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
+                        : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
-          {passportTarget && (
+          {presetTarget && (
             <div className="p-3 rounded-md bg-background border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
-              <span className="text-muted-foreground">{passportTarget.note}</span>
-              <label className="inline-flex items-center gap-2 cursor-pointer text-foreground font-semibold shrink-0">
+              <span className="text-muted-foreground">
+                {presetTarget.note}. Check official portal rules before uploading.
+              </span>
+              <label className="inline-flex items-center gap-2 min-h-[44px] cursor-pointer text-foreground font-semibold shrink-0">
                 <input
                   type="checkbox"
                   checked={resizeToPrintPx}
                   onChange={(e) => setResizeToPrintPx(e.target.checked)}
                   className="w-4 h-4 accent-lime-600"
                 />
-                <span>Resize to 300 DPI ({passportTarget.w}×{passportTarget.h} px)</span>
+                <span>Exact size ({presetTarget.w}×{presetTarget.h} px)</span>
               </label>
             </div>
           )}
+
+          <div className="p-3 rounded-md bg-background border border-border space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="crop-max-kb" className="text-xs font-mono text-muted-foreground">
+                  Max file size in KB (optional)
+                </label>
+                <HelpTooltip
+                  label="How max KB limit works"
+                  text="Automatically adjusts JPG or WebP compression so the cropped photo or signature fits under the target file size. Does not apply to PNG."
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={!maxKbDraft.trim()}
+                  onClick={() => setMaxKbDraft('')}
+                  className={`min-h-[44px] px-2.5 text-xs font-mono rounded border transition-colors ${
+                    !maxKbDraft.trim()
+                      ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
+                      : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                  }`}
+                >
+                  No limit
+                </button>
+                {KB_LIMIT_QUICK.map((kb) => (
+                  <button
+                    key={kb}
+                    type="button"
+                    aria-pressed={maxKbDraft.trim() === String(kb)}
+                    onClick={() => {
+                      setMaxKbDraft(String(kb));
+                      if (outputMime === 'image/png') setOutputMime('image/jpeg');
+                    }}
+                    className={`min-h-[44px] px-2.5 text-xs font-mono rounded border transition-colors ${
+                      maxKbDraft.trim() === String(kb)
+                        ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
+                        : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                    }`}
+                  >
+                    {kb} KB
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                id="crop-max-kb"
+                type="text"
+                inputMode="numeric"
+                value={maxKbDraft}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setMaxKbDraft(v);
+                  if (v.trim() && outputMime === 'image/png') {
+                    setOutputMime('image/jpeg');
+                  }
+                }}
+                placeholder="No limit (e.g. 20 or 50)"
+                className="w-full sm:w-48 h-11 px-3 text-xs font-mono bg-card border border-border rounded-md"
+              />
+              {parsedMaxKb.value && outputMime === 'image/png' && (
+                <span className="text-xs font-mono text-amber-800 dark:text-amber-300">
+                  Switch format below from PNG to JPG or WebP to enforce the {parsedMaxKb.value} KB limit.
+                </span>
+              )}
+            </div>
+            {parsedMaxKb.error && (
+              <p className="text-xs font-medium text-destructive" role="alert">
+                {parsedMaxKb.error}
+              </p>
+            )}
+          </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {([
@@ -292,8 +402,11 @@ const ImageCropperTool = () => {
             items={[
               { label: 'Output size', value: `${targetOutW}×${targetOutH}` },
               { label: 'Source', value: `${dims.w}×${dims.h}` },
-              { label: 'Aspect', value: PRESET_META[preset].label },
-              { label: 'Format', value: outputMime.split('/')[1]?.toUpperCase() || 'PNG' },
+              { label: 'Preset', value: activeMeta.label },
+              {
+                label: 'Max KB',
+                value: activeTargetBytes ? `Target ≤ ${parsedMaxKb.value} KB` : 'No limit',
+              },
             ]}
           />
 
@@ -322,7 +435,7 @@ const ImageCropperTool = () => {
 
             <Button
               type="button"
-              disabled={isProcessing}
+              disabled={isProcessing || Boolean(parsedMaxKb.error)}
               onClick={handleCrop}
               className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
@@ -330,6 +443,7 @@ const ImageCropperTool = () => {
               {isProcessing ? 'Cropping...' : 'Crop Image'}
             </Button>
           </div>
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
       )}
 
@@ -342,6 +456,11 @@ const ImageCropperTool = () => {
             sizeBytes={resultSnapshot.size}
             onReset={handleReset}
           />
+          {activeTargetBytes && resultSnapshot.size > activeTargetBytes && (
+            <WarningBanner
+              message={`Smallest ${resultSnapshot.ext.toUpperCase()} at ${resultSnapshot.width}×${resultSnapshot.height} is ${formatBytes(resultSnapshot.size)} (above ${parsedMaxKb.value} KB). Switch to WebP or choose smaller dimensions if needed.`}
+            />
+          )}
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Cropped preview" className="max-h-[280px] w-auto rounded border border-border" />
           </div>

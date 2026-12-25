@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronDown, Download, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import {
   MAX_PREVIEW_SIDE,
   renderEnhancedImage,
@@ -275,7 +276,13 @@ const ImageEnhancerTool = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                      <span className="text-muted-foreground">Skin Smoothness</span>
+                      <span className="text-muted-foreground inline-flex items-center gap-1">
+                        <span>Skin Smoothness</span>
+                        <HelpTooltip
+                          label="Skin vs Full smoothing"
+                          text="Skin mode softens spots on skin tones while keeping hair, eyes, and clothes sharp. Switch to Full to smooth the entire photo."
+                        />
+                      </span>
                       <div className="flex items-center gap-1.5">
                         <div className="inline-flex rounded border border-border bg-card p-0.5">
                           {[
@@ -344,7 +351,7 @@ const ImageEnhancerTool = () => {
                 <EstimatePanel
                   items={[
                     { label: 'Format', value: outputLabel },
-                    { label: 'Dimensions', value: dims.w > 0 ? `${dims.w}×${dims.h}` : '—' },
+                    { label: 'Dimensions', value: dims.w > 0 ? `${dims.w}×${dims.h}` : '-' },
                     { label: 'Clarity / Sharp', value: `${settings.clarity}% / ${settings.sharpen}%` },
                     {
                       label: 'Skin Smooth',
@@ -356,10 +363,7 @@ const ImageEnhancerTool = () => {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground">
-            <span>
-              Skin mode softens spots cleanly while keeping eyes, hair, and background sharp.
-            </span>
+          <div className="flex flex-wrap items-center justify-end gap-2 text-[11px] font-mono text-muted-foreground">
             <Link
               to="/tools/image-upscaler"
               className="inline-flex items-center gap-1 text-foreground font-semibold hover:underline"

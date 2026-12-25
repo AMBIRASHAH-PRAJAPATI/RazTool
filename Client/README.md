@@ -1,207 +1,140 @@
-# RazTool Client - Web Application
+# RazTool Client — Web Application
 
-A React 19 + TypeScript + Vite web application featuring an **Editorial Utility + Swiss Grid** UI, live **FFmpeg.wasm + Web Audio** in-browser media tools, and YouTube/Instagram link utilities.
+React 19 + TypeScript + Vite web application featuring **65 privacy-first in-browser tools** across Audio, Video, PDF & Office Documents, Image Studio, and Data Utilities (`https://raztool.pages.dev`).
 
-## 🚀 Overview
+## Overview
 
-RazTool Client is built with React 19, React Router v7 (SSG prerendering, 37 routes), TypeScript, TailwindCSS v4, and Radix UI. It combines:
-- **Client-side Audio, Video, Image & PDF Studio (`/tools`, `/tools/:slug`)** where files stay on the user's device and are processed locally via Web Audio API, HTML5 Canvas, and single-thread `FFmpeg.wasm`.
-- **Platform URL Utilities (`/youtube`, `/instagram`)** backed by the RazTool Express API.
+`Client/` is a 100% browser-side static application built with React 19, React Router v7 (SSG prerendering across 69 paths: `/`, `/tools`, `/legal`, `/404`, and 65 `/tools/:slug` routes), TypeScript, TailwindCSS v4, and Radix UI.
 
-## 🔧 Technologies Used
+User files never leave the device. Processing engines run locally in browser memory using Web Audio API, HTML5 Canvas, `@ffmpeg/core` (single-thread WebAssembly), `pdfjs-dist`, `pdf-lib`, `@pdfsmaller/pdf-encrypt-lite`, `tesseract.js`, `mammoth`, `docx`, `read-excel-file`, `papaparse`, `qrcode`, `jsqr`, and `@mediapipe/tasks-vision`.
 
-- **Framework**: React 19.1.0
-- **Language**: TypeScript (~5.8.3)
-- **Build Tool**: Vite 7.0.4 (`optimizeDeps.exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util']`)
-- **In-Browser Media**: `@ffmpeg/ffmpeg`, `@ffmpeg/core` (single-thread), `@ffmpeg/util`, Web Audio API, HTML5 Video, Canvas
-- **Styling**: TailwindCSS 4.1.12, `tw-animate-css`, CSS design tokens (`#F7F6F2` warm off-white, `#141413` ink, `#84CC16` lime accent, dark mode toggle)
-- **Typography**: `Space Grotesk`, `Inter`, `JetBrains Mono`
-- **UI Components**: Radix UI (Accordion, Avatar, Separator, Slot, Tabs), Lucide React, Class Variance Authority
-- **Routing**: React Router v7 (`^7.18.7`, framework mode prerendering)
-
-## 📁 Project Structure
+## Architecture & Project Structure
 
 ```text
 Client/
 ├── src/
 │   ├── components/
 │   │   ├── home/                  # HomeHero, HomeToolsOverview, HomeWorkflowAndFaq
-│   │   ├── layout/
-│   │   │   └── downloaderLayout.tsx
-│   │   ├── tools/                 # 57 browser media tool workspaces + shared shell
-│   │   │   ├── AudioConverterTool.tsx
-│   │   │   ├── AudioCutterTool.tsx
-│   │   │   ├── AudioExtractorTool.tsx
-│   │   │   ├── AudioFadeTool.tsx
-│   │   │   ├── AudioMergerTool.tsx
-│   │   │   ├── AudioMetadataTool.tsx
-│   │   │   ├── AudioSpeedTool.tsx
-│   │   │   ├── AudioVolumeTool.tsx
-│   │   │   ├── GifToMp4Tool.tsx
-│   │   │   ├── ImageCombineSplitTool.tsx
-│   │   │   ├── ImageCompressorTool.tsx
-│   │   │   ├── ImageConverterTool.tsx
-│   │   │   ├── ImageCropperTool.tsx
-│   │   │   ├── ImageFiltersTool.tsx
-│   │   │   ├── ImageMetadataTool.tsx
-│   │   │   ├── ImageResizerTool.tsx
-│   │   │   ├── ImageToPdfTool.tsx
-│   │   │   ├── ImageTransformTool.tsx
-│   │   │   ├── ImageWatermarkTool.tsx
-│   │   │   ├── MuteVideoTool.tsx
-│   │   │   ├── SilenceSectionsTool.tsx
-│   │   │   ├── SingleAudioFilterWorkspace.tsx
-│   │   │   ├── SingleVideoWorkspace.tsx
-│   │   │   ├── ToolWorkspaceShell.tsx
-│   │   │   ├── VideoCompressorTool.tsx
-│   │   │   ├── VideoConverterTool.tsx
-│   │   │   ├── VideoCropperTool.tsx
-│   │   │   ├── VideoCutterTool.tsx
-│   │   │   ├── VideoMergerTool.tsx
-│   │   │   ├── VideoMetadataTool.tsx
-│   │   │   ├── VideoResizerTool.tsx
-│   │   │   ├── VideoThumbnailTool.tsx
-│   │   │   └── VideoToGifTool.tsx
-│   │   ├── ui/                    # Radix / shadcn primitives
+│   │   ├── layout/                # Shared editorial shell and navigation
+│   │   ├── tools/                 # 65 tool workspaces + shared overlays & toolbars
+│   │   │   ├── PdfPreviewBar.tsx  # PdfPageNavigator, PdfPageScopeSelector, PdfOutputPreview, PdfPageSummaryDrawer
+│   │   │   ├── ToolWorkspaceShell.tsx # MediaDropzone, ImageFileHeader, EstimatePanel, WarningBanner, Error/Result UI
+│   │   │   └── ...                # Audio, Video, Image, PDF, OCR, Office, QR, CSV/JSON/Excel tool components
+│   │   ├── ui/                    # Radix / shadcn primitives (Button, Tabs, Accordion, HelpTooltip, ActionTooltip)
 │   │   ├── FAQSection.tsx
-│   │   ├── FeatureTile.tsx
-│   │   ├── FeaturesSection.tsx
 │   │   ├── Footer.tsx
-│   │   ├── FormatTable.tsx        # Stacked mobile cards + desktop table
-│   │   ├── HeroWaveformDemo.tsx   # Interactive Web Audio hero workspace
-│   │   ├── InstaVideoDownload.tsx
-│   │   ├── InstaVideoResult.tsx
-│   │   ├── SearchModal.tsx        # Keyboard-accessible combobox/listbox search dialog
-│   │   ├── YoutTubeVideoResult.tsx
-│   │   ├── navbar.tsx
-│   │   └── youtubevideodownloader.tsx
+│   │   ├── HeroWaveformDemo.tsx   # Interactive Web Audio demo
+│   │   ├── SearchModal.tsx        # Keyboard-accessible command search dialog
+│   │   └── navbar.tsx
 │   ├── data/
 │   │   ├── homeData.json
-│   │   └── toolsCatalog.ts        # Single registry for local tools & platform metadata
+│   │   └── toolsCatalog.ts        # Authoritative registry of all 65 tools, metadata, SEO & related slugs
 │   ├── lib/
-│   │   ├── audioUtils.ts          # Waveform peaks, WAV encoder, M4A/Vorbis codec args
-│   │   ├── ffmpegClient.ts        # Shared FFmpeg.wasm loader (CDN + fallback) + VFS cleanup
-│   │   ├── imageUtils.ts          # Canvas helpers, EXIF parser, download helper
+│   │   ├── audioUtils.ts          # Waveform peaks, WAV encoder, codec args
+│   │   ├── backgroundMatte.ts     # Edge floodfill + foreground matte segmentation helpers
+│   │   ├── csvJsonUtils.ts        # Safe CSV <-> JSON parsing, dot flattening, formula injection guard
+│   │   ├── excelUtils.ts          # Multi-sheet .xlsx parsing (read-excel-file) + ZIP/CSV/JSON export
+│   │   ├── ffmpegClient.ts        # Lazy FFmpeg.wasm loader (CDN + VITE_FFMPEG_BASE_URL) + VFS cleanup
+│   │   ├── formCropPresets.ts     # Standard exam/passport photo & signature pixel/KB presets
+│   │   ├── imageEnhance.ts        # Surface smoothing & target dimension helpers
+│   │   ├── imageUtils.ts          # Canvas helpers, EXIF inspection, download utilities
+│   │   ├── ocrUtils.ts            # Magic-byte image/PDF checks, page caps & local Tesseract runner
 │   │   ├── pdfBuilder.ts          # Local Canvas -> PDF builder
-│   │   ├── seo.ts                 # Route meta & canonical generator
-│   │   ├── useImageWorkspace.ts   # Single-image safe replace, snapshot & stale lifecycle
-│   │   ├── useObjectUrl.ts        # Automatic Blob URL revocation hook
-│   │   ├── useToolJob.ts          # Shared run/cancel/snapshot/validation/stale hook
-│   │   ├── utils.ts
-│   │   └── videoUtils.ts          # Video validation & codec helpers
+│   │   ├── pdfJsLoader.ts         # Shared dynamic pdfjs-dist loader + single-page preview renderer
+│   │   ├── pdfLibHelpers.ts       # CropBox geometry, page numbering, RGB conversion, text join
+│   │   ├── pdfPageRanges.ts       # Page range parser, scope resolver, atomic Undo history helpers
+│   │   ├── pdfRedactUtils.ts      # Redaction box math, phrase search boxes & rasterized PDF redaction builder
+│   │   ├── pdfToWordUtils.ts      # PDF layout reconstruction, SFNT/pdf-lib font weights, vector underlines & .docx builder
+│   │   ├── protectPdfUtils.ts     # Password strength validation & RC4 128-bit PDF encryption helpers
+│   │   ├── seo.ts                 # Canonical metadata, OpenGraph & JSON-LD structured data helpers
+│   │   ├── targetSizeSearch.ts    # Convergent binary search for target KB compression
+│   │   ├── useImageBatch.ts       # Multi-image batch state lifecycle
+│   │   ├── useImageWorkspace.ts   # Single-image safe file replacement & stale tracking
+│   │   ├── useObjectUrl.ts        # Automatic Blob URL cleanup hook
+│   │   ├── useToolJob.ts          # Shared run/cancel/snapshot/verification/stale-result hook
+│   │   ├── videoUtils.ts          # Video validation & codec helpers
+│   │   ├── wordToPdfUtils.ts      # Validated .docx parsing (mammoth) + WinAnsi normalized PDF export
+│   │   └── zipBuilder.ts          # Store-mode ZIP archive generator + filename deduplication
 │   ├── page/
-│   │   ├── extension.tsx          # /extension
 │   │   ├── home.tsx               # /
-│   │   ├── instagram.tsx          # /instagram
+│   │   ├── tools.tsx              # /tools (searchable & filterable directory)
+│   │   ├── toolDetail.tsx         # /tools/:slug (lazy-loaded tool workspaces)
 │   │   ├── legal.tsx              # /legal (#about, #privacy, #tools-list, #terms, #copyright, #contact)
-│   │   ├── notFound.tsx           # /404
-│   │   ├── toolDetail.tsx         # /tools/:slug
-│   │   ├── tools.tsx              # /tools directory
-│   │   └── youtube.tsx            # /youtube
-│   ├── root.tsx                   # Document layout & theme
-│   ├── routes.ts                  # Route definitions
-│   ├── api.ts                     # Backend REST helpers (uses VITE_API_URL)
-│   ├── index.css                  # Design tokens & reduced-motion rules
-│   └── utils.ts
+│   │   └── notFound.tsx           # /404 & catch-all
+│   ├── root.tsx
+│   ├── routes.ts
+│   └── index.css                  # Design tokens & reduced-motion utilities
+├── tests/
+│   └── core.test.ts               # Automated Node test suite (registry, SEO, PDF/Word/Excel/CSV/Redact/Audio/Image contracts)
+├── public/                        # Static assets, manifest, favicon, og-image
 ├── react-router.config.ts
 ├── package.json
 ├── tsconfig.json
 └── vite.config.ts
 ```
 
-## 🛠️ Installation & Setup
+## Tool Breakdown (65 Tools)
+
+- **Audio (11):** `mp3-cutter`, `audio-extractor`, `audio-converter`, `audio-merger`, `audio-speed`, `audio-volume`, `audio-fade`, `silence-sections`, `audio-normalizer`, `audio-denoise`, `audio-reverse`
+- **Video (11):** `mute-video`, `video-speed`, `video-cutter`, `video-converter`, `video-resizer`, `video-cropper`, `video-compressor`, `video-merger`, `video-to-gif`, `gif-to-mp4`, `video-loop-reverse`
+- **PDF (22):** `image-to-pdf`, `compress-pdf`, `pdf-to-image`, `merge-pdf`, `split-pdf`, `reorder-pdf`, `watermark-pdf`, `pdf-page-numbers`, `crop-pdf`, `pdf-to-text`, `ocr`, `pdf-metadata`, `unlock-pdf`, `protect-pdf`, `redact-pdf`, `sign-pdf`, `resize-pdf`, `pdf-grayscale`, `flatten-pdf`, `pdf-extract-images`, `word-to-pdf`, `pdf-to-word`
+- **Image (14):** `image-cropper`, `image-compressor`, `image-background`, `image-converter`, `image-combine-split`, `image-upscaler`, `image-enhancer`, `image-resizer`, `image-watermark`, `image-transform`, `image-filters`, `image-frames`, `app-icon-generator`, `video-thumbnail`
+- **Utilities (7):** `video-metadata`, `audio-metadata`, `image-metadata`, `qr-code`, `csv-to-json`, `json-to-csv`, `excel-to-csv`
+
+## Setup & Development
 
 ### Prerequisites
-- Node.js (v22 or higher recommended)
-- npm, pnpm, or yarn
-- Running RazTool server on port `4000` (required only for `/youtube` and `/instagram`)
+- Node.js `v22+` (v24 recommended so `node --test --experimental-strip-types` executes TypeScript tests cleanly)
+- npm
 
-### Install Dependencies
+### Install & Run
 
 ```bash
 cd Client
 npm install
+npm run dev
 ```
+
+Application runs at `http://localhost:5173`.
 
 ### Environment Variables
 
-Create `Client/.env`:
+Optional environment variables in `Client/.env`:
 ```env
-VITE_API_URL=http://localhost:4000/api
 VITE_SITE_URL=https://raztool.pages.dev
 # Optional: self-hosted base URL containing ffmpeg-core.js & ffmpeg-core.wasm
 VITE_FFMPEG_BASE_URL=
 ```
 
-> **Note:** `src/api.ts` reads `import.meta.env.VITE_API_URL` (including `/api`), e.g. `http://localhost:4000/api` in development or `https://raztool.duckdns.org/api` in production.
+### FFmpeg.wasm Engine Loading
 
-### FFmpeg.wasm Core Loading
-
-`src/lib/ffmpegClient.ts` loads the single-thread `@ffmpeg/core@0.12.10` engine without COOP/COEP headers, trying:
-1. Optional `VITE_FFMPEG_BASE_URL` (if configured)
+`src/lib/ffmpegClient.ts` lazy-loads single-thread `@ffmpeg/core@0.12.10` without requiring COOP/COEP headers:
+1. Optional `VITE_FFMPEG_BASE_URL` (when set)
 2. `https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm`
 3. `https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm` fallback
 
-This stays within Cloudflare Pages Free's 25 MiB per-file limit while keeping user media 100% local in browser memory.
+Heavy libraries (`pdfjs-dist`, `tesseract.js`, `mammoth`, `docx`, `read-excel-file`, `@ffmpeg/ffmpeg`) are lazy-imported per tool workspace to keep initial page loads lean and stay within Cloudflare Pages Free file limits.
 
-### Start Development Server
-
-```bash
-npm run dev
-```
-Application runs at `http://localhost:5173`.
-
-### Build for Production
-```bash
-npm run build
-```
-
-### Preview Production Build
-```bash
-npm run preview
-```
-
-## 🎯 Routes & Features
-
-| Route | Description |
-| :--- | :--- |
-| `/` | Homepage with interactive Web Audio hero, Popular Tools, Category rows, Workflow & Honest Privacy split, Extension card, FAQ, and Footer |
-| `/tools` | Searchable directory with category & format filters, `localStorage` favorites, status badges, and phased roadmap |
-| `/tools/:slug` | Shared tool workspace template with breadcrumb, drag-and-drop dropzone, real progress/cancel, result preview, how-to, limitations, and FAQ |
-| `/youtube` | YouTube Suite with 6 mode cards (`YouTube to MP3`, `YouTube Video & Audio`, `YouTube to MP4`, `Shorts Download`, `YouTube Video Downloader`, `Video Only`) |
-| `/instagram` | Instagram Reels & Post utility with native-aspect inline video preview (`?inline=1`) and compliance notice |
-| `/extension` | Companion Manifest V3 extension overview and developer install instructions |
-| `/legal` | About, Privacy Policy & Retention, Terms of Use, Copyright/Reporting, Contact |
-
-### Live In-Browser Media Tools (Phases 1–6A)
-- **Phase 1:** `mp3-cutter` (MP3/WAV + fades), `audio-extractor` (MP3/WAV/M4A from local video), `mute-video` (`-c:v copy -an` stream copy)
-- **Phase 2:** `audio-converter` (MP3/WAV/M4A/OGG VBR/FLAC), `audio-merger` (multi-track normalization & concat), `audio-speed` (`atempo` 0.5x–2.0x), `audio-volume` (-15 dB to +15 dB), `audio-fade`, `silence-sections` (mute or remove ranges with `0.25s` guard)
-- **Phase 3:** `video-cutter` (timeline trim + playhead snap), `video-converter` (MP4/WebM/MOV), `video-resizer` (presets + aspect lock), `video-cropper` (live overlay + presets)
-- **Phase 4:** `video-compressor` (CRF & 720p presets), `video-merger` (multi-clip pad & concat), `video-to-gif` (palettegen/paletteuse), `gif-to-mp4` (H.264 faststart)
-- **Phase 5:** `video-thumbnail` (PNG/JPG frame extractor), `image-to-pdf` (Canvas + local PDF builder), `video-metadata` (stream & container inspector + JSON), `audio-metadata` (`ffmetadata` read + `-c copy` tag write)
-- **Phase 6A (Image Studio — Canvas):** `image-compressor`, `image-resizer`, `image-cropper`, `image-converter`, `image-watermark`, `image-filters`, `image-transform`, `image-combine-split`, `image-metadata`
-- **Phase 6B (Next — Image Studio WASM/JS):** PDF to JPG/PNG, HEIC to JPG/PNG, OCR, Background Removal
-
-## 🚦 Development Scripts
+## Scripts
 
 ```bash
-npm run dev        # Start React Router / Vite dev server
+npm run dev        # Start React Router + Vite development server
+npm run lint       # Run ESLint across Client/
 npm run typecheck  # Run react-router typegen && tsc -b
+npm test           # Run Node test runner on tests/*.test.ts
 npm run build      # Build static prerendered output into build/client/
-npm run lint       # Run ESLint
 npm run preview    # Serve build/client/ locally via npx serve
 ```
 
-## 🐛 Troubleshooting
+## Testing & Verification Contracts
 
-1. **FFmpeg.wasm stuck at "Loading FFmpeg.wasm engine..."**: Ensure `vite.config.ts` includes `optimizeDeps: { exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] }`, delete `Client/node_modules/.vite`, and restart `npm run dev`.
-2. **Server Connection Error on `/youtube` or `/instagram`**: Confirm `server/` is running on port `4000` and `Client/.env` has `VITE_API_URL=http://localhost:4000/api`.
-3. **CORS Issues**: Confirm `ALLOWED_ORIGIN` or CORS settings on `server/` allow `http://localhost:5173`.
-4. **Large File Errors**: Browser media tools enforce a `250 MB` safety cap (`MAX_MEDIA_FILE_BYTES`) to prevent tab memory exhaustion.
+`tests/core.test.ts` checks:
+- Tool registry uniqueness, required SEO/FAQ fields, related slugs, and route mapping in `src/page/toolDetail.tsx`
+- Pure geometry, compression convergence, ZIP generation, matte segmentation, and page scope bounds
+- Phase 1 removal of server-side downloader routes/references from `Client/`
+- Phase 2 copy hygiene (no internal engineering jargon) and layout tokens
+- Phase 3 utilities: CSV <-> JSON formula protection, OCR file/page validation, RC4 PDF encryption, atomic Undo page reordering, form photo/signature presets, Word <-> PDF conversion helpers, `.xlsx` parsing/ZIP output, and PDF redaction box/search math
 
-## 🚀 Deployment
+## Deployment
 
-- **Cloudflare Pages Free (Live — `https://raztool.pages.dev`):** Root directory `Client`, build command `npm run build`, output directory `build/client`, env `VITE_API_URL=https://raztool.duckdns.org/api` and `VITE_SITE_URL=https://raztool.pages.dev`.
-
-## 📖 For More Details
-See [Server Documentation](../server/README.md) and [Extension Documentation](../extension/README.md).
+- **Cloudflare Pages (`https://raztool.pages.dev`):** Root directory `Client`, build command `npm run build`, output directory `build/client`.

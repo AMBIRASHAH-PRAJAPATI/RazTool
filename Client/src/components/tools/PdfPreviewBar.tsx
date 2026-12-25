@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Loader2, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip } from '@/components/ui/tooltip';
 import { renderSinglePdfPagePreview } from '@/lib/pdfJsLoader';
 import {
   resolvePdfPageScope,
@@ -295,5 +296,152 @@ export function PdfOutputPreview({ blob, label = 'Output preview' }: PdfOutputPr
         </div>
       )}
     </div>
+  );
+}
+
+export interface PdfPageItemSummary {
+  pageNum: number;
+  count: number;
+}
+
+/**
+ * Groups placed overlays (signatures, redaction boxes) by page number in ascending order.
+ */
+export function summarizePdfItemsByPage<T extends { pageNum: number }>(
+  items: T[]
+): PdfPageItemSummary[] {
+  const counts = new Map<number, number>();
+  for (const item of items) {
+    counts.set(item.pageNum, (counts.get(item.pageNum) ?? 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([pageNum, count]) => ({ pageNum, count }));
+}
+
+interface PdfPageSummaryDrawerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  summaryLabel: string;
+  emptyLabel: string;
+  activePage: number;
+  entries: PdfPageItemSummary[];
+  onJumpPage: (pageNum: number) => void;
+  onClearPage?: (pageNum: number) => void;
+}
+
+/**
+ * Reusable top-right corner summary pill and right-to-left slide-over drawer
+ * inside a `relative overflow-hidden` PDF stage container.
+ */
+export function PdfPageSummaryDrawer({
+  open,
+  onOpenChange,
+  summaryLabel,
+  emptyLabel,
+  activePage,
+  entries,
+  onJumpPage,
+  onClearPage,
+}: PdfPageSummaryDrawerProps) {
+  return (
+    <>
+      <div className="absolute top-2.5 right-2.5 z-10">
+        <ActionTooltip label={`Open to get details (${summaryLabel})`} side="left">
+          <button
+            type="button"
+            aria-label={`Open page details (${summaryLabel})`}
+            aria-expanded={open}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenChange(true);
+            }}
+            className="min-h-[40px] w-10 rounded-md border border-border bg-card/95 backdrop-blur-sm text-foreground shadow-sm inline-flex items-center justify-center hover:bg-accent transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4 shrink-0" />
+          </button>
+        </ActionTooltip>
+      </div>
+
+      {open && (
+        <div
+          aria-hidden="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenChange(false);
+          }}
+          className="absolute inset-0 z-20 bg-foreground/15"
+        />
+      )}
+
+      <aside
+        aria-label={summaryLabel}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        className={`absolute inset-y-0 right-0 z-30 w-full sm:w-[44%] sm:min-w-[235px] bg-card border-l border-border shadow-xl flex flex-col transition-transform duration-200 ease-out ${
+          open ? 'translate-x-0 pointer-events-auto' : 'translate-x-full pointer-events-none'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-b border-border bg-secondary/40">
+          <button
+            type="button"
+            aria-label="Close summary drawer"
+            onClick={() => onOpenChange(false)}
+            className="min-h-[40px] px-2.5 rounded border border-border bg-card text-xs font-mono inline-flex items-center justify-center hover:bg-accent transition-colors shrink-0"
+          >
+            <ArrowRight className="w-4 h-4" />
+          </button>
+          <span className="text-xs font-mono font-semibold text-foreground truncate">
+            {summaryLabel}
+          </span>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+          {entries.length === 0 ? (
+            <p className="text-xs font-mono text-muted-foreground text-center py-6">
+              {emptyLabel}
+            </p>
+          ) : (
+            entries.map((entry) => {
+              const isCurrent = entry.pageNum === activePage;
+              return (
+                <div
+                  key={entry.pageNum}
+                  className={`flex items-center gap-1.5 rounded border px-2 py-1 ${
+                    isCurrent
+                      ? 'bg-accent/70 border-primary text-foreground'
+                      : 'bg-background border-border text-foreground'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onJumpPage(entry.pageNum);
+                      onOpenChange(false);
+                    }}
+                    className="flex-1 min-h-[38px] text-left px-1.5 text-xs font-mono hover:underline"
+                  >
+                    <span className="font-semibold">{entry.count}</span> on page{' '}
+                    <span className="font-semibold">{entry.pageNum}</span>
+                  </button>
+                  {onClearPage && (
+                    <button
+                      type="button"
+                      aria-label={`Clear page ${entry.pageNum}`}
+                      onClick={() => onClearPage(entry.pageNum)}
+                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </aside>
+    </>
   );
 }

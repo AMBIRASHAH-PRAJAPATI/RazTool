@@ -10,11 +10,20 @@ import {
   GripVertical,
   RotateCw,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip, ActionTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
 import { MAX_PDF_PAGES, renderPdfThumbnails, validatePdfFile } from '@/lib/pdfJsLoader';
-import { moveArrayItem, swapArrayItems } from '@/lib/pdfPageRanges';
+import {
+  type ReorderHistoryState,
+  commitReorderStep,
+  moveArrayItem,
+  removePositionsByRange,
+  swapArrayItems,
+  undoReorderStep,
+} from '@/lib/pdfPageRanges';
 import { useToolJob } from '@/lib/useToolJob';
 import { PdfOutputPreview } from './PdfPreviewBar';
 import {
@@ -37,7 +46,7 @@ interface ReorderCard {
 
 const ReorderPdfTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [cards, setCards] = useState<ReorderCard[]>([]);
+  const [board, setBoard] = useState<ReorderHistoryState<ReorderCard>>({ items: [], past: [] });
   const [originalCount, setOriginalCount] = useState(0);
   const [thumbUrlsToRevoke, setThumbUrlsToRevoke] = useState<string[]>([]);
 
@@ -45,14 +54,35 @@ const ReorderPdfTool = () => {
   const [swapStatus, setSwapStatus] = useState('');
   const [swapPosA, setSwapPosA] = useState('1');
   const [swapPosB, setSwapPosB] = useState('2');
+  const [deleteRangeText, setDeleteRangeText] = useState('');
+  const [deleteError, setDeleteError] = useState('');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
 
   const [inspecting, setInspecting] = useState(false);
   const loadSeqRef = useRef(0);
   const urlsRef = useRef<string[]>([]);
+  const origCardsRef = useRef<ReorderCard[]>([]);
   urlsRef.current = thumbUrlsToRevoke;
 
+  const cards = board.items;
+  const history = board.past;
   const job = useToolJob<{ pageCount: number }>();
+
+  const commitCards = (updater: (prev: ReorderCard[]) => ReorderCard[]) => {
+    setBoard((prev) => commitReorderStep(prev, updater));
+  };
+
+  const clampSwapInputs = (nextCount: number) => {
+    const safeMax = Math.max(1, nextCount);
+    setSwapPosA((cur) => {
+      const n = parseInt(cur, 10);
+      return Number.isFinite(n) && n > safeMax ? String(safeMax) : cur;
+    });
+    setSwapPosB((cur) => {
+      const n = parseInt(cur, 10);
+      return Number.isFinite(n) && n > safeMax ? String(safeMax) : cur;
+    });
+  };
 
   useEffect(() => {
     return () => {
@@ -77,6 +107,7 @@ const ReorderPdfTool = () => {
     const mySeq = ++loadSeqRef.current;
     job.setError('');
     setSwapStatus('');
+    setDeleteError('');
     setSwapPickIdx(null);
     setInspecting(true);
 
@@ -97,11 +128,15 @@ const ReorderPdfTool = () => {
       const nextUrls = thumbs.map((t) => t.thumbUrl).filter(Boolean);
 
       urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      origCardsRef.current = nextCards;
+
       job.clearResult();
       setThumbUrlsToRevoke(nextUrls);
       setSourceFile(file);
       setOriginalCount(nextCards.length);
-      setCards(nextCards);
+      setBoard({ items: nextCards, past: [] });
+      setDeleteRangeText('');
+      setDeleteError('');
       setSwapPosA('1');
       setSwapPosB(nextCards.length > 1 ? '2' : '1');
     } catch (e) {
@@ -120,7 +155,7 @@ const ReorderPdfTool = () => {
   const handleSwapClick = (idx: number) => {
     if (swapPickIdx === null) {
       setSwapPickIdx(idx);
-      setSwapStatus(`Selected position ${idx + 1} (Page ${cards[idx].origPageNum}) — click another page to swap`);
+      setSwapStatus(`Selected position ${idx + 1} (Page ${cards[idx].origPageNum}). Click another page to swap.`);
       return;
     }
     if (swapPickIdx === idx) {
@@ -130,7 +165,7 @@ const ReorderPdfTool = () => {
     }
     const pageA = cards[swapPickIdx];
     const pageB = cards[idx];
-    setCards((prev) => swapArrayItems(prev, swapPickIdx, idx));
+    commitCards((prev) => swapArrayItems(prev, swapPickIdx, idx));
     setSwapPickIdx(null);
     setSwapStatus(
       `Swapped pos ${swapPickIdx + 1} (Page ${pageA.origPageNum}) ↔ pos ${idx + 1} (Page ${pageB.origPageNum})`
@@ -148,7 +183,7 @@ const ReorderPdfTool = () => {
       setSwapStatus('Choose two different positions to swap.');
       return;
     }
-    setCards((prev) => swapArrayItems(prev, a - 1, b - 1));
+    commitCards((prev) => swapArrayItems(prev, a - 1, b - 1));
     setSwapPickIdx(null);
     setSwapStatus(`Swapped position ${a} ↔ position ${b}`);
   };
@@ -156,13 +191,13 @@ const ReorderPdfTool = () => {
   const handleMove = (from: number, delta: -1 | 1) => {
     const to = from + delta;
     if (to < 0 || to >= cards.length) return;
-    setCards((prev) => moveArrayItem(prev, from, to));
+    commitCards((prev) => moveArrayItem(prev, from, to));
     setSwapPickIdx(null);
     setSwapStatus('');
   };
 
   const handleRotate = (idx: number) => {
-    setCards((prev) =>
+    commitCards((prev) =>
       prev.map((c, i) =>
         i === idx
           ? { ...c, rotateDeg: ((c.rotateDeg + 90) % 360) as ReorderCard['rotateDeg'] }
@@ -172,7 +207,7 @@ const ReorderPdfTool = () => {
   };
 
   const handleDuplicate = (idx: number) => {
-    setCards((prev) => {
+    commitCards((prev) => {
       const copy = [...prev];
       const item = copy[idx];
       copy.splice(idx + 1, 0, {
@@ -187,37 +222,61 @@ const ReorderPdfTool = () => {
 
   const handleRemove = (idx: number) => {
     if (cards.length <= 1) {
-      setSwapStatus('Keep at least 1 page in the PDF.');
+      setDeleteError('Keep at least 1 page in the PDF.');
       return;
     }
-    setCards((prev) => prev.filter((_, i) => i !== idx));
+    const nextLen = cards.length - 1;
+    commitCards((prev) => prev.filter((_, i) => i !== idx));
+    clampSwapInputs(nextLen);
     setSwapPickIdx(null);
+    setDeleteError('');
     setSwapStatus('');
   };
 
+  const handleBulkDelete = () => {
+    const result = removePositionsByRange(cards, deleteRangeText);
+    if (result.error) {
+      setDeleteError(result.error);
+      return;
+    }
+    setDeleteError('');
+    commitCards(() => result.nextList);
+    clampSwapInputs(result.nextList.length);
+    setSwapPickIdx(null);
+    setDeleteRangeText('');
+    setSwapStatus(
+      `Removed ${result.removedCount} ${result.removedCount === 1 ? 'page' : 'pages'}. ${result.nextList.length} remaining.`
+    );
+  };
+
+  const handleUndo = () => {
+    if (history.length === 0 || job.processing) return;
+    setBoard((prev) => undoReorderStep(prev));
+    setDeleteError('');
+    setSwapPickIdx(null);
+    setSwapStatus('Undid last change.');
+  };
+
   const handleReverseAll = () => {
-    setCards((prev) => [...prev].reverse());
+    commitCards((prev) => [...prev].reverse());
     setSwapPickIdx(null);
     setSwapStatus('Reversed all page positions.');
   };
 
   const handleResetSettings = () => {
-    if (originalCount === 0) return;
-    const origMap = new Map<number, string>();
-    cards.forEach((c) => {
-      if (!origMap.has(c.origPageNum)) origMap.set(c.origPageNum, c.thumbUrl);
+    const original = origCardsRef.current;
+    if (original.length === 0) return;
+    commitCards((prev) => {
+      const unchanged =
+        prev.length === original.length &&
+        prev.every((c, i) => c.origPageNum === original[i].origPageNum && c.rotateDeg === 0);
+      return unchanged ? prev : original.map((c) => ({ ...c, rotateDeg: 0 }));
     });
-    const rebuilt: ReorderCard[] = [];
-    for (let p = 1; p <= originalCount; p++) {
-      rebuilt.push({
-        id: `reset_${p}_${Date.now()}`,
-        origPageNum: p,
-        rotateDeg: 0,
-        thumbUrl: origMap.get(p) ?? '',
-      });
-    }
-    setCards(rebuilt);
+    setDeleteRangeText('');
+    setDeleteError('');
     setSwapPickIdx(null);
+    setSwapPosA('1');
+    setSwapPosB(original.length > 1 ? '2' : '1');
     setSwapStatus('Restored original page order.');
   };
 
@@ -225,10 +284,13 @@ const ReorderPdfTool = () => {
     job.clearResult();
     job.setError('');
     urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    origCardsRef.current = [];
     setThumbUrlsToRevoke([]);
-    setCards([]);
+    setBoard({ items: [], past: [] });
     setSourceFile(null);
     setOriginalCount(0);
+    setDeleteRangeText('');
+    setDeleteError('');
     setSwapPickIdx(null);
     setSwapStatus('');
   };
@@ -244,13 +306,15 @@ const ReorderPdfTool = () => {
       filename: `${base}_reordered.pdf`,
       verifyKind: 'pdf',
       meta: { pageCount: cards.length },
-      execute: async ({ setStatus, setProgress }) => {
+      execute: async ({ isCancelled, setStatus, setProgress }) => {
         setStatus('Copying PDF pages in new order...');
         const { PDFDocument, degrees } = await import('pdf-lib');
         const srcDoc = await PDFDocument.load(await sourceFile.arrayBuffer());
+        if (isCancelled()) throw new Error('Processing cancelled.');
         const outDoc = await PDFDocument.create();
 
         for (let i = 0; i < cards.length; i++) {
+          if (isCancelled()) throw new Error('Processing cancelled.');
           const item = cards[i];
           const [copiedPage] = await outDoc.copyPages(srcDoc, [item.origPageNum - 1]);
           if (item.rotateDeg !== 0) {
@@ -261,6 +325,7 @@ const ReorderPdfTool = () => {
           setProgress(Math.round(((i + 1) / cards.length) * 90));
         }
 
+        if (isCancelled()) throw new Error('Processing cancelled.');
         setStatus('Saving reordered PDF...');
         const saved = await outDoc.save();
         setProgress(100);
@@ -301,7 +366,7 @@ const ReorderPdfTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          {/* Quick Swap & Reverse Toolbar */}
+          {/* Quick Swap, Bulk Delete & Reverse Toolbar */}
           <div className="p-4 rounded-md bg-background border border-border space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div className="flex flex-wrap items-end gap-2">
@@ -317,10 +382,10 @@ const ReorderPdfTool = () => {
                     value={swapPosA}
                     disabled={job.processing}
                     onChange={(e) => setSwapPosA(e.target.value)}
-                    className="w-20 h-10 px-2.5 text-xs font-mono bg-card border border-border rounded-md"
+                    className="w-20 h-11 px-2.5 text-xs font-mono bg-card border border-border rounded-md"
                   />
                 </div>
-                <span className="h-10 inline-flex items-center text-muted-foreground">
+                <span className="h-11 inline-flex items-center text-muted-foreground">
                   <ArrowLeftRight className="w-4 h-4" />
                 </span>
                 <div className="space-y-1">
@@ -335,7 +400,7 @@ const ReorderPdfTool = () => {
                     value={swapPosB}
                     disabled={job.processing}
                     onChange={(e) => setSwapPosB(e.target.value)}
-                    className="w-20 h-10 px-2.5 text-xs font-mono bg-card border border-border rounded-md"
+                    className="w-20 h-11 px-2.5 text-xs font-mono bg-card border border-border rounded-md"
                   />
                 </div>
                 <Button
@@ -344,33 +409,97 @@ const ReorderPdfTool = () => {
                   variant="outline"
                   disabled={job.processing || cards.length < 2}
                   onClick={handleSwapPositions}
-                  className="h-10"
+                  className="min-h-[44px]"
                 >
                   <ArrowLeftRight className="w-3.5 h-3.5 mr-1.5" />
                   Swap Pages
                 </Button>
               </div>
 
+              <div className="flex flex-wrap items-center gap-2">
+                <ActionTooltip label="Undo">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label="Undo"
+                    disabled={job.processing || history.length === 0}
+                    onClick={handleUndo}
+                    className="min-h-[44px] w-11 p-0"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </Button>
+                </ActionTooltip>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={job.processing || cards.length < 2}
+                  onClick={handleReverseAll}
+                  className="min-h-[44px]"
+                >
+                  <FlipHorizontal2 className="w-3.5 h-3.5 mr-1.5" />
+                  Reverse Order
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-border/60">
+              <div className="space-y-1 flex-1 min-w-[180px]">
+                <div className="flex items-center gap-1">
+                  <label htmlFor="delete-pages-range" className="text-[11px] font-mono text-muted-foreground">
+                    Delete pages by position (optional)
+                  </label>
+                  <HelpTooltip
+                    label="How bulk delete works"
+                    text="Enter page positions in your current view, such as 2, 5-7, then click Delete Pages. At least 1 page must remain."
+                  />
+                </div>
+                <input
+                  id="delete-pages-range"
+                  type="text"
+                  value={deleteRangeText}
+                  disabled={job.processing || cards.length <= 1}
+                  placeholder="e.g. 2, 4-6"
+                  onChange={(e) => {
+                    setDeleteRangeText(e.target.value);
+                    if (deleteError) setDeleteError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleBulkDelete();
+                    }
+                  }}
+                  className="w-full h-11 px-3 text-xs font-mono bg-card border border-border rounded-md"
+                />
+              </div>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={job.processing || cards.length < 2}
-                onClick={handleReverseAll}
-                className="h-10"
+                disabled={job.processing || cards.length <= 1 || !deleteRangeText.trim()}
+                onClick={handleBulkDelete}
+                className="min-h-[44px] text-destructive border-destructive/30 hover:bg-destructive/10"
               >
-                <FlipHorizontal2 className="w-3.5 h-3.5 mr-1.5" />
-                Reverse Order
+                <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+                Delete Pages
               </Button>
             </div>
 
-            <p className="text-[11px] font-mono text-muted-foreground">
-              {swapStatus || 'Drag cards to reorder, or click Swap on any two pages to swap their positions.'}
+            {deleteError && (
+              <p className="text-xs font-medium text-destructive" role="alert">
+                {deleteError}
+              </p>
+            )}
+
+            <p className="text-[11px] font-mono text-muted-foreground" role="status" aria-live="polite">
+              {swapStatus || 'Drag cards to reorder, tap any two pages to swap, or delete unwanted pages.'}
             </p>
           </div>
 
           {/* Draggable / Swappable Thumbnail Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[440px] overflow-y-auto p-1">
+          <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[520px] overflow-y-auto p-1">
             {cards.map((card, idx) => {
               const isSwapSource = swapPickIdx === idx;
               return (
@@ -381,9 +510,9 @@ const ReorderPdfTool = () => {
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => {
                     if (dragIdx !== null && dragIdx !== idx) {
-                      setCards((prev) => moveArrayItem(prev, dragIdx, idx));
+                      commitCards((prev) => moveArrayItem(prev, dragIdx, idx));
                       setSwapPickIdx(null);
-                      setSwapStatus(`Moved pos ${dragIdx + 1} → pos ${idx + 1}`);
+                      setSwapStatus(`Moved pos ${dragIdx + 1} to pos ${idx + 1}`);
                     }
                     setDragIdx(null);
                   }}
@@ -425,16 +554,16 @@ const ReorderPdfTool = () => {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-5 gap-1">
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       title="Move earlier"
                       aria-label={`Move position ${idx + 1} earlier`}
                       disabled={job.processing || idx === 0}
                       onClick={() => handleMove(idx, -1)}
-                      className="h-8 inline-flex items-center justify-center rounded border border-border hover:bg-secondary disabled:opacity-30"
+                      className="min-h-[44px] inline-flex items-center justify-center rounded border border-border hover:bg-secondary disabled:opacity-30"
                     >
-                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
@@ -443,43 +572,13 @@ const ReorderPdfTool = () => {
                       aria-label={`Swap position ${idx + 1}`}
                       disabled={job.processing || cards.length < 2}
                       onClick={() => handleSwapClick(idx)}
-                      className={`h-8 inline-flex items-center justify-center rounded border transition-colors ${
+                      className={`min-h-[44px] inline-flex items-center justify-center rounded border transition-colors ${
                         isSwapSource
                           ? 'bg-primary text-primary-foreground border-foreground/20'
                           : 'border-border hover:bg-secondary'
                       }`}
                     >
-                      <ArrowLeftRight className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Rotate 90°"
-                      aria-label={`Rotate position ${idx + 1} clockwise`}
-                      disabled={job.processing}
-                      onClick={() => handleRotate(idx)}
-                      className="h-8 inline-flex items-center justify-center rounded border border-border hover:bg-secondary"
-                    >
-                      <RotateCw className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Duplicate page"
-                      aria-label={`Duplicate position ${idx + 1}`}
-                      disabled={job.processing}
-                      onClick={() => handleDuplicate(idx)}
-                      className="h-8 inline-flex items-center justify-center rounded border border-border hover:bg-secondary"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Remove page"
-                      aria-label={`Remove position ${idx + 1}`}
-                      disabled={job.processing || cards.length <= 1}
-                      onClick={() => handleRemove(idx)}
-                      className="h-8 inline-flex items-center justify-center rounded border border-border hover:bg-destructive/10 text-destructive disabled:opacity-30"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <ArrowLeftRight className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
@@ -487,10 +586,39 @@ const ReorderPdfTool = () => {
                       aria-label={`Move position ${idx + 1} later`}
                       disabled={job.processing || idx === cards.length - 1}
                       onClick={() => handleMove(idx, 1)}
-                      className="col-span-5 h-7 inline-flex items-center justify-center gap-1 rounded border border-border text-[10px] font-mono text-muted-foreground hover:text-foreground hover:bg-secondary disabled:opacity-30"
+                      className="min-h-[44px] inline-flex items-center justify-center rounded border border-border hover:bg-secondary disabled:opacity-30"
                     >
-                      <span>Move forward</span>
-                      <ArrowRight className="w-3 h-3" />
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Rotate 90°"
+                      aria-label={`Rotate position ${idx + 1} clockwise`}
+                      disabled={job.processing}
+                      onClick={() => handleRotate(idx)}
+                      className="min-h-[44px] inline-flex items-center justify-center rounded border border-border hover:bg-secondary"
+                    >
+                      <RotateCw className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Duplicate page"
+                      aria-label={`Duplicate position ${idx + 1}`}
+                      disabled={job.processing}
+                      onClick={() => handleDuplicate(idx)}
+                      className="min-h-[44px] inline-flex items-center justify-center rounded border border-border hover:bg-secondary"
+                    >
+                      <Copy className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Remove page"
+                      aria-label={`Remove position ${idx + 1}`}
+                      disabled={job.processing || cards.length <= 1}
+                      onClick={() => handleRemove(idx)}
+                      className="min-h-[44px] inline-flex items-center justify-center rounded border border-border hover:bg-destructive/10 text-destructive disabled:opacity-30"
+                    >
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
@@ -534,7 +662,7 @@ const ReorderPdfTool = () => {
       )}
 
       {job.snapshot && job.isStale && (
-        <StaleResultNotice message="Page order changed — save again to generate an updated PDF." />
+        <StaleResultNotice message="Page order changed. Save again to generate an updated PDF." />
       )}
 
       {job.snapshot && !job.isStale && sourceFile && (
