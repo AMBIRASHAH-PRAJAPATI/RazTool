@@ -74,6 +74,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'flatten-pdf': lazy(() => import('@/components/tools/FlattenPdfTool')),
   'pdf-extract-images': lazy(() => import('@/components/tools/ExtractPdfImagesTool')),
   'word-to-pdf': lazy(() => import('@/components/tools/WordToPdfTool')),
+  'pdf-to-word': lazy(() => import('@/components/tools/PdfToWordTool')),
   'video-metadata': lazy(() => import('@/components/tools/VideoMetadataTool')),
   'audio-metadata': lazy(() => import('@/components/tools/AudioMetadataTool')),
   'image-compressor': lazy(() => import('@/components/tools/ImageCompressorTool')),

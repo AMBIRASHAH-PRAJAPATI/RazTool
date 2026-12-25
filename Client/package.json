@@ -27,6 +27,7 @@
     "@tailwindcss/vite": "^4.1.12",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "docx": "^9.21.0",
     "isbot": "^5.2.6",
     "jsqr": "^1.4.0",
     "lucide-react": "^0.541.0",

@@ -41,6 +41,14 @@ import {
   validateDocxFile,
 } from '../src/lib/wordToPdfUtils.ts';
 import {
+  buildDocxBlobFromPages,
+  buildPdfWordBlocksFromItems,
+  extractHorizontalRulesFromOpList,
+  extractPdfLibFontDescriptors,
+  inspectSfntFontStyle,
+  stripBulletPrefixFromSpans,
+} from '../src/lib/pdfToWordUtils.ts';
+import {
   buildColorKeyAlphaMask,
   parseHexRgb,
   refineProbabilityMask,
@@ -383,7 +391,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
 });
 
 test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 62);
+  assert.equal(MEDIA_TOOLS.length, 63);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -741,4 +749,133 @@ test('Phase 3 Word to PDF validates DOCX packages, normalizes WinAnsi, and expor
   );
   assert.ok(pdfOut.pageCount >= 2, 'Long Word block sequence should paginate across pages');
   assert.equal(new TextDecoder().decode(pdfOut.bytes.slice(0, 5)), '%PDF-');
+});
+
+test('Phase 3 PDF to Word groups headings, split rows, tables, and strips icon glyphs into valid DOCX', async () => {
+  const blocks = buildPdfWordBlocksFromItems(
+    [
+      { str: 'Ambirashah Prajapati', transform: [20, 0, 0, 20, 210, 760], width: 170, fontName: 'g_bold' },
+      { str: '§', transform: [11, 0, 0, 11, 50, 730], width: 8, fontName: 'FontAwesome5Free' },
+      { str: 'Bhopal, India', transform: [11, 0, 0, 11, 65, 730], width: 70, fontName: 'g_reg' },
+      { str: 'IIIT Bhopal', transform: [11, 0, 0, 11, 50, 700], width: 65, fontName: 'g_bold' },
+      { str: 'Dec 2021 - May 2025', transform: [11, 0, 0, 11, 430, 700], width: 110, fontName: 'g_bold' },
+      { str: 'Category', transform: [11, 0, 0, 11, 120, 670], width: 50, fontName: 'g_bold' },
+      { str: 'Status', transform: [11, 0, 0, 11, 250, 670], width: 40, fontName: 'g_bold' },
+      { str: 'Direct map', transform: [11, 0, 0, 11, 120, 650], width: 55, fontName: 'g_reg' },
+      { str: 'Done and verified', transform: [11, 0, 0, 11, 250, 650], width: 90, fontName: 'g_reg' },
+      { str: '• Key takeaway one wraps close to the right edge before', transform: [11, 0, 0, 11, 50, 620], width: 455, fontName: 'g_reg' },
+      { str: 'wrapped continuation.', transform: [11, 0, 0, 11, 60, 607], width: 110, fontName: 'g_reg' },
+    ],
+    { g_bold: { fontFamily: 'Helvetica-Bold' }, g_reg: { fontFamily: 'Helvetica' } }
+  );
+  assert.equal(blocks[0].type, 'heading');
+  assert.equal(blocks[1].type, 'paragraph');
+  assert.equal(blocks[1].text, 'Bhopal, India');
+  assert.equal(blocks[2].type, 'split-row');
+  assert.equal(blocks[3].type, 'table');
+  if (blocks[3].type === 'table') {
+    assert.equal(blocks[3].rows.length, 2);
+    assert.deepEqual(blocks[3].rows[0], ['Category', 'Status']);
+  }
+  assert.equal(blocks[4].type, 'list-item');
+  assert.match(blocks[4].text, /wrapped continuation/);
+
+  const resumeLike = buildPdfWordBlocksFromItems(
+    [
+      { str: '• Built workers and fixed ', transform: [10, 0, 0, 10, 60, 580], width: 120, fontName: 'f_reg' },
+      { str: '50+ issues.', transform: [10, 0, 0, 10, 182, 580], width: 60, fontName: 'f_bold' },
+      { str: 'Edopia | AI Platform - Go, Svelte 5', transform: [10, 0, 0, 10, 58, 566], width: 210, fontName: 'f_it' },
+    ],
+    {
+      f_reg: { fontFamily: 'serif', bold: false, italic: false },
+      f_bold: { fontFamily: 'serif', bold: true, italic: false },
+      f_it: { fontFamily: 'serif', bold: false, italic: true },
+    }
+  );
+  assert.equal(resumeLike.length, 2);
+  assert.equal(resumeLike[0].type, 'list-item');
+  if (resumeLike[0].type === 'list-item') {
+    assert.ok(resumeLike[0].spans.some((s) => s.bold && s.text.includes('50+ issues')));
+    assert.equal(resumeLike[0].spans[0].fontSize, 10);
+    assert.equal(resumeLike[0].spans[0].fontFamily, 'serif');
+  }
+  assert.equal(resumeLike[1].type, 'paragraph');
+  if (resumeLike[1].type === 'paragraph') {
+    assert.ok(resumeLike[1].spans.some((s) => s.italic && s.text.includes('Edopia')));
+  }
+
+  // Verify binary SFNT head + OS/2 parser detects Bold (700) & Italic flags accurately.
+  const fakeSfnt = new Uint8Array(12 + 32 + 46 + 64);
+  const dv = new DataView(fakeSfnt.buffer);
+  dv.setUint32(0, 0x00010000, false);
+  dv.setUint16(4, 2, false);
+  // Table 0: 'head' at offset 44, length 46
+  fakeSfnt.set([0x68, 0x65, 0x61, 0x64], 12);
+  dv.setUint32(20, 44, false);
+  dv.setUint32(24, 46, false);
+  dv.setUint16(44 + 44, 0x03, false); // macStyle bold + italic
+  // Table 1: 'OS/2' at offset 90, length 64
+  fakeSfnt.set([0x4f, 0x53, 0x2f, 0x32], 28);
+  dv.setUint32(36, 90, false);
+  dv.setUint32(40, 64, false);
+  dv.setUint16(90 + 4, 700, false); // usWeightClass 700
+  dv.setUint16(90 + 62, 0x21, false); // fsSelection Bold + Italic
+  assert.deepEqual(inspectSfntFontStyle(fakeSfnt), { bold: true, italic: true, weight: 700 });
+
+  // Verify pdf-lib FontDescriptor extraction inspects BaseFont styles cleanly.
+  const { PDFDocument, StandardFonts } = await import('pdf-lib');
+  const samplePdf = await PDFDocument.create();
+  const samplePage = samplePdf.addPage([612, 792]);
+  const timesBold = await samplePdf.embedFont(StandardFonts.TimesRomanBold);
+  samplePage.drawText('Test', { x: 40, y: 700, size: 12, font: timesBold });
+  const descMap = await extractPdfLibFontDescriptors(await samplePdf.save());
+  assert.ok(descMap.size > 0, 'extractPdfLibFontDescriptors should read embedded font dicts');
+
+  // Verify isolated middle-dot bullet spans strip cleanly (no double bullets) and vector underlines attach to tokens.
+  const stripped = stripBulletPrefixFromSpans([
+    { text: '·', fontSize: 8 },
+    { text: ' Developed RPCs', fontSize: 9.5 },
+  ]);
+  assert.equal(stripped.length, 1);
+  assert.equal(stripped[0].text, 'Developed RPCs');
+
+  const rules = extractHorizontalRulesFromOpList(
+    {
+      fnArray: [91],
+      argsArray: [[20, [[0, 60, 498, 1, 145, 498]], [60, 498, 145, 498]]],
+    },
+    { save: 10, restore: 11, transform: 12, constructPath: 91 }
+  );
+  assert.equal(rules.length, 1);
+  const underlinedBlocks = buildPdfWordBlocksFromItems(
+    [
+      { str: 'Awarded ', transform: [10, 0, 0, 10, 20, 500], width: 38, fontName: 'g_reg' },
+      { str: 'Best Paper Award', transform: [10, 0, 0, 10, 60, 500], width: 85, fontName: 'g_reg' },
+    ],
+    { g_reg: { fontFamily: 'serif' } },
+    rules
+  );
+  assert.equal(underlinedBlocks[0].type, 'paragraph');
+  if (underlinedBlocks[0].type === 'paragraph') {
+    const underlinedSpan = underlinedBlocks[0].spans.find((s) => s.text.includes('Best Paper Award'));
+    assert.equal(underlinedSpan?.underline, true);
+  }
+
+  const blob = await buildDocxBlobFromPages(
+    [
+      {
+        pageNum: 1,
+        blocks,
+        rawText: blocks.map((b) => (b.type === 'table' ? b.rows.flat().join(' ') : b.text)).join('\n'),
+        wordCount: 16,
+      },
+    ],
+    { title: 'Report', detectHeadings: true, includePageBreaks: true }
+  );
+  assert.ok(blob.size > 1000, 'Generated DOCX blob should be non-trivial');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  assert.equal(bytes[0], 0x50); // 'P'
+  assert.equal(bytes[1], 0x4b); // 'K'
+  const textView = new TextDecoder().decode(bytes);
+  assert.ok(textView.includes('word/document.xml'), 'DOCX ZIP should contain word/document.xml');
 });
