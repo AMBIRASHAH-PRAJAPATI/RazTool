@@ -12,10 +12,12 @@ import { suggestMergeResolutionId } from '../src/lib/videoUtils.ts';
 import {
   AUDIO_FORMAT_META,
   buildAtempoChain,
+  buildAudioConcatFilter,
   formatTimeSeconds,
   getAudioCodecArgs,
   getFileExtension,
 } from '../src/lib/audioUtils.ts';
+import { PDF_MARGIN_PRESETS } from '../src/lib/pdfBuilder.ts';
 import { buildZipBlob, dedupeFilenames } from '../src/lib/zipBuilder.ts';
 import {
   computePerPageBudgetBytes,
@@ -410,7 +412,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
   assert.equal(a4AutoLandscape.targetH, 595.28);
 });
 
-test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
+test('catalog tool counts, related slugs, and tool safety guards hold', () => {
   assert.equal(MEDIA_TOOLS.length, 66);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
@@ -479,7 +481,7 @@ test('pdf page scopes and zero-margin page numbers validate bounds cleanly', () 
   assert.ok(!bySlug.get('video-merger')?.limitations.join(' ').includes('Video only (mute)'));
 });
 
-test('Phase 1 removes YouTube, Instagram, and extension references from Client', () => {
+test('removed social downloaders and extension references stay absent from client sources', () => {
   const routesSrc = readFileSync(resolve(CLIENT_ROOT, 'src/routes.ts'), 'utf8');
   const rrConfigSrc = readFileSync(resolve(CLIENT_ROOT, 'react-router.config.ts'), 'utf8');
   const homeDataSrc = readFileSync(resolve(CLIENT_ROOT, 'src/data/homeData.json'), 'utf8');
@@ -505,7 +507,7 @@ test('Phase 1 removes YouTube, Instagram, and extension references from Client',
   }
 });
 
-test('Phase 2 tool registry, design tokens, layout order, and per-tool copy contracts hold', () => {
+test('tool registry metadata, design tokens, layout order, and copy standards hold', () => {
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const answers = new Set<string>();
   const jargonRe =
@@ -553,7 +555,7 @@ test('Phase 2 tool registry, design tokens, layout order, and per-tool copy cont
   assert.ok(detailSrc.indexOf('Frequently asked questions') < detailSrc.indexOf('Related tools'));
 });
 
-test('Phase 3 CSV <-> JSON utilities flatten nested objects, reject binary, and block formula injection', async () => {
+test('CSV and JSON utilities flatten nested objects, reject binary files, and block formula injection', async () => {
   assert.equal(sanitizeCsvCell('=CMD()'), "'=CMD()");
   assert.equal(sanitizeCsvCell('+1+1'), "'+1+1");
   assert.equal(sanitizeCsvCell('-2+3'), "'-2+3");
@@ -598,7 +600,7 @@ test('Phase 3 CSV <-> JSON utilities flatten nested objects, reject binary, and 
   assert.equal(validateDataFile(new File(['{}'], 'data.json', { type: 'application/json' }), 'json-to-csv'), null);
 });
 
-test('Phase 3 OCR utilities validate magic signatures and PDF page caps', async () => {
+test('OCR utilities validate magic signatures and enforce PDF page caps', async () => {
   assert.equal(detectMagicSignature(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31])), 'pdf');
   assert.equal(
     detectMagicSignature(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
@@ -635,7 +637,7 @@ test('Phase 3 OCR utilities validate magic signatures and PDF page caps', async 
   assert.ok(resolveOcrPdfPages({ mode: 'custom', selectedPages: [], customText: '8-3' }, 10).error);
 });
 
-test('Phase 3 Protect PDF utilities encrypt lossless PDFs and validate passwords & signatures', async () => {
+test('protectPdfBytes encrypts PDFs losslessly and validates passwords and signatures', async () => {
   const { PDFDocument } = await import('pdf-lib');
   const doc = await PDFDocument.create();
   doc.addPage([300, 300]).drawText('Confidential RazTool PDF');
@@ -692,7 +694,7 @@ test('Phase 3 Protect PDF utilities encrypt lossless PDFs and validate passwords
   assert.ok(await validatePdfForProtection(spoof));
 });
 
-test('Phase 3 Delete & Reorder PDF pages removes ranges cleanly and handles atomic Undo', () => {
+test('removePositionsByRange and reorder history helpers handle bounds and atomic undo', () => {
   const sample = ['p1', 'p2', 'p3', 'p4', 'p5'];
   const deleted = removePositionsByRange(sample, '2, 4-5');
   assert.equal(deleted.error, undefined);
@@ -725,7 +727,7 @@ test('Phase 3 Delete & Reorder PDF pages removes ranges cleanly and handles atom
   assert.equal(u2.past.length, 0);
 });
 
-test('Phase 3 Form Photo & Signature presets enforce valid ratios, pixels, and KB bounds', () => {
+test('form photo crop presets enforce valid ratios, dimensions, and KB bounds', () => {
   const formPresets = CROP_PRESET_LIST.filter((p) => p.group === 'form');
   assert.ok(formPresets.length >= 6);
   for (const preset of formPresets) {
@@ -739,7 +741,7 @@ test('Phase 3 Form Photo & Signature presets enforce valid ratios, pixels, and K
   assert.ok(parseOptionalFormMaxKb('abc').error);
 });
 
-test('Phase 3 Word to PDF validates DOCX packages, normalizes WinAnsi, and exports selectable PDFs', async () => {
+test('wordToPdf validates DOCX packages, normalizes WinAnsi, and outputs selectable PDFs', async () => {
   const legacyDoc = new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])], 'notes.doc', {
     type: 'application/msword',
   });
@@ -771,7 +773,7 @@ test('Phase 3 Word to PDF validates DOCX packages, normalizes WinAnsi, and expor
   assert.equal(new TextDecoder().decode(pdfOut.bytes.slice(0, 5)), '%PDF-');
 });
 
-test('Phase 3 PDF to Word groups headings, split rows, tables, and strips icon glyphs into valid DOCX', async () => {
+test('pdfToWord groups headings, split rows, and tables while stripping icon glyphs', async () => {
   const blocks = buildPdfWordBlocksFromItems(
     [
       { str: 'Ambirashah Prajapati', transform: [20, 0, 0, 20, 210, 760], width: 170, fontName: 'g_bold' },
@@ -900,7 +902,7 @@ test('Phase 3 PDF to Word groups headings, split rows, tables, and strips icon g
   assert.ok(textView.includes('word/document.xml'), 'DOCX ZIP should contain word/document.xml');
 });
 
-test('Phase 3 Excel to CSV/JSON validates .xlsx, parses multi-sheet workbooks, guards formulas, and zips sheets', async () => {
+test('excelUtils validate XLSX workbooks, parse sheets, guard formulas, and zip exports', async () => {
   assert.match((await validateExcelFile(new File([], 'empty.xlsx'))) || '', /empty/i);
   assert.match(
     (await validateExcelFile(new File(['legacy'], 'old.xls', { type: 'application/vnd.ms-excel' }))) || '',
@@ -1027,7 +1029,7 @@ test('Phase 3 Excel to CSV/JSON validates .xlsx, parses multi-sheet workbooks, g
   assert.ok(zipText.includes('Sales.csv') && zipText.includes('Notes.csv'));
 });
 
-test('Phase 3 Redact PDF utilities normalize boxes, clamp moves, map pixels, and match text spans', () => {
+test('pdfRedactUtils normalize boxes, clamp moves, map pixels, and match text spans', () => {
   // Too-tiny click (<0.6%) must be ignored cleanly
   assert.equal(normalizeRedactionBox(10, 10, 10.2, 10.2, 1, 'tiny'), null);
 
@@ -1074,7 +1076,7 @@ test('Phase 3 Redact PDF utilities normalize boxes, clamp moves, map pixels, and
   assert.ok(hits[0].yPct > 10 && hits[0].yPct < 14);
 });
 
-test('Phase 3 Compare PDF helpers handle line/word diff, ignore options, unequal pages, and reports', async () => {
+test('pdfCompareUtils compute line/word diffs, apply ignore options, and build reports', async () => {
   assert.equal(normalizeCompareText('  Hello   world \r\n\n  Next line  ', true), 'Hello world\nNext line');
 
   const lineChanges = await computeTextChanges(
@@ -1155,7 +1157,7 @@ test('Phase 3 Compare PDF helpers handle line/word diff, ignore options, unequal
   assert.ok(txtReport.includes('+ Revised section text'));
 });
 
-test('Batch 1 video merger smart resolution matches largest input capped at 720p', () => {
+test('suggestMergeResolutionId matches largest clip dimensions up to 720p', () => {
   assert.equal(suggestMergeResolutionId([]), '720p');
   assert.equal(
     suggestMergeResolutionId([{ width: 640, height: 360 }, { width: 854, height: 480 }]),
@@ -1172,7 +1174,7 @@ test('Batch 1 video merger smart resolution matches largest input capped at 720p
   assert.equal(suggestMergeResolutionId([{ width: 1080, height: 1080 }]), 'square');
 });
 
-test('Batch 1 optional PDF merge range helper resolves blank and custom ranges safely', () => {
+test('resolveOptionalPageRange handles blank and custom page ranges safely', () => {
   assert.deepEqual(resolveOptionalPageRange('', 4), { pages: [1, 2, 3, 4] });
   assert.deepEqual(resolveOptionalPageRange('   ', 3), { pages: [1, 2, 3] });
   assert.deepEqual(resolveOptionalPageRange('1-2, 4', 5), { pages: [1, 2, 4] });
@@ -1181,4 +1183,22 @@ test('Batch 1 optional PDF merge range helper resolves blank and custom ranges s
 
   const jobSrc = readFileSync(resolve(CLIENT_ROOT, 'src/lib/useToolJob.ts'), 'utf8');
   assert.ok(jobSrc.includes('currentKey !== null'), 'Empty settingsKey must still mark prior snapshot stale');
+});
+
+test('buildAudioConcatFilter and PDF_MARGIN_PRESETS produce expected filter strings and margins', () => {
+  const noGap = buildAudioConcatFilter(3, 0);
+  assert.ok(!noGap.includes('apad='));
+  assert.ok(noGap.endsWith('[a0][a1][a2]concat=n=3:v=0:a=1[outa]'));
+
+  const gapped = buildAudioConcatFilter(3, 1.5);
+  assert.ok(gapped.includes('[0:a]') && gapped.includes(',apad=pad_len=66150[a0]'));
+  assert.ok(gapped.includes('[1:a]') && gapped.includes(',apad=pad_len=66150[a1]'));
+  assert.ok(!gapped.includes(',apad=pad_len=66150[a2]'));
+
+  const clampedMax = buildAudioConcatFilter(2, 10);
+  assert.ok(clampedMax.includes(',apad=pad_len=132300[a0]'));
+
+  assert.equal(PDF_MARGIN_PRESETS.none.marginPt, 0);
+  assert.equal(PDF_MARGIN_PRESETS.narrow.marginPt, 12);
+  assert.equal(PDF_MARGIN_PRESETS.normal.marginPt, 24);
 });

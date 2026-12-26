@@ -149,3 +149,21 @@ export function buildAtempoChain(speed: number): string {
   stages.push(`atempo=${rem.toFixed(4).replace(/\.?0+$/, '')}`);
   return stages.join(',');
 }
+
+/**
+ * Builds an FFmpeg filter_complex graph that concatenates `trackCount` audio inputs
+ * with an optional `gapSec` (0..3s) silence pad between adjacent tracks.
+ */
+export function buildAudioConcatFilter(trackCount: number, gapSec = 0): string {
+  const safeCount = Math.max(1, Math.floor(trackCount));
+  const clampedGap = Math.max(0, Math.min(3, Number.isFinite(gapSec) ? gapSec : 0));
+  const gapSamples = Math.round(clampedGap * 44100);
+
+  const filterInputs = Array.from({ length: safeCount }, (_, idx) => {
+    const padSuffix = gapSamples > 0 && idx < safeCount - 1 ? `,apad=pad_len=${gapSamples}` : '';
+    return `[${idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo${padSuffix}[a${idx}]`;
+  }).join(';');
+
+  const concatRefs = Array.from({ length: safeCount }, (_, idx) => `[a${idx}]`).join('');
+  return `${filterInputs};${concatRefs}concat=n=${safeCount}:v=0:a=1[outa]`;
+}
