@@ -237,6 +237,7 @@ const ImageResizerTool = () => {
               accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.svg,.bmp"
               onAddFiles={batch.addFiles}
               onRemoveItem={batch.removeItem}
+              onReorderItem={batch.reorderItem}
               onClearAll={handleReset}
             />
           ) : (

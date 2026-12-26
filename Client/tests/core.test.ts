@@ -43,7 +43,7 @@ import {
   hexToPdfRgb,
   joinPdfTextItems,
 } from '../src/lib/pdfLibHelpers.ts';
-import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
+import { applySurfaceSmooth, computeCombinedImageLayout, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
 import { CROP_PRESET_LIST, parseOptionalFormMaxKb } from '../src/lib/formCropPresets.ts';
 import {
   normalizeWinAnsiText,
@@ -1201,4 +1201,34 @@ test('buildAudioConcatFilter and PDF_MARGIN_PRESETS produce expected filter stri
   assert.equal(PDF_MARGIN_PRESETS.none.marginPt, 0);
   assert.equal(PDF_MARGIN_PRESETS.narrow.marginPt, 12);
   assert.equal(PDF_MARGIN_PRESETS.normal.marginPt, 24);
+});
+
+test('computeCombinedImageLayout swaps dimensions on 90-degree rotation and computes gaps', () => {
+  const horiz = computeCombinedImageLayout(
+    [
+      { width: 200, height: 100, rotateDeg: 0 },
+      { width: 200, height: 100, rotateDeg: 90 },
+    ],
+    'horizontal',
+    5
+  );
+  // Second image rotated 90 deg becomes 100x200; baseCross = 200 => gap = 10
+  assert.equal(horiz.gapPx, 10);
+  assert.equal(horiz.fullW, 310);
+  assert.equal(horiz.fullH, 200);
+  assert.equal(horiz.placements[0].y, 50);
+  assert.equal(horiz.placements[1].x, 210);
+
+  const vert = computeCombinedImageLayout(
+    [
+      { width: 100, height: 50, rotateDeg: 90 },
+      { width: 120, height: 60, rotateDeg: 0 },
+    ],
+    'vertical',
+    0
+  );
+  assert.equal(vert.fullW, 120);
+  assert.equal(vert.fullH, 160);
+  assert.equal(vert.placements[0].x, 35);
+  assert.equal(vert.placements[1].y, 100);
 });

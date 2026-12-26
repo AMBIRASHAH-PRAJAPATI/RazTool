@@ -1,6 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Columns2, Download, Grid2x2, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Columns2,
+  Download,
+  Grid2x2,
+  GripVertical,
+  RotateCcw,
+  RotateCw,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { computeCombinedImageLayout } from '@/lib/imageEnhance';
 import {
   canvasToBlob,
   downloadBlob,
@@ -10,9 +24,15 @@ import {
   validateImageFile,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import {
+  commitReorderStep,
+  moveArrayItem,
+  undoReorderStep,
+  type ReorderHistoryState,
+} from '@/lib/pdfPageRanges';
+import { useDragReorder } from '@/lib/useDragReorder';
 import { buildZipBlob } from '@/lib/zipBuilder';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ToolErrorBanner,
@@ -27,41 +47,41 @@ interface SplitTile {
 }
 
 interface LoadedCombineItem {
+  id: string;
   file: File;
   img: HTMLImageElement;
   url: string;
+  rotateDeg: 0 | 90 | 180 | 270;
+}
+
+function makeCombineId(prefix = 'comb'): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function renderCombinedCanvas(
-  imgs: HTMLImageElement[],
+  items: LoadedCombineItem[],
   direction: 'horizontal' | 'vertical',
   gapPct: number,
   bgColor: string,
   maxPreviewEdge?: number
 ): { canvas: HTMLCanvasElement; gapPx: number; fullW: number; fullH: number } {
-  const baseCross =
-    direction === 'horizontal'
-      ? Math.max(...imgs.map((i) => i.naturalHeight))
-      : Math.max(...imgs.map((i) => i.naturalWidth));
-  const gapPx = Math.round((baseCross * gapPct) / 100);
-  const totalGap = gapPx * Math.max(0, imgs.length - 1);
-
-  const fullW =
-    direction === 'horizontal'
-      ? imgs.reduce((sum, i) => sum + i.naturalWidth, 0) + totalGap
-      : Math.max(...imgs.map((i) => i.naturalWidth));
-  const fullH =
-    direction === 'vertical'
-      ? imgs.reduce((sum, i) => sum + i.naturalHeight, 0) + totalGap
-      : Math.max(...imgs.map((i) => i.naturalHeight));
+  const layout = computeCombinedImageLayout(
+    items.map((it) => ({
+      width: it.img.naturalWidth,
+      height: it.img.naturalHeight,
+      rotateDeg: it.rotateDeg,
+    })),
+    direction,
+    gapPct
+  );
 
   const scale =
-    maxPreviewEdge && Math.max(fullW, fullH) > maxPreviewEdge
-      ? maxPreviewEdge / Math.max(fullW, fullH)
+    maxPreviewEdge && Math.max(layout.fullW, layout.fullH) > maxPreviewEdge
+      ? maxPreviewEdge / Math.max(layout.fullW, layout.fullH)
       : 1;
 
-  const canvasW = Math.max(1, Math.round(fullW * scale));
-  const canvasH = Math.max(1, Math.round(fullH * scale));
+  const canvasW = Math.max(1, Math.round(layout.fullW * scale));
+  const canvasH = Math.max(1, Math.round(layout.fullH * scale));
   const canvas = document.createElement('canvas');
   canvas.width = canvasW;
   canvas.height = canvasH;
@@ -71,22 +91,24 @@ function renderCombinedCanvas(
   ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, canvasW, canvasH);
 
-  let cursor = 0;
-  for (const img of imgs) {
-    const w = img.naturalWidth * scale;
-    const h = img.naturalHeight * scale;
-    if (direction === 'horizontal') {
-      const y = (canvasH - h) / 2;
-      ctx.drawImage(img, cursor, y, w, h);
-      cursor += w + gapPx * scale;
-    } else {
-      const x = (canvasW - w) / 2;
-      ctx.drawImage(img, x, cursor, w, h);
-      cursor += h + gapPx * scale;
-    }
-  }
+  items.forEach((it, idx) => {
+    const placed = layout.placements[idx];
+    if (!placed) return;
+    const rawW = it.img.naturalWidth * scale;
+    const rawH = it.img.naturalHeight * scale;
+    const cx = (placed.x + placed.width / 2) * scale;
+    const cy = (placed.y + placed.height / 2) * scale;
 
-  return { canvas, gapPx, fullW, fullH };
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (it.rotateDeg !== 0) {
+      ctx.rotate((it.rotateDeg * Math.PI) / 180);
+    }
+    ctx.drawImage(it.img, -rawW / 2, -rawH / 2, rawW, rawH);
+    ctx.restore();
+  });
+
+  return { canvas, gapPx: layout.gapPx, fullW: layout.fullW, fullH: layout.fullH };
 }
 
 const ImageCombineSplitTool = () => {
@@ -94,8 +116,14 @@ const ImageCombineSplitTool = () => {
   const [error, setError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // Combine state
-  const [items, setItems] = useState<LoadedCombineItem[]>([]);
+  // Combine state with bounded Undo history
+  const [board, setBoard] = useState<ReorderHistoryState<LoadedCombineItem>>({
+    items: [],
+    past: [],
+  });
+  const items = board.items;
+  const history = board.past;
+
   const [direction, setDirection] = useState<'horizontal' | 'vertical'>('horizontal');
   const [gapPct, setGapPct] = useState(0);
   const [bgColor, setBgColor] = useState('#ffffff');
@@ -111,8 +139,6 @@ const ImageCombineSplitTool = () => {
   const addInputRef = useRef<HTMLInputElement | null>(null);
   const combineCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [combineEstDims, setCombineEstDims] = useState<{ w: number; h: number } | null>(null);
-  const itemsRef = useRef<LoadedCombineItem[]>([]);
-  itemsRef.current = items;
 
   // Split state
   const [splitFile, setSplitFile] = useState<File | null>(null);
@@ -122,31 +148,52 @@ const ImageCombineSplitTool = () => {
   const [cols, setCols] = useState(2);
   const [tiles, setTiles] = useState<SplitTile[]>([]);
 
+  // Track object URLs across tab switches & undo snapshots so nothing is revoked prematurely.
+  const combineUrlsRef = useRef<string[]>([]);
+  const combinedResultUrlRef = useRef('');
+  const splitPreviewUrlRef = useRef('');
+  const splitTileUrlsRef = useRef<string[]>([]);
+
   useEffect(() => {
     return () => {
-      itemsRef.current.forEach((it) => URL.revokeObjectURL(it.url));
-      if (combinedUrl) URL.revokeObjectURL(combinedUrl);
-      if (splitPreviewUrl) URL.revokeObjectURL(splitPreviewUrl);
-      tiles.forEach((t) => URL.revokeObjectURL(t.url));
+      combineUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      if (combinedResultUrlRef.current) URL.revokeObjectURL(combinedResultUrlRef.current);
+      if (splitPreviewUrlRef.current) URL.revokeObjectURL(splitPreviewUrlRef.current);
+      splitTileUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [combinedUrl, splitPreviewUrl, tiles]);
+  }, []);
 
   const clearCombineResult = () => {
-    if (combinedUrl) URL.revokeObjectURL(combinedUrl);
+    if (combinedResultUrlRef.current) {
+      URL.revokeObjectURL(combinedResultUrlRef.current);
+      combinedResultUrlRef.current = '';
+    }
     setCombinedUrl('');
     setCombinedBlob(null);
   };
 
   const clearCombineAll = () => {
     clearCombineResult();
-    items.forEach((it) => URL.revokeObjectURL(it.url));
-    setItems([]);
+    combineUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    combineUrlsRef.current = [];
+    setBoard({ items: [], past: [] });
   };
 
   const clearSplitTiles = () => {
-    tiles.forEach((t) => URL.revokeObjectURL(t.url));
+    splitTileUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    splitTileUrlsRef.current = [];
     setTiles([]);
   };
+
+  const commitItems = (updater: (prev: LoadedCombineItem[]) => LoadedCombineItem[]) => {
+    clearCombineResult();
+    setBoard((prev) => commitReorderStep(prev, updater));
+  };
+
+  const { dragIdx, dragOverIdx, getItemDragProps } = useDragReorder(isProcessing, (from, to) => {
+    setError('');
+    commitItems((prev) => moveArrayItem(prev, from, to));
+  });
 
   const handleAddCombineFiles = async (incoming: FileList | null) => {
     if (!incoming || incoming.length === 0) return;
@@ -164,14 +211,14 @@ const ImageCombineSplitTool = () => {
     try {
       for (const f of fileArr) {
         const { img, url } = await loadImageElement(f);
-        loadedNext.push({ file: f, img, url });
+        loadedNext.push({ id: makeCombineId(), file: f, img, url, rotateDeg: 0 });
       }
-      clearCombineResult();
+      combineUrlsRef.current.push(...loadedNext.map((it) => it.url));
       if (items.length === 0) {
         const allJpg = fileArr.every((f) => f.type === 'image/jpeg' || /\.jpe?g$/i.test(f.name));
         setOutputMime(allJpg ? 'image/jpeg' : 'image/png');
       }
-      setItems((prev) => [...prev, ...loadedNext]);
+      commitItems((prev) => [...prev, ...loadedNext]);
     } catch (e) {
       loadedNext.forEach((it) => URL.revokeObjectURL(it.url));
       setError(e instanceof Error ? e.message : 'Failed to load one of the images.');
@@ -181,17 +228,32 @@ const ImageCombineSplitTool = () => {
   const moveItem = (idx: number, delta: -1 | 1) => {
     const target = idx + delta;
     if (target < 0 || target >= items.length) return;
-    const next = [...items];
-    [next[idx], next[target]] = [next[target], next[idx]];
-    clearCombineResult();
-    setItems(next);
+    commitItems((prev) => moveArrayItem(prev, idx, target));
+  };
+
+  const rotateItem = (idx: number) => {
+    commitItems((prev) =>
+      prev.map((it, i) =>
+        i === idx
+          ? { ...it, rotateDeg: ((it.rotateDeg + 90) % 360) as LoadedCombineItem['rotateDeg'] }
+          : it
+      )
+    );
   };
 
   const removeItem = (idx: number) => {
+    commitItems((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleUndo = () => {
+    if (history.length === 0 || isProcessing) return;
     clearCombineResult();
-    const removed = items[idx];
-    if (removed) URL.revokeObjectURL(removed.url);
-    setItems((prev) => prev.filter((_, i) => i !== idx));
+    setBoard((prev) => undoReorderStep(prev));
+  };
+
+  const handleReverseOrder = () => {
+    if (items.length < 2 || isProcessing) return;
+    commitItems((prev) => [...prev].reverse());
   };
 
   useEffect(() => {
@@ -201,13 +263,7 @@ const ImageCombineSplitTool = () => {
       return;
     }
     try {
-      const rendered = renderCombinedCanvas(
-        items.map((it) => it.img),
-        direction,
-        gapPct,
-        bgColor,
-        720
-      );
+      const rendered = renderCombinedCanvas(items, direction, gapPct, bgColor, 720);
       setCombineEstDims({ w: rendered.fullW, h: rendered.fullH });
       canvas.width = rendered.canvas.width;
       canvas.height = rendered.canvas.height;
@@ -227,20 +283,17 @@ const ImageCombineSplitTool = () => {
     setIsProcessing(true);
     clearCombineResult();
     try {
-      const rendered = renderCombinedCanvas(
-        items.map((it) => it.img),
-        direction,
-        gapPct,
-        bgColor
-      );
+      const rendered = renderCombinedCanvas(items, direction, gapPct, bgColor);
       const blob = await canvasToBlob(rendered.canvas, outputMime, 0.92);
+      const nextUrl = URL.createObjectURL(blob);
+      combinedResultUrlRef.current = nextUrl;
       setCombinedBlob(blob);
       setCombinedMeta({
         ext: formatExtForMime(outputMime),
         w: rendered.fullW,
         h: rendered.fullH,
       });
-      setCombinedUrl(URL.createObjectURL(blob));
+      setCombinedUrl(nextUrl);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Combine failed.');
     } finally {
@@ -249,7 +302,6 @@ const ImageCombineSplitTool = () => {
   };
 
   const handleSplitFileSelected = async (file: File) => {
-    if (splitPreviewUrl) URL.revokeObjectURL(splitPreviewUrl);
     clearSplitTiles();
     setError('');
     const err = validateImageFile(file);
@@ -259,6 +311,8 @@ const ImageCombineSplitTool = () => {
     }
     try {
       const { img, url } = await loadImageElement(file);
+      if (splitPreviewUrlRef.current) URL.revokeObjectURL(splitPreviewUrlRef.current);
+      splitPreviewUrlRef.current = url;
       setSplitFile(file);
       setSplitPreviewUrl(url);
       setSplitDims({ w: img.naturalWidth, h: img.naturalHeight });
@@ -290,7 +344,9 @@ const ImageCombineSplitTool = () => {
           if (!ctx) throw new Error('Canvas 2D context unavailable.');
           ctx.drawImage(img, c * tileW, r * tileH, tileW, tileH, 0, 0, tileW, tileH);
           const blob = await canvasToBlob(canvas, 'image/png');
-          nextTiles.push({ index: index++, blob, url: URL.createObjectURL(blob) });
+          const tileUrl = URL.createObjectURL(blob);
+          splitTileUrlsRef.current.push(tileUrl);
+          nextTiles.push({ index: index++, blob, url: tileUrl });
         }
       }
       setTiles(nextTiles);
@@ -320,6 +376,18 @@ const ImageCombineSplitTool = () => {
   };
 
   const totalTiles = rows * cols;
+  const computedGapPx =
+    items.length > 0 && gapPct > 0
+      ? computeCombinedImageLayout(
+          items.map((it) => ({
+            width: it.img.naturalWidth,
+            height: it.img.naturalHeight,
+            rotateDeg: it.rotateDeg,
+          })),
+          direction,
+          gapPct
+        ).gapPx
+      : 0;
 
   return (
     <div className="space-y-5">
@@ -332,7 +400,9 @@ const ImageCombineSplitTool = () => {
             setError('');
           }}
           className={`min-h-[40px] px-3.5 py-1.5 text-xs font-mono rounded-sm inline-flex items-center justify-center gap-1.5 transition-colors ${
-            tab === 'combine' ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'
+            tab === 'combine'
+              ? 'bg-primary text-primary-foreground font-semibold'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           <Columns2 className="w-3.5 h-3.5" />
@@ -346,7 +416,9 @@ const ImageCombineSplitTool = () => {
             setError('');
           }}
           className={`min-h-[40px] px-3.5 py-1.5 text-xs font-mono rounded-sm inline-flex items-center justify-center gap-1.5 transition-colors ${
-            tab === 'split' ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'
+            tab === 'split'
+              ? 'bg-primary text-primary-foreground font-semibold'
+              : 'text-muted-foreground hover:text-foreground'
           }`}
         >
           <Grid2x2 className="w-3.5 h-3.5" />
@@ -358,184 +430,318 @@ const ImageCombineSplitTool = () => {
 
       {tab === 'combine' ? (
         <div className="space-y-5">
-          <div className="border border-border rounded-lg bg-card p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-sm font-semibold text-foreground">Select 2 or more images to stitch together</p>
-                <p className="text-xs text-muted-foreground">PNG, JPG, WebP, GIF · Processed locally</p>
-              </div>
-              <Button
-                type="button"
-                onClick={() => addInputRef.current?.click()}
-                className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-              >
-                Add Images
-              </Button>
-              <input
-                ref={addInputRef}
-                type="file"
-                multiple
-                tabIndex={-1}
-                aria-hidden="true"
-                accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
-                onChange={(e) => {
-                  handleAddCombineFiles(e.target.files);
-                  e.target.value = '';
-                }}
-                className="sr-only"
-              />
-            </div>
+          {items.length === 0 ? (
+            <MediaDropzone
+              kind="image"
+              accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
+              title="Add 2 or more images to combine side-by-side or vertically"
+              formatsLabel="PNG, JPG, WebP, GIF"
+              maxSizeLabel="Recommended max: 50 MB each"
+              onFileSelected={(file) => {
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                void handleAddCombineFiles(dt.files);
+              }}
+              onFilesSelected={(fileList) => {
+                const dt = new DataTransfer();
+                fileList.forEach((f) => dt.items.add(f));
+                void handleAddCombineFiles(dt.files);
+              }}
+            />
+          ) : (
+            <div className="border border-border rounded-lg bg-card p-4 sm:p-5 space-y-4">
+              {/* Header Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-sm font-semibold text-foreground font-mono">
+                    Image order ({items.length} {items.length === 1 ? 'image' : 'images'})
+                  </span>
+                  <HelpTooltip
+                    label="Ordering and rotating images"
+                    text="Drag items to reorder, rotate individual images 90 degrees, or reverse the sequence before stitching."
+                  />
+                </div>
 
-            {items.length > 0 && (
-              <>
-                <div className="divide-y divide-border border border-border rounded-md bg-background">
-                  {items.map((it, i) => (
-                    <div key={`${it.file.name}-${i}`} className="px-3 py-2 flex items-center justify-between gap-2 text-xs font-mono">
-                      <div className="min-w-0 flex items-center gap-2.5">
-                        <img
-                          src={it.url}
-                          alt=""
-                          className="w-10 h-10 object-cover rounded border border-border shrink-0"
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isProcessing}
+                    onClick={() => addInputRef.current?.click()}
+                    className="min-h-[44px] mr-1"
+                  >
+                    Add Images
+                  </Button>
+                  <ActionTooltip label="Undo last change">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Undo last change"
+                      disabled={isProcessing || history.length === 0}
+                      onClick={handleUndo}
+                      className="min-h-[44px] min-w-[44px]"
+                    >
+                      <Undo2 className="w-4 h-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Reverse image order">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Reverse image order"
+                      disabled={isProcessing || items.length < 2}
+                      onClick={handleReverseOrder}
+                      className="min-h-[44px] min-w-[44px]"
+                    >
+                      <ArrowUpDown className="w-4 h-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Clear all images">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Clear all images"
+                      disabled={isProcessing}
+                      onClick={clearCombineAll}
+                      className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-destructive"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+                <input
+                  ref={addInputRef}
+                  type="file"
+                  multiple
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  accept="image/*,.png,.jpg,.jpeg,.webp,.gif"
+                  onChange={(e) => {
+                    void handleAddCombineFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                  className="sr-only"
+                />
+              </div>
+
+              {/* Draggable Image Cards with Rotate & Corner Remove */}
+              <ul className="space-y-3 pt-1 pr-2">
+                {items.map((it, idx) => {
+                  const isDragSource = dragIdx === idx;
+                  const isDragTarget = dragOverIdx === idx && dragIdx !== idx;
+                  const swapped = it.rotateDeg === 90 || it.rotateDeg === 270;
+                  const displayW = swapped ? it.img.naturalHeight : it.img.naturalWidth;
+                  const displayH = swapped ? it.img.naturalWidth : it.img.naturalHeight;
+
+                  return (
+                    <li
+                      key={it.id}
+                      {...getItemDragProps(idx)}
+                      className={`relative rounded-md border px-3 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 bg-background transition-all ${
+                        isDragTarget ? 'border-primary ring-2 ring-primary/40' : 'border-border'
+                      } ${isDragSource ? 'opacity-50' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        aria-label={`Remove ${it.file.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeItem(idx);
+                        }}
+                        className="absolute top-0 right-0 translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-destructive text-destructive-foreground border-2 border-card shadow flex items-center justify-center cursor-pointer hover:brightness-95 disabled:opacity-40 z-10 after:absolute after:-inset-2.5 after:content-['']"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+
+                      <div className="min-w-0 flex-1 flex items-center gap-2.5">
+                        <GripVertical
+                          className="w-4 h-4 text-muted-foreground cursor-grab shrink-0"
+                          aria-hidden="true"
                         />
+                        <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-secondary border border-border shrink-0">
+                          {idx + 1}
+                        </span>
+                        <div className="w-11 h-11 rounded border border-border bg-white overflow-hidden flex items-center justify-center shrink-0">
+                          <img
+                            src={it.url}
+                            alt=""
+                            draggable={false}
+                            style={{ transform: `rotate(${it.rotateDeg}deg)` }}
+                            className="w-full h-full object-contain pointer-events-none transition-transform"
+                          />
+                        </div>
                         <div className="min-w-0">
-                          <span className="truncate block text-foreground">
-                            {i + 1}. {it.file.name}
-                          </span>
-                          <span className="text-[11px] text-muted-foreground">
-                            {formatBytes(it.file.size)} · {it.img.naturalWidth}×{it.img.naturalHeight}
-                          </span>
+                          <p className="text-xs font-mono font-medium text-foreground truncate" title={it.file.name}>
+                            {it.file.name}
+                          </p>
+                          <p className="text-[11px] font-mono text-muted-foreground">
+                            {formatBytes(it.file.size)} · {displayW}×{displayH}
+                            {it.rotateDeg !== 0 ? ` · ${it.rotateDeg}°` : ''}
+                          </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button type="button" aria-label={`Move ${it.file.name} up`} onClick={() => moveItem(i, -1)} disabled={i === 0} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
-                          <ArrowUp className="w-4 h-4" />
-                        </button>
-                        <button type="button" aria-label={`Move ${it.file.name} down`} onClick={() => moveItem(i, 1)} disabled={i === items.length - 1} className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary disabled:opacity-30">
-                          <ArrowDown className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${it.file.name}`}
-                          onClick={() => removeItem(i)}
-                          className="w-10 h-10 inline-flex items-center justify-center rounded hover:bg-secondary text-destructive"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+
+                      <div className="flex items-center gap-1 shrink-0 ml-auto">
+                        <ActionTooltip label="Rotate 90°">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Rotate ${it.file.name} 90 degrees`}
+                            disabled={isProcessing}
+                            onClick={() => rotateItem(idx)}
+                            className="min-h-[44px] min-w-[44px]"
+                          >
+                            <RotateCw className="w-4 h-4" />
+                          </Button>
+                        </ActionTooltip>
+                        <ActionTooltip label="Move up">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Move ${it.file.name} up`}
+                            disabled={isProcessing || idx === 0}
+                            onClick={() => moveItem(idx, -1)}
+                            className="min-h-[44px] min-w-[44px]"
+                          >
+                            <ArrowUp className="w-4 h-4" />
+                          </Button>
+                        </ActionTooltip>
+                        <ActionTooltip label="Move down">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Move ${it.file.name} down`}
+                            disabled={isProcessing || idx === items.length - 1}
+                            onClick={() => moveItem(idx, 1)}
+                            className="min-h-[44px] min-w-[44px]"
+                          >
+                            <ArrowDown className="w-4 h-4" />
+                          </Button>
+                        </ActionTooltip>
                       </div>
-                    </div>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {/* Live Canvas Preview */}
+              <div className="space-y-1.5 pt-2 border-t border-border/70">
+                <span className="text-[11px] font-mono text-muted-foreground block">
+                  Live canvas preview ({direction})
+                </span>
+                <div className="rounded-md bg-secondary/40 p-3 flex justify-center">
+                  <canvas
+                    ref={combineCanvasRef}
+                    aria-label="Combined arrangement live preview"
+                    className="max-h-[240px] max-w-full w-auto h-auto rounded border border-border/60"
+                  />
+                </div>
+              </div>
+
+              {/* Combine Controls */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pt-2 border-t border-border/70">
+                <div className="inline-flex rounded-md border border-border bg-background p-0.5 w-fit">
+                  {(['horizontal', 'vertical'] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      aria-pressed={direction === d}
+                      onClick={() => {
+                        clearCombineResult();
+                        setDirection(d);
+                      }}
+                      className={`min-h-[40px] px-3 text-xs font-mono rounded-sm capitalize ${
+                        direction === d
+                          ? 'bg-primary text-primary-foreground font-semibold'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {d}
+                    </button>
                   ))}
                 </div>
 
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-mono text-muted-foreground block">
-                    Live canvas preview ({direction})
+                <div className="flex items-center gap-2 text-xs font-mono">
+                  <span className="text-muted-foreground shrink-0">
+                    Gap: {gapPct}%{computedGapPx > 0 ? ` (${computedGapPx}px)` : ''}
                   </span>
-                  <div className="rounded-md border border-border bg-secondary/40 p-3 flex justify-center">
-                    <canvas
-                      ref={combineCanvasRef}
-                      aria-label="Combined arrangement live preview"
-                      className="max-h-[220px] max-w-full w-auto h-auto rounded border border-border/60"
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-              <div className="inline-flex rounded-md border border-border bg-background p-0.5 w-fit">
-                {(['horizontal', 'vertical'] as const).map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    aria-pressed={direction === d}
-                    onClick={() => {
+                  <input
+                    type="range"
+                    min={0}
+                    max={10}
+                    step={0.5}
+                    value={gapPct}
+                    aria-label="Gap percentage between images"
+                    onChange={(e) => {
                       clearCombineResult();
-                      setDirection(d);
+                      setGapPct(parseFloat(e.target.value));
                     }}
-                    className={`min-h-[40px] px-3 text-xs font-mono rounded-sm capitalize ${
-                      direction === d ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground'
-                    }`}
+                    className="w-full accent-lime-600 cursor-pointer"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <input
+                    type="color"
+                    aria-label="Background fill color"
+                    value={bgColor}
+                    onChange={(e) => {
+                      clearCombineResult();
+                      setBgColor(e.target.value);
+                    }}
+                    className="h-11 w-11 border border-border rounded cursor-pointer"
+                  />
+                  <select
+                    aria-label="Output format"
+                    value={outputMime}
+                    onChange={(e) => {
+                      clearCombineResult();
+                      setOutputMime(e.target.value as ImageOutputMime);
+                    }}
+                    className="h-11 px-2.5 text-xs font-mono bg-background border border-border rounded-md cursor-pointer"
                   >
-                    {d}
-                  </button>
-                ))}
+                    <option value="image/jpeg">JPG</option>
+                    <option value="image/png">PNG</option>
+                    <option value="image/webp">WEBP</option>
+                  </select>
+                  <Button
+                    type="button"
+                    disabled={isProcessing || items.length < 2}
+                    onClick={handleCombine}
+                    className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+                  >
+                    {isProcessing ? 'Combining...' : 'Combine Images'}
+                  </Button>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2 text-xs font-mono">
-                <span className="text-muted-foreground shrink-0">
-                  Gap: {gapPct}%
-                  {items.length > 0 && gapPct > 0
-                    ? ` (${Math.round(
-                        ((direction === 'horizontal'
-                          ? Math.max(...items.map((i) => i.img.naturalHeight))
-                          : Math.max(...items.map((i) => i.img.naturalWidth))) *
-                          gapPct) /
-                          100
-                      )}px)`
-                    : ''}
+              {/* Unboxed Inline Summary */}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pt-2.5 border-t border-border/70 text-xs font-mono text-muted-foreground">
+                <span>
+                  <strong className="text-foreground">{items.length}</strong>{' '}
+                  {items.length === 1 ? 'image' : 'images'}
                 </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={10}
-                  step={0.5}
-                  value={gapPct}
-                  aria-label="Gap percentage between images"
-                  onChange={(e) => {
-                    clearCombineResult();
-                    setGapPct(parseFloat(e.target.value));
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <input
-                  type="color"
-                  aria-label="Background fill color"
-                  value={bgColor}
-                  onChange={(e) => {
-                    clearCombineResult();
-                    setBgColor(e.target.value);
-                  }}
-                  className="h-10 w-10 border border-border rounded cursor-pointer"
-                />
-                <select
-                  value={outputMime}
-                  onChange={(e) => {
-                    clearCombineResult();
-                    setOutputMime(e.target.value as ImageOutputMime);
-                  }}
-                  className="h-10 px-2.5 text-xs font-mono bg-background border border-border rounded-md cursor-pointer"
-                >
-                  <option value="image/jpeg">JPG</option>
-                  <option value="image/png">PNG</option>
-                  <option value="image/webp">WEBP</option>
-                </select>
-                <Button
-                  type="button"
-                  disabled={isProcessing || items.length < 2}
-                  onClick={handleCombine}
-                  className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-                >
-                  {isProcessing ? 'Combining...' : 'Combine Images'}
-                </Button>
+                <span>Layout: {direction === 'horizontal' ? 'Side-by-side' : 'Stacked'}</span>
+                <span>
+                  Est. output:{' '}
+                  <strong className="text-foreground">
+                    {combineEstDims ? `${combineEstDims.w}×${combineEstDims.h}` : '—'}
+                  </strong>
+                </span>
+                <span>Format: {formatExtForMime(outputMime).toUpperCase()}</span>
               </div>
             </div>
+          )}
 
-            {items.length > 0 && (
-              <EstimatePanel
-                items={[
-                  { label: 'Images', value: `${items.length}` },
-                  { label: 'Layout', value: direction === 'horizontal' ? 'Side-by-side' : 'Stacked' },
-                  { label: 'Est. output', value: combineEstDims ? `${combineEstDims.w}×${combineEstDims.h}` : '—' },
-                  { label: 'Format', value: formatExtForMime(outputMime).toUpperCase() },
-                ]}
-              />
-            )}
-          </div>
-
-          {combinedBlob && combinedUrl && (
+          {items.length > 0 && combinedBlob && combinedUrl && (
             <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
               <ToolResultHeader
                 formatLabel={`${combinedMeta.ext.toUpperCase()} · ${combinedMeta.w}×${combinedMeta.h}`}
@@ -543,7 +749,11 @@ const ImageCombineSplitTool = () => {
                 onReset={clearCombineAll}
               />
               <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-                <img src={combinedUrl} alt="Combined output" className="max-h-[280px] w-auto rounded border border-border" />
+                <img
+                  src={combinedUrl}
+                  alt="Combined output"
+                  className="max-h-[280px] w-auto rounded border border-border"
+                />
               </div>
               <div className="flex justify-end">
                 <Button
@@ -575,7 +785,10 @@ const ImageCombineSplitTool = () => {
                 fileName={splitFile.name}
                 metaText={`${formatBytes(splitFile.size)} · ${splitDims.w}×${splitDims.h}`}
                 onReset={() => {
-                  if (splitPreviewUrl) URL.revokeObjectURL(splitPreviewUrl);
+                  if (splitPreviewUrlRef.current) {
+                    URL.revokeObjectURL(splitPreviewUrlRef.current);
+                    splitPreviewUrlRef.current = '';
+                  }
                   clearSplitTiles();
                   setSplitPreviewUrl('');
                   setSplitFile(null);
@@ -584,10 +797,15 @@ const ImageCombineSplitTool = () => {
                 onFileSelected={handleSplitFileSelected}
               />
 
+              {/* Live Grid-Cut Lines Overlay on Split Preview */}
               {splitPreviewUrl && (
                 <div className="flex justify-center bg-secondary/40 rounded-md p-3">
                   <div className="relative inline-block max-w-full overflow-hidden rounded border border-border">
-                    <img src={splitPreviewUrl} alt="Split grid preview" className="max-h-[280px] max-w-full w-auto block" />
+                    <img
+                      src={splitPreviewUrl}
+                      alt="Split grid preview"
+                      className="max-h-[300px] max-w-full w-auto block"
+                    />
                     <div
                       aria-hidden="true"
                       className="absolute inset-0 grid pointer-events-none"
@@ -599,9 +817,9 @@ const ImageCombineSplitTool = () => {
                       {Array.from({ length: totalTiles }).map((_, idx) => (
                         <div
                           key={idx}
-                          className="border border-primary/90 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.35)] flex items-center justify-center"
+                          className="border border-dashed border-white/95 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.45)] flex items-center justify-center"
                         >
-                          <span className="text-[10px] font-mono font-semibold px-1 rounded bg-black/55 text-white">
+                          <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-black/65 text-white">
                             {idx + 1}
                           </span>
                         </div>
@@ -611,22 +829,30 @@ const ImageCombineSplitTool = () => {
                 </div>
               )}
 
-              <EstimatePanel
-                items={[
-                  { label: 'Source', value: `${splitDims.w}×${splitDims.h}` },
-                  { label: 'Grid', value: `${rows} × ${cols}` },
-                  {
-                    label: 'Tile size',
-                    value: `${Math.max(1, Math.floor(splitDims.w / cols))}×${Math.max(1, Math.floor(splitDims.h / rows))}`,
-                  },
-                  { label: 'Output', value: `${totalTiles} PNG${totalTiles > 1 ? 's + ZIP' : ''}` },
-                ]}
-              />
+              {/* Unboxed Split Summary */}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+                <span>
+                  Source: <strong className="text-foreground">{splitDims.w}×{splitDims.h}</strong>
+                </span>
+                <span>
+                  Grid: <strong className="text-foreground">{rows} × {cols}</strong>
+                </span>
+                <span>
+                  Tile size:{' '}
+                  <strong className="text-foreground">
+                    {Math.max(1, Math.floor(splitDims.w / cols))}×{Math.max(1, Math.floor(splitDims.h / rows))}
+                  </strong>
+                </span>
+                <span>{totalTiles} PNG{totalTiles > 1 ? 's + ZIP' : ''}</span>
+              </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
                 <div className="space-y-1">
-                  <label className="text-xs font-mono text-muted-foreground block">Rows (1–6)</label>
+                  <label htmlFor="split-rows" className="text-xs font-mono text-muted-foreground block">
+                    Rows (1–6)
+                  </label>
                   <input
+                    id="split-rows"
                     type="number"
                     min={1}
                     max={6}
@@ -639,8 +865,11 @@ const ImageCombineSplitTool = () => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-mono text-muted-foreground block">Columns (1–6)</label>
+                  <label htmlFor="split-cols" className="text-xs font-mono text-muted-foreground block">
+                    Columns (1–6)
+                  </label>
                   <input
+                    id="split-cols"
                     type="number"
                     min={1}
                     max={6}
@@ -658,7 +887,9 @@ const ImageCombineSplitTool = () => {
                   onClick={handleSplit}
                   className="col-span-2 sm:col-span-1 min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
                 >
-                  {isProcessing ? 'Splitting...' : `Split into ${totalTiles} ${totalTiles === 1 ? 'Tile' : 'Tiles'}`}
+                  {isProcessing
+                    ? 'Splitting...'
+                    : `Split into ${totalTiles} ${totalTiles === 1 ? 'Tile' : 'Tiles'}`}
                 </Button>
               </div>
 
@@ -672,7 +903,7 @@ const ImageCombineSplitTool = () => {
                       type="button"
                       disabled={isZipping}
                       onClick={handleDownloadAllZip}
-                      className="min-h-[40px] bg-foreground text-background hover:opacity-90 text-xs"
+                      className="min-h-[44px] bg-foreground text-background hover:opacity-90 text-xs"
                     >
                       <Download className="w-3.5 h-3.5 mr-1.5" />
                       {isZipping ? 'Packing ZIP...' : `Download all (${tiles.length} PNGs as ZIP)`}
@@ -680,14 +911,20 @@ const ImageCombineSplitTool = () => {
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                     {tiles.map((t) => (
-                      <div key={t.index} className="border border-border rounded-md p-2 bg-background space-y-2 text-center">
-                        <img src={t.url} alt={`Tile ${t.index}`} className="w-full h-24 object-contain rounded" />
+                      <div key={t.index} className="space-y-2 text-center">
+                        <img
+                          src={t.url}
+                          alt={`Tile ${t.index}`}
+                          className="w-full h-24 object-contain rounded border border-border bg-background"
+                        />
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="w-full text-xs"
-                          onClick={() => downloadBlob(t.blob, `${stripExtension(splitFile.name)}_tile_${t.index}.png`)}
+                          className="w-full min-h-[44px] text-xs"
+                          onClick={() =>
+                            downloadBlob(t.blob, `${stripExtension(splitFile.name)}_tile_${t.index}.png`)
+                          }
                         >
                           <Download className="w-3 h-3 mr-1" />
                           Tile {t.index}

@@ -644,3 +644,78 @@ export function renderEnhancedImage(
 
   return canvas;
 }
+
+export interface CombineImageDimensionInput {
+  width: number;
+  height: number;
+  rotateDeg?: 0 | 90 | 180 | 270;
+}
+
+export interface CombinedImageLayout {
+  fullW: number;
+  fullH: number;
+  gapPx: number;
+  placements: Array<{
+    width: number;
+    height: number;
+    x: number;
+    y: number;
+    rotateDeg: 0 | 90 | 180 | 270;
+  }>;
+}
+
+/**
+ * Computes full-resolution stitched canvas bounds and per-image center placements
+ * accounting for per-image 90-degree rotations and gap percentage.
+ */
+export function computeCombinedImageLayout(
+  items: CombineImageDimensionInput[],
+  direction: 'horizontal' | 'vertical',
+  gapPct: number
+): CombinedImageLayout {
+  if (items.length === 0) {
+    return { fullW: 0, fullH: 0, gapPx: 0, placements: [] };
+  }
+
+  const oriented = items.map((it) => {
+    const rot = ((((it.rotateDeg ?? 0) % 360) + 360) % 360) as 0 | 90 | 180 | 270;
+    const swapped = rot === 90 || rot === 270;
+    return {
+      width: swapped ? it.height : it.width,
+      height: swapped ? it.width : it.height,
+      rotateDeg: rot,
+    };
+  });
+
+  const baseCross =
+    direction === 'horizontal'
+      ? Math.max(...oriented.map((i) => i.height))
+      : Math.max(...oriented.map((i) => i.width));
+  const gapPx = Math.round((baseCross * Math.max(0, gapPct)) / 100);
+  const totalGap = gapPx * Math.max(0, oriented.length - 1);
+
+  const fullW =
+    direction === 'horizontal'
+      ? oriented.reduce((sum, i) => sum + i.width, 0) + totalGap
+      : Math.max(...oriented.map((i) => i.width));
+  const fullH =
+    direction === 'vertical'
+      ? oriented.reduce((sum, i) => sum + i.height, 0) + totalGap
+      : Math.max(...oriented.map((i) => i.height));
+
+  let cursor = 0;
+  const placements = oriented.map((item) => {
+    if (direction === 'horizontal') {
+      const y = (fullH - item.height) / 2;
+      const placed = { ...item, x: cursor, y };
+      cursor += item.width + gapPx;
+      return placed;
+    }
+    const x = (fullW - item.width) / 2;
+    const placed = { ...item, x, y: cursor };
+    cursor += item.height + gapPx;
+    return placed;
+  });
+
+  return { fullW, fullH, gapPx, placements };
+}
