@@ -139,8 +139,8 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [snapshot, setSnapshot] = useState<ToolOutputSnapshot<TMeta> | null>(null);
-  const [currentKey, setCurrentKey] = useState<string>('');
-  const prevSyncedKeyRef = useRef<string>('');
+  const [currentKey, setCurrentKey] = useState<string | null>(null);
+  const prevSyncedKeyRef = useRef<string | null>(null);
   const runIdRef = useRef(0);
 
   const clearResult = useCallback(() => {
@@ -167,14 +167,14 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
   }, []);
 
   const syncSettingsKey = useCallback((nextKey: string) => {
-    if (prevSyncedKeyRef.current && prevSyncedKeyRef.current !== nextKey) {
+    if (prevSyncedKeyRef.current !== null && prevSyncedKeyRef.current !== nextKey) {
       setError('');
     }
     prevSyncedKeyRef.current = nextKey;
     setCurrentKey(nextKey);
   }, []);
 
-  const isStale = Boolean(snapshot && currentKey && snapshot.settingsKey !== currentKey);
+  const isStale = Boolean(snapshot && currentKey !== null && snapshot.settingsKey !== currentKey);
 
   const runJob = useCallback(
     async ({

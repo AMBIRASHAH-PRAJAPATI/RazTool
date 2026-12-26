@@ -8,6 +8,7 @@ import {
   computeTextChanges,
   normalizeCompareText,
 } from '../src/lib/pdfCompareUtils.ts';
+import { suggestMergeResolutionId } from '../src/lib/videoUtils.ts';
 import {
   AUDIO_FORMAT_META,
   buildAtempoChain,
@@ -27,6 +28,7 @@ import {
   moveArrayItem,
   parsePageRanges,
   removePositionsByRange,
+  resolveOptionalPageRange,
   resolvePdfPageScope,
   swapArrayItems,
   undoReorderStep,
@@ -1151,4 +1153,32 @@ test('Phase 3 Compare PDF helpers handle line/word diff, ignore options, unequal
   const txtReport = buildPdfDiffReport(perPageFiltered, 'txt', 'draft-v1.pdf', 'draft-v2.pdf');
   assert.ok(txtReport.includes('PDF TEXT COMPARISON REPORT'));
   assert.ok(txtReport.includes('+ Revised section text'));
+});
+
+test('Batch 1 video merger smart resolution matches largest input capped at 720p', () => {
+  assert.equal(suggestMergeResolutionId([]), '720p');
+  assert.equal(
+    suggestMergeResolutionId([{ width: 640, height: 360 }, { width: 854, height: 480 }]),
+    '480p'
+  );
+  assert.equal(
+    suggestMergeResolutionId([{ width: 640, height: 360 }, { width: 1920, height: 1080 }]),
+    '720p'
+  );
+  assert.equal(
+    suggestMergeResolutionId([{ width: 720, height: 1280 }, { width: 640, height: 360 }]),
+    'vertical'
+  );
+  assert.equal(suggestMergeResolutionId([{ width: 1080, height: 1080 }]), 'square');
+});
+
+test('Batch 1 optional PDF merge range helper resolves blank and custom ranges safely', () => {
+  assert.deepEqual(resolveOptionalPageRange('', 4), { pages: [1, 2, 3, 4] });
+  assert.deepEqual(resolveOptionalPageRange('   ', 3), { pages: [1, 2, 3] });
+  assert.deepEqual(resolveOptionalPageRange('1-2, 4', 5), { pages: [1, 2, 4] });
+  const bad = resolveOptionalPageRange('2-8', 5);
+  assert.ok(bad.error && bad.error.includes('out of bounds'));
+
+  const jobSrc = readFileSync(resolve(CLIENT_ROOT, 'src/lib/useToolJob.ts'), 'utf8');
+  assert.ok(jobSrc.includes('currentKey !== null'), 'Empty settingsKey must still mark prior snapshot stale');
 });

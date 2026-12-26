@@ -88,8 +88,8 @@ function LegalPage() {
               <div key={category} className="border border-border rounded-lg bg-card p-4 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-foreground">{getCategoryLabel(category)}</h3>
-                  <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-accent text-accent-foreground border border-foreground/15 shrink-0">
-                    In browser · {tools.length}
+                  <span className="text-xs font-mono text-muted-foreground shrink-0">
+                    {tools.length} tools
                   </span>
                 </div>
                 <ul className="space-y-1 text-xs text-muted-foreground">

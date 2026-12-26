@@ -1,4 +1,4 @@
-import { MAX_MEDIA_FILE_BYTES, getFileExtension } from './audioUtils';
+import { MAX_MEDIA_FILE_BYTES, getFileExtension } from './audioUtils.ts';
 
 export type VideoOutputFormat = 'mp4' | 'webm' | 'mov';
 
@@ -60,4 +60,49 @@ export function getVideoCodecArgs(
 
 export function getVideoExtension(filename: string): string {
   return getFileExtension(filename, 'mp4');
+}
+
+export interface VideoMergeResolutionPreset {
+  id: '720p' | '480p' | 'vertical' | 'square';
+  label: string;
+  w: number;
+  h: number;
+}
+
+export const VIDEO_MERGE_RESOLUTIONS: VideoMergeResolutionPreset[] = [
+  { id: '720p', label: '1280×720 (16:9 HD)', w: 1280, h: 720 },
+  { id: '480p', label: '854×480 (16:9 SD)', w: 854, h: 480 },
+  { id: 'vertical', label: '720×1280 (9:16 Vertical)', w: 720, h: 1280 },
+  { id: 'square', label: '720×720 (1:1 Square)', w: 720, h: 720 },
+];
+
+/**
+ * Picks the best merge preset matching the largest input clip (capped at 720p)
+ * so small or portrait clips are not needlessly upscaled or letterboxed.
+ */
+export function suggestMergeResolutionId(
+  clips: Array<{ width?: number; height?: number }>
+): VideoMergeResolutionPreset['id'] {
+  const sized = clips.filter(
+    (c): c is { width: number; height: number } =>
+      typeof c.width === 'number' &&
+      c.width > 0 &&
+      typeof c.height === 'number' &&
+      c.height > 0
+  );
+  if (sized.length === 0) return '720p';
+
+  let largest = sized[0];
+  for (let i = 1; i < sized.length; i++) {
+    if (sized[i].width * sized[i].height > largest.width * largest.height) {
+      largest = sized[i];
+    }
+  }
+
+  if (largest.height > largest.width * 1.15) return 'vertical';
+  if (Math.abs(largest.width - largest.height) <= Math.max(largest.width, largest.height) * 0.15) {
+    return 'square';
+  }
+  if (largest.width <= 960 && largest.height <= 540) return '480p';
+  return '720p';
 }
