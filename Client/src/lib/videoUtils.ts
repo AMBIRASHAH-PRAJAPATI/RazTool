@@ -32,6 +32,32 @@ export function makeEven(value: number): number {
   return Math.max(2, even);
 }
 
+export interface VideoCropRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Clamps and snaps video crop coordinates to even dimensions inside source bounds. */
+export function clampVideoCropRect(
+  crop: VideoCropRect,
+  mediaWidth: number,
+  mediaHeight: number,
+  minSize = 32
+): VideoCropRect {
+  const maxW = makeEven(Math.max(2, mediaWidth));
+  const maxH = makeEven(Math.max(2, mediaHeight));
+  const minW = Math.min(maxW, makeEven(Math.max(2, minSize)));
+  const minH = Math.min(maxH, makeEven(Math.max(2, minSize)));
+
+  const w = Math.max(minW, Math.min(maxW, makeEven(crop.w)));
+  const h = Math.max(minH, Math.min(maxH, makeEven(crop.h)));
+  const x = Math.max(0, Math.min(maxW - w, makeEven(crop.x)));
+  const y = Math.max(0, Math.min(maxH - h, makeEven(crop.y)));
+  return { x, y, w, h };
+}
+
 export function getVideoCodecArgs(
   format: VideoOutputFormat,
   crf = 23,

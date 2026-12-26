@@ -8,7 +8,14 @@ import {
   computeTextChanges,
   normalizeCompareText,
 } from '../src/lib/pdfCompareUtils.ts';
-import { suggestMergeResolutionId } from '../src/lib/videoUtils.ts';
+import { clampVideoCropRect, suggestMergeResolutionId } from '../src/lib/videoUtils.ts';
+import {
+  clampWatermarkFontPt,
+  clampWatermarkFontPx,
+  clampWatermarkPct,
+  computeWatermarkTileGrid,
+  snapWatermarkAngle,
+} from '../src/lib/watermarkUtils.ts';
 import {
   AUDIO_FORMAT_META,
   buildAtempoChain,
@@ -1231,4 +1238,36 @@ test('computeCombinedImageLayout swaps dimensions on 90-degree rotation and comp
   assert.equal(vert.fullH, 160);
   assert.equal(vert.placements[0].x, 35);
   assert.equal(vert.placements[1].y, 100);
+});
+
+test('clampVideoCropRect enforces even coordinates inside video frame bounds', () => {
+  const vertical = clampVideoCropRect({ x: 219, y: 3, w: 203, h: 360 }, 640, 360);
+  assert.deepEqual(vertical, { x: 218, y: 0, w: 202, h: 360 });
+  assert.equal(vertical.x % 2, 0);
+  assert.equal(vertical.y % 2, 0);
+  assert.equal(vertical.w % 2, 0);
+  assert.equal(vertical.h % 2, 0);
+
+  const clampedRight = clampVideoCropRect({ x: 500, y: 200, w: 400, h: 300 }, 640, 360);
+  assert.deepEqual(clampedRight, { x: 240, y: 60, w: 400, h: 300 });
+});
+
+test('watermarkUtils snap angles and compute safe non-clipping tiled grid centers', () => {
+  assert.equal(snapWatermarkAngle(42), 45);
+  assert.equal(snapWatermarkAngle(-93), -90);
+  assert.equal(snapWatermarkAngle(2, false), 0);
+  assert.equal(snapWatermarkAngle(18, false), 18);
+  assert.equal(snapWatermarkAngle(18, true), 15);
+  assert.equal(clampWatermarkPct(120, 8, 92), 92);
+  assert.equal(clampWatermarkFontPx(2500), 2500);
+  assert.equal(clampWatermarkFontPx(9999), 5000);
+  assert.equal(clampWatermarkFontPt(2), 4);
+  assert.equal(clampWatermarkFontPt(400), 400);
+
+  const grid = computeWatermarkTileGrid(595, 842, 160, 32, 35);
+  assert.ok(grid.cols >= 2 && grid.rows >= 2);
+  for (const pt of grid.points) {
+    assert.ok(pt.xPct > 10 && pt.xPct < 90, `xPct ${pt.xPct} too close to page edge`);
+    assert.ok(pt.yPct > 10 && pt.yPct < 90, `yPct ${pt.yPct} too close to page edge`);
+  }
 });

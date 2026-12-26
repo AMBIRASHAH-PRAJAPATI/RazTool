@@ -117,6 +117,14 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
   const handleMetadata = () => {
     const el = videoRef.current;
     if (!el || !sourceFile || !previewUrlMgr.url) return;
+    // Nudge past frame 0 when overlay hides native controls so a paused frame always renders.
+    if (renderPreviewOverlay && el.paused && el.currentTime === 0 && Number.isFinite(el.duration) && el.duration > 0.1) {
+      try {
+        el.currentTime = Math.min(0.1, el.duration * 0.05);
+      } catch {
+        // Ignore seek restrictions on streams that block initial seek.
+      }
+    }
     const loaded: LoadedVideoMeta = {
       file: sourceFile,
       previewUrl: previewUrlMgr.url,
@@ -216,7 +224,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
             onFileSelected={handleFileSelected}
           />
 
-          <div className="flex justify-center bg-black rounded-md overflow-hidden">
+          <div className={`flex justify-center bg-black rounded-md ${renderPreviewOverlay ? 'p-3' : 'overflow-hidden'}`}>
             <div className="relative inline-flex max-w-full">
               <video
                 ref={videoRef}
@@ -299,12 +307,13 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
             onReset={handleReset}
           />
           {outputIsLarger && sourceFile && (
-            <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 flex items-center gap-2 text-xs font-medium text-amber-900 dark:text-amber-200">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
+            <p className="inline-flex items-start gap-2 text-xs font-mono font-medium text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
-                Output ({formatBytes(job.snapshot.size)}) is larger than your original ({formatBytes(sourceFile.size)}) due to container/re-encoding settings.
+                Output ({formatBytes(job.snapshot.size)}) is larger than your original (
+                {formatBytes(sourceFile.size)}) due to container and re-encoding settings.
               </span>
-            </div>
+            </p>
           )}
           <div className="flex justify-center bg-black rounded-md overflow-hidden">
             <video controls playsInline src={job.snapshot.url} className="w-auto max-w-full max-h-[340px]" />

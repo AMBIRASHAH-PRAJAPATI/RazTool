@@ -6,8 +6,6 @@ import {
   ArrowLeftRight,
   ArrowUpDown,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Columns2,
   Copy,
   Download,
@@ -20,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { ItemPageNavigator } from './PdfPreviewBar';
 import {
   MediaDropzone,
   ProcessingStatusBar,
@@ -823,8 +822,6 @@ const ComparePdfTool: React.FC = () => {
                   activeSection.removedCount,
                   unitLabel
                 );
-                const hasPrev = clampedIdx > 0;
-                const hasNext = clampedIdx < totalSections - 1;
 
                 return (
                   <>
@@ -839,39 +836,13 @@ const ComparePdfTool: React.FC = () => {
                       </div>
 
                       {totalSections > 1 && (
-                        <div className="inline-flex items-center gap-1.5 shrink-0">
-                          <ActionTooltip label="Previous page">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              aria-label="Previous page"
-                              disabled={!hasPrev}
-                              onClick={() => setActiveSectionIdx((i) => Math.max(0, i - 1))}
-                              className="h-9 w-9 p-0"
-                            >
-                              <ChevronLeft className="w-4 h-4" />
-                            </Button>
-                          </ActionTooltip>
-                          <span className="text-xs font-mono text-muted-foreground px-1">
-                            {clampedIdx + 1} / {totalSections}
-                          </span>
-                          <ActionTooltip label="Next page">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              aria-label="Next page"
-                              disabled={!hasNext}
-                              onClick={() =>
-                                setActiveSectionIdx((i) => Math.min(totalSections - 1, i + 1))
-                              }
-                              className="h-9 w-9 p-0"
-                            >
-                              <ChevronRight className="w-4 h-4" />
-                            </Button>
-                          </ActionTooltip>
-                        </div>
+                        <ItemPageNavigator
+                          current={clampedIdx + 1}
+                          total={totalSections}
+                          prevLabel="Previous page"
+                          nextLabel="Next page"
+                          onChange={(next) => setActiveSectionIdx(next - 1)}
+                        />
                       )}
                     </div>
 
