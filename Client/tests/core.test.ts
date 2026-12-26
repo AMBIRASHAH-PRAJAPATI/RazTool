@@ -3,6 +3,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import {
+  buildPdfDiffReport,
+  comparePdfPages,
+  computeTextChanges,
+  normalizeCompareText,
+} from '../src/lib/pdfCompareUtils.ts';
+import {
   AUDIO_FORMAT_META,
   buildAtempoChain,
   formatTimeSeconds,
@@ -403,7 +409,7 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
 });
 
 test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 65);
+  assert.equal(MEDIA_TOOLS.length, 66);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -1064,4 +1070,85 @@ test('Phase 3 Redact PDF utilities normalize boxes, clamp moves, map pixels, and
   assert.ok(hits[0].xPct > 20 && hits[0].xPct < 24);
   assert.ok(hits[0].wPct > 11 && hits[0].wPct < 14);
   assert.ok(hits[0].yPct > 10 && hits[0].yPct < 14);
+});
+
+test('Phase 3 Compare PDF helpers handle line/word diff, ignore options, unequal pages, and reports', async () => {
+  assert.equal(normalizeCompareText('  Hello   world \r\n\n  Next line  ', true), 'Hello world\nNext line');
+
+  const lineChanges = await computeTextChanges(
+    'Clause 1\nOld payment term\nClause 3',
+    'Clause 1\nNew payment term\nClause 3',
+    { granularity: 'line', ignoreCase: false, ignoreWhitespace: true }
+  );
+  assert.ok(lineChanges.some((c) => c.removed && c.value.includes('Old payment term')));
+  assert.ok(lineChanges.some((c) => c.added && c.value.includes('New payment term')));
+
+  const caseIgnored = await computeTextChanges('Hello World', 'hello   world', {
+    granularity: 'line',
+    ignoreCase: true,
+    ignoreWhitespace: true,
+  });
+  assert.ok(caseIgnored.every((c) => !c.added && !c.removed));
+
+  const wordDiff = await computeTextChanges('Total due is $100 today.', 'Total due is $250 today.', {
+    granularity: 'word',
+    ignoreCase: false,
+    ignoreWhitespace: false,
+  });
+  assert.ok(wordDiff.some((c) => c.removed && c.value.includes('100')));
+  assert.ok(wordDiff.some((c) => c.added && c.value.includes('250')));
+
+  const pagesA = [
+    { pageNum: 1, text: 'Header line\nSame content' },
+    { pageNum: 2, text: 'Original section text' },
+  ];
+  const pagesB = [
+    { pageNum: 1, text: 'Header line\nSame content' },
+    { pageNum: 2, text: 'Revised section text' },
+    { pageNum: 3, text: 'Added appendix page' },
+  ];
+
+  const perPageAll = await comparePdfPages(pagesA, pagesB, {
+    mode: 'per-page',
+    granularity: 'line',
+    ignoreCase: false,
+    ignoreWhitespace: true,
+    onlyChangedPages: false,
+  });
+  assert.equal(perPageAll.identical, false);
+  assert.equal(perPageAll.comparedUnits, 3);
+  assert.equal(perPageAll.changedUnits, 2);
+  assert.equal(perPageAll.unchangedUnits, 1);
+  assert.equal(perPageAll.sections[0].status, 'unchanged');
+  assert.equal(perPageAll.sections[1].status, 'modified');
+  assert.equal(perPageAll.sections[2].status, 'added');
+
+  const perPageFiltered = await comparePdfPages(pagesA, pagesB, {
+    mode: 'per-page',
+    granularity: 'line',
+    ignoreCase: false,
+    ignoreWhitespace: true,
+    onlyChangedPages: true,
+  });
+  assert.equal(perPageFiltered.sections.length, 2);
+  assert.equal(perPageFiltered.sections[0].pageNum, 2);
+
+  const wholeDoc = await comparePdfPages(pagesA, pagesB, {
+    mode: 'whole-doc',
+    granularity: 'word',
+    ignoreCase: true,
+    ignoreWhitespace: true,
+    onlyChangedPages: false,
+  });
+  assert.equal(wholeDoc.comparedUnits, 1);
+  assert.equal(wholeDoc.sections[0].label, 'Full Document');
+
+  const mdReport = buildPdfDiffReport(perPageFiltered, 'md', 'draft-v1.pdf', 'draft-v2.pdf');
+  assert.ok(mdReport.includes('# PDF Text Comparison Report'));
+  assert.ok(mdReport.includes('draft-v1.pdf') && mdReport.includes('Added appendix page'));
+  assert.ok(!mdReport.includes('--'));
+
+  const txtReport = buildPdfDiffReport(perPageFiltered, 'txt', 'draft-v1.pdf', 'draft-v2.pdf');
+  assert.ok(txtReport.includes('PDF TEXT COMPARISON REPORT'));
+  assert.ok(txtReport.includes('+ Revised section text'));
 });
