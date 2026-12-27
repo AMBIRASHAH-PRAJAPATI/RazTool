@@ -10,6 +10,75 @@ import {
 } from '@/lib/pdfPageRanges';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 
+interface ItemPageNavigatorProps {
+  current: number;
+  total: number;
+  loading?: boolean;
+  labelPrefix?: string;
+  prevLabel?: string;
+  nextLabel?: string;
+  onChange: (next: number) => void;
+}
+
+/**
+ * Shared Prev / Next item switcher: hides Previous on item 1 and hides Next on the last item.
+ */
+export function ItemPageNavigator({
+  current,
+  total,
+  loading = false,
+  labelPrefix,
+  prevLabel = 'Previous',
+  nextLabel = 'Next',
+  onChange,
+}: ItemPageNavigatorProps) {
+  if (total <= 1) {
+    return (
+      <span className="text-xs font-mono text-muted-foreground">
+        {labelPrefix ? `${labelPrefix} 1 of 1` : '1 / 1'}
+      </span>
+    );
+  }
+
+  return (
+    <div className="inline-flex items-center gap-1.5 shrink-0">
+      {current > 1 && (
+        <ActionTooltip label={prevLabel}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={loading}
+            onClick={() => onChange(Math.max(1, current - 1))}
+            aria-label={prevLabel}
+            className="h-11 w-11 p-0"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </Button>
+        </ActionTooltip>
+      )}
+      <span className="text-xs font-mono text-foreground min-w-[68px] text-center px-1">
+        {labelPrefix ? `${labelPrefix} ${current} / ${total}` : `${current} / ${total}`}
+      </span>
+      {current < total && (
+        <ActionTooltip label={nextLabel}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={loading}
+            onClick={() => onChange(Math.min(total, current + 1))}
+            aria-label={nextLabel}
+            className="h-11 w-11 p-0"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </Button>
+        </ActionTooltip>
+      )}
+    </div>
+  );
+}
+
 interface PdfPageNavigatorProps {
   page: number;
   pageCount: number;
@@ -24,42 +93,16 @@ export function PdfPageNavigator({
   loading = false,
   onChangePage,
 }: PdfPageNavigatorProps) {
-  if (pageCount <= 1) {
-    return (
-      <span className="text-xs font-mono text-muted-foreground">
-        Page 1 of 1
-      </span>
-    );
-  }
-
   return (
-    <div className="inline-flex items-center gap-1.5">
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={loading || page <= 1}
-        onClick={() => onChangePage(Math.max(1, page - 1))}
-        aria-label="Previous PDF page"
-        className="h-9 w-9 p-0"
-      >
-        <ChevronLeft className="w-4 h-4" />
-      </Button>
-      <span className="text-xs font-mono text-foreground min-w-[82px] text-center">
-        Page {page} / {pageCount}
-      </span>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={loading || page >= pageCount}
-        onClick={() => onChangePage(Math.min(pageCount, page + 1))}
-        aria-label="Next PDF page"
-        className="h-9 w-9 p-0"
-      >
-        <ChevronRight className="w-4 h-4" />
-      </Button>
-    </div>
+    <ItemPageNavigator
+      current={page}
+      total={pageCount}
+      loading={loading}
+      labelPrefix="Page"
+      prevLabel="Previous PDF page"
+      nextLabel="Next PDF page"
+      onChange={onChangePage}
+    />
   );
 }
 

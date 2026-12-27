@@ -3,12 +3,28 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import {
+  buildPdfDiffReport,
+  comparePdfPages,
+  computeTextChanges,
+  normalizeCompareText,
+} from '../src/lib/pdfCompareUtils.ts';
+import { clampVideoCropRect, suggestMergeResolutionId } from '../src/lib/videoUtils.ts';
+import {
+  clampWatermarkFontPt,
+  clampWatermarkFontPx,
+  clampWatermarkPct,
+  computeWatermarkTileGrid,
+  snapWatermarkAngle,
+} from '../src/lib/watermarkUtils.ts';
+import {
   AUDIO_FORMAT_META,
   buildAtempoChain,
+  buildAudioConcatFilter,
   formatTimeSeconds,
   getAudioCodecArgs,
   getFileExtension,
 } from '../src/lib/audioUtils.ts';
+import { PDF_MARGIN_PRESETS } from '../src/lib/pdfBuilder.ts';
 import { buildZipBlob, dedupeFilenames } from '../src/lib/zipBuilder.ts';
 import {
   computePerPageBudgetBytes,
@@ -21,6 +37,7 @@ import {
   moveArrayItem,
   parsePageRanges,
   removePositionsByRange,
+  resolveOptionalPageRange,
   resolvePdfPageScope,
   swapArrayItems,
   undoReorderStep,
@@ -33,7 +50,13 @@ import {
   hexToPdfRgb,
   joinPdfTextItems,
 } from '../src/lib/pdfLibHelpers.ts';
-import { applySurfaceSmooth, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
+import {
+  applySurfaceSmooth,
+  computeCombinedImageLayout,
+  computeImageResizePlacement,
+  computeTargetDimensions,
+  IMAGE_RESIZE_PRESETS,
+} from '../src/lib/imageEnhance.ts';
 import { CROP_PRESET_LIST, parseOptionalFormMaxKb } from '../src/lib/formCropPresets.ts';
 import {
   normalizeWinAnsiText,
@@ -62,9 +85,11 @@ import {
 } from '../src/lib/pdfRedactUtils.ts';
 import {
   buildColorKeyAlphaMask,
+  computeTransparentRatio,
   parseHexRgb,
   refineProbabilityMask,
   sampleCornerBackdropColor,
+  samplePixelHexAtRatio,
 } from '../src/lib/backgroundMatte.ts';
 import {
   convertCsvToJson,
@@ -333,6 +358,21 @@ test('backgroundMatte helpers remove edge-connected backdrops while preserving i
   assert.equal(probMask[0], 0);
   assert.equal(probMask[1], 128);
   assert.equal(probMask[2], 255);
+
+  // Eyedropper normalized sampling picks exact pixel hex and skips transparent void
+  const greenPx = new Uint8ClampedArray([
+    0, 0, 0, 0,       255, 0, 0, 255,
+    16, 185, 129, 255, 0, 0, 255, 255,
+  ]);
+  assert.equal(samplePixelHexAtRatio(greenPx, 2, 2, 0, 0), null);
+  assert.equal(samplePixelHexAtRatio(greenPx, 2, 2, 1, 0), '#ff0000');
+  assert.equal(samplePixelHexAtRatio(greenPx, 2, 2, 0, 1), '#10b981');
+
+  // Transparent coverage warning helper
+  const mostlyClear = new Uint8Array(100).fill(0);
+  mostlyClear[0] = 255;
+  assert.equal(computeTransparentRatio(mostlyClear), 0.99);
+  assert.equal(computeTransparentRatio(new Uint8Array(0)), 0);
 });
 
 test('high-intent conversion SEO keywords map to target catalog tools', () => {
@@ -402,8 +442,8 @@ test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB he
   assert.equal(a4AutoLandscape.targetH, 595.28);
 });
 
-test('release-v1.7 P0 gate contracts hold (57 local tools, related trios, G1-G9 invariants)', () => {
-  assert.equal(MEDIA_TOOLS.length, 65);
+test('catalog tool counts, related slugs, and tool safety guards hold', () => {
+  assert.equal(MEDIA_TOOLS.length, 66);
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const phase7Tools = MEDIA_TOOLS.filter((t) => t.phase === 7);
   assert.equal(phase7Tools.length, 16);
@@ -471,7 +511,7 @@ test('pdf page scopes and zero-margin page numbers validate bounds cleanly', () 
   assert.ok(!bySlug.get('video-merger')?.limitations.join(' ').includes('Video only (mute)'));
 });
 
-test('Phase 1 removes YouTube, Instagram, and extension references from Client', () => {
+test('removed social downloaders and extension references stay absent from client sources', () => {
   const routesSrc = readFileSync(resolve(CLIENT_ROOT, 'src/routes.ts'), 'utf8');
   const rrConfigSrc = readFileSync(resolve(CLIENT_ROOT, 'react-router.config.ts'), 'utf8');
   const homeDataSrc = readFileSync(resolve(CLIENT_ROOT, 'src/data/homeData.json'), 'utf8');
@@ -497,7 +537,7 @@ test('Phase 1 removes YouTube, Instagram, and extension references from Client',
   }
 });
 
-test('Phase 2 tool registry, design tokens, layout order, and per-tool copy contracts hold', () => {
+test('tool registry metadata, design tokens, layout order, and copy standards hold', () => {
   const slugSet = new Set(MEDIA_TOOLS.map((t) => t.slug));
   const answers = new Set<string>();
   const jargonRe =
@@ -545,7 +585,7 @@ test('Phase 2 tool registry, design tokens, layout order, and per-tool copy cont
   assert.ok(detailSrc.indexOf('Frequently asked questions') < detailSrc.indexOf('Related tools'));
 });
 
-test('Phase 3 CSV <-> JSON utilities flatten nested objects, reject binary, and block formula injection', async () => {
+test('CSV and JSON utilities flatten nested objects, reject binary files, and block formula injection', async () => {
   assert.equal(sanitizeCsvCell('=CMD()'), "'=CMD()");
   assert.equal(sanitizeCsvCell('+1+1'), "'+1+1");
   assert.equal(sanitizeCsvCell('-2+3'), "'-2+3");
@@ -590,7 +630,7 @@ test('Phase 3 CSV <-> JSON utilities flatten nested objects, reject binary, and 
   assert.equal(validateDataFile(new File(['{}'], 'data.json', { type: 'application/json' }), 'json-to-csv'), null);
 });
 
-test('Phase 3 OCR utilities validate magic signatures and PDF page caps', async () => {
+test('OCR utilities validate magic signatures and enforce PDF page caps', async () => {
   assert.equal(detectMagicSignature(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31])), 'pdf');
   assert.equal(
     detectMagicSignature(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
@@ -627,7 +667,7 @@ test('Phase 3 OCR utilities validate magic signatures and PDF page caps', async 
   assert.ok(resolveOcrPdfPages({ mode: 'custom', selectedPages: [], customText: '8-3' }, 10).error);
 });
 
-test('Phase 3 Protect PDF utilities encrypt lossless PDFs and validate passwords & signatures', async () => {
+test('protectPdfBytes encrypts PDFs losslessly and validates passwords and signatures', async () => {
   const { PDFDocument } = await import('pdf-lib');
   const doc = await PDFDocument.create();
   doc.addPage([300, 300]).drawText('Confidential RazTool PDF');
@@ -684,7 +724,7 @@ test('Phase 3 Protect PDF utilities encrypt lossless PDFs and validate passwords
   assert.ok(await validatePdfForProtection(spoof));
 });
 
-test('Phase 3 Delete & Reorder PDF pages removes ranges cleanly and handles atomic Undo', () => {
+test('removePositionsByRange and reorder history helpers handle bounds and atomic undo', () => {
   const sample = ['p1', 'p2', 'p3', 'p4', 'p5'];
   const deleted = removePositionsByRange(sample, '2, 4-5');
   assert.equal(deleted.error, undefined);
@@ -717,7 +757,7 @@ test('Phase 3 Delete & Reorder PDF pages removes ranges cleanly and handles atom
   assert.equal(u2.past.length, 0);
 });
 
-test('Phase 3 Form Photo & Signature presets enforce valid ratios, pixels, and KB bounds', () => {
+test('form photo crop presets enforce valid ratios, dimensions, and KB bounds', () => {
   const formPresets = CROP_PRESET_LIST.filter((p) => p.group === 'form');
   assert.ok(formPresets.length >= 6);
   for (const preset of formPresets) {
@@ -731,7 +771,7 @@ test('Phase 3 Form Photo & Signature presets enforce valid ratios, pixels, and K
   assert.ok(parseOptionalFormMaxKb('abc').error);
 });
 
-test('Phase 3 Word to PDF validates DOCX packages, normalizes WinAnsi, and exports selectable PDFs', async () => {
+test('wordToPdf validates DOCX packages, normalizes WinAnsi, and outputs selectable PDFs', async () => {
   const legacyDoc = new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])], 'notes.doc', {
     type: 'application/msword',
   });
@@ -763,7 +803,7 @@ test('Phase 3 Word to PDF validates DOCX packages, normalizes WinAnsi, and expor
   assert.equal(new TextDecoder().decode(pdfOut.bytes.slice(0, 5)), '%PDF-');
 });
 
-test('Phase 3 PDF to Word groups headings, split rows, tables, and strips icon glyphs into valid DOCX', async () => {
+test('pdfToWord groups headings, split rows, and tables while stripping icon glyphs', async () => {
   const blocks = buildPdfWordBlocksFromItems(
     [
       { str: 'Ambirashah Prajapati', transform: [20, 0, 0, 20, 210, 760], width: 170, fontName: 'g_bold' },
@@ -892,7 +932,7 @@ test('Phase 3 PDF to Word groups headings, split rows, tables, and strips icon g
   assert.ok(textView.includes('word/document.xml'), 'DOCX ZIP should contain word/document.xml');
 });
 
-test('Phase 3 Excel to CSV/JSON validates .xlsx, parses multi-sheet workbooks, guards formulas, and zips sheets', async () => {
+test('excelUtils validate XLSX workbooks, parse sheets, guard formulas, and zip exports', async () => {
   assert.match((await validateExcelFile(new File([], 'empty.xlsx'))) || '', /empty/i);
   assert.match(
     (await validateExcelFile(new File(['legacy'], 'old.xls', { type: 'application/vnd.ms-excel' }))) || '',
@@ -1019,7 +1059,7 @@ test('Phase 3 Excel to CSV/JSON validates .xlsx, parses multi-sheet workbooks, g
   assert.ok(zipText.includes('Sales.csv') && zipText.includes('Notes.csv'));
 });
 
-test('Phase 3 Redact PDF utilities normalize boxes, clamp moves, map pixels, and match text spans', () => {
+test('pdfRedactUtils normalize boxes, clamp moves, map pixels, and match text spans', () => {
   // Too-tiny click (<0.6%) must be ignored cleanly
   assert.equal(normalizeRedactionBox(10, 10, 10.2, 10.2, 1, 'tiny'), null);
 
@@ -1064,4 +1104,220 @@ test('Phase 3 Redact PDF utilities normalize boxes, clamp moves, map pixels, and
   assert.ok(hits[0].xPct > 20 && hits[0].xPct < 24);
   assert.ok(hits[0].wPct > 11 && hits[0].wPct < 14);
   assert.ok(hits[0].yPct > 10 && hits[0].yPct < 14);
+});
+
+test('pdfCompareUtils compute line/word diffs, apply ignore options, and build reports', async () => {
+  assert.equal(normalizeCompareText('  Hello   world \r\n\n  Next line  ', true), 'Hello world\nNext line');
+
+  const lineChanges = await computeTextChanges(
+    'Clause 1\nOld payment term\nClause 3',
+    'Clause 1\nNew payment term\nClause 3',
+    { granularity: 'line', ignoreCase: false, ignoreWhitespace: true }
+  );
+  assert.ok(lineChanges.some((c) => c.removed && c.value.includes('Old payment term')));
+  assert.ok(lineChanges.some((c) => c.added && c.value.includes('New payment term')));
+
+  const caseIgnored = await computeTextChanges('Hello World', 'hello   world', {
+    granularity: 'line',
+    ignoreCase: true,
+    ignoreWhitespace: true,
+  });
+  assert.ok(caseIgnored.every((c) => !c.added && !c.removed));
+
+  const wordDiff = await computeTextChanges('Total due is $100 today.', 'Total due is $250 today.', {
+    granularity: 'word',
+    ignoreCase: false,
+    ignoreWhitespace: false,
+  });
+  assert.ok(wordDiff.some((c) => c.removed && c.value.includes('100')));
+  assert.ok(wordDiff.some((c) => c.added && c.value.includes('250')));
+
+  const pagesA = [
+    { pageNum: 1, text: 'Header line\nSame content' },
+    { pageNum: 2, text: 'Original section text' },
+  ];
+  const pagesB = [
+    { pageNum: 1, text: 'Header line\nSame content' },
+    { pageNum: 2, text: 'Revised section text' },
+    { pageNum: 3, text: 'Added appendix page' },
+  ];
+
+  const perPageAll = await comparePdfPages(pagesA, pagesB, {
+    mode: 'per-page',
+    granularity: 'line',
+    ignoreCase: false,
+    ignoreWhitespace: true,
+    onlyChangedPages: false,
+  });
+  assert.equal(perPageAll.identical, false);
+  assert.equal(perPageAll.comparedUnits, 3);
+  assert.equal(perPageAll.changedUnits, 2);
+  assert.equal(perPageAll.unchangedUnits, 1);
+  assert.equal(perPageAll.sections[0].status, 'unchanged');
+  assert.equal(perPageAll.sections[1].status, 'modified');
+  assert.equal(perPageAll.sections[2].status, 'added');
+
+  const perPageFiltered = await comparePdfPages(pagesA, pagesB, {
+    mode: 'per-page',
+    granularity: 'line',
+    ignoreCase: false,
+    ignoreWhitespace: true,
+    onlyChangedPages: true,
+  });
+  assert.equal(perPageFiltered.sections.length, 2);
+  assert.equal(perPageFiltered.sections[0].pageNum, 2);
+
+  const wholeDoc = await comparePdfPages(pagesA, pagesB, {
+    mode: 'whole-doc',
+    granularity: 'word',
+    ignoreCase: true,
+    ignoreWhitespace: true,
+    onlyChangedPages: false,
+  });
+  assert.equal(wholeDoc.comparedUnits, 1);
+  assert.equal(wholeDoc.sections[0].label, 'Full Document');
+
+  const mdReport = buildPdfDiffReport(perPageFiltered, 'md', 'draft-v1.pdf', 'draft-v2.pdf');
+  assert.ok(mdReport.includes('# PDF Text Comparison Report'));
+  assert.ok(mdReport.includes('draft-v1.pdf') && mdReport.includes('Added appendix page'));
+  assert.ok(!mdReport.includes('--'));
+
+  const txtReport = buildPdfDiffReport(perPageFiltered, 'txt', 'draft-v1.pdf', 'draft-v2.pdf');
+  assert.ok(txtReport.includes('PDF TEXT COMPARISON REPORT'));
+  assert.ok(txtReport.includes('+ Revised section text'));
+});
+
+test('suggestMergeResolutionId matches largest clip dimensions up to 720p', () => {
+  assert.equal(suggestMergeResolutionId([]), '720p');
+  assert.equal(
+    suggestMergeResolutionId([{ width: 640, height: 360 }, { width: 854, height: 480 }]),
+    '480p'
+  );
+  assert.equal(
+    suggestMergeResolutionId([{ width: 640, height: 360 }, { width: 1920, height: 1080 }]),
+    '720p'
+  );
+  assert.equal(
+    suggestMergeResolutionId([{ width: 720, height: 1280 }, { width: 640, height: 360 }]),
+    'vertical'
+  );
+  assert.equal(suggestMergeResolutionId([{ width: 1080, height: 1080 }]), 'square');
+});
+
+test('resolveOptionalPageRange handles blank and custom page ranges safely', () => {
+  assert.deepEqual(resolveOptionalPageRange('', 4), { pages: [1, 2, 3, 4] });
+  assert.deepEqual(resolveOptionalPageRange('   ', 3), { pages: [1, 2, 3] });
+  assert.deepEqual(resolveOptionalPageRange('1-2, 4', 5), { pages: [1, 2, 4] });
+  const bad = resolveOptionalPageRange('2-8', 5);
+  assert.ok(bad.error && bad.error.includes('out of bounds'));
+
+  const jobSrc = readFileSync(resolve(CLIENT_ROOT, 'src/lib/useToolJob.ts'), 'utf8');
+  assert.ok(jobSrc.includes('currentKey !== null'), 'Empty settingsKey must still mark prior snapshot stale');
+});
+
+test('buildAudioConcatFilter and PDF_MARGIN_PRESETS produce expected filter strings and margins', () => {
+  const noGap = buildAudioConcatFilter(3, 0);
+  assert.ok(!noGap.includes('apad='));
+  assert.ok(noGap.endsWith('[a0][a1][a2]concat=n=3:v=0:a=1[outa]'));
+
+  const gapped = buildAudioConcatFilter(3, 1.5);
+  assert.ok(gapped.includes('[0:a]') && gapped.includes(',apad=pad_len=66150[a0]'));
+  assert.ok(gapped.includes('[1:a]') && gapped.includes(',apad=pad_len=66150[a1]'));
+  assert.ok(!gapped.includes(',apad=pad_len=66150[a2]'));
+
+  const clampedMax = buildAudioConcatFilter(2, 10);
+  assert.ok(clampedMax.includes(',apad=pad_len=132300[a0]'));
+
+  assert.equal(PDF_MARGIN_PRESETS.none.marginPt, 0);
+  assert.equal(PDF_MARGIN_PRESETS.narrow.marginPt, 12);
+  assert.equal(PDF_MARGIN_PRESETS.normal.marginPt, 24);
+});
+
+test('computeCombinedImageLayout swaps dimensions on 90-degree rotation and computes gaps', () => {
+  const horiz = computeCombinedImageLayout(
+    [
+      { width: 200, height: 100, rotateDeg: 0 },
+      { width: 200, height: 100, rotateDeg: 90 },
+    ],
+    'horizontal',
+    5
+  );
+  // Second image rotated 90 deg becomes 100x200; baseCross = 200 => gap = 10
+  assert.equal(horiz.gapPx, 10);
+  assert.equal(horiz.fullW, 310);
+  assert.equal(horiz.fullH, 200);
+  assert.equal(horiz.placements[0].y, 50);
+  assert.equal(horiz.placements[1].x, 210);
+
+  const vert = computeCombinedImageLayout(
+    [
+      { width: 100, height: 50, rotateDeg: 90 },
+      { width: 120, height: 60, rotateDeg: 0 },
+    ],
+    'vertical',
+    0
+  );
+  assert.equal(vert.fullW, 120);
+  assert.equal(vert.fullH, 160);
+  assert.equal(vert.placements[0].x, 35);
+  assert.equal(vert.placements[1].y, 100);
+});
+
+test('clampVideoCropRect enforces even coordinates inside video frame bounds', () => {
+  const vertical = clampVideoCropRect({ x: 219, y: 3, w: 203, h: 360 }, 640, 360);
+  assert.deepEqual(vertical, { x: 218, y: 0, w: 202, h: 360 });
+  assert.equal(vertical.x % 2, 0);
+  assert.equal(vertical.y % 2, 0);
+  assert.equal(vertical.w % 2, 0);
+  assert.equal(vertical.h % 2, 0);
+
+  const clampedRight = clampVideoCropRect({ x: 500, y: 200, w: 400, h: 300 }, 640, 360);
+  assert.deepEqual(clampedRight, { x: 240, y: 60, w: 400, h: 300 });
+});
+
+test('watermarkUtils snap angles and compute safe non-clipping tiled grid centers', () => {
+  assert.equal(snapWatermarkAngle(42), 45);
+  assert.equal(snapWatermarkAngle(-93), -90);
+  assert.equal(snapWatermarkAngle(2, false), 0);
+  assert.equal(snapWatermarkAngle(18, false), 18);
+  assert.equal(snapWatermarkAngle(18, true), 15);
+  assert.equal(clampWatermarkPct(120, 8, 92), 92);
+  assert.equal(clampWatermarkFontPx(2500), 2500);
+  assert.equal(clampWatermarkFontPx(9999), 5000);
+  assert.equal(clampWatermarkFontPt(2), 4);
+  assert.equal(clampWatermarkFontPt(400), 400);
+
+  const grid = computeWatermarkTileGrid(595, 842, 160, 32, 35);
+  assert.ok(grid.cols >= 2 && grid.rows >= 2);
+  for (const pt of grid.points) {
+    assert.ok(pt.xPct > 10 && pt.xPct < 90, `xPct ${pt.xPct} too close to page edge`);
+    assert.ok(pt.yPct > 10 && pt.yPct < 90, `yPct ${pt.yPct} too close to page edge`);
+  }
+});
+
+test('computeImageResizePlacement computes Fit, Fill, and Stretch geometry accurately', () => {
+  const fit = computeImageResizePlacement(2000, 1000, 1000, 1000, 'contain');
+  assert.equal(fit.drawW, 1000);
+  assert.equal(fit.drawH, 500);
+  assert.equal(fit.drawX, 0);
+  assert.equal(fit.drawY, 250);
+  assert.equal(fit.padPxY, 500);
+  assert.equal(fit.croppedPxX, 0);
+
+  const fill = computeImageResizePlacement(2000, 1000, 1000, 1000, 'cover');
+  assert.equal(fill.drawW, 2000);
+  assert.equal(fill.drawH, 1000);
+  assert.equal(fill.drawX, -500);
+  assert.equal(fill.drawY, 0);
+  assert.equal(fill.croppedPxX, 1000);
+  assert.equal(fill.padPxY, 0);
+
+  const stretch = computeImageResizePlacement(2000, 1000, 1000, 1000, 'stretch');
+  assert.equal(stretch.drawW, 1000);
+  assert.equal(stretch.drawH, 1000);
+  assert.equal(stretch.drawX, 0);
+  assert.equal(stretch.drawY, 0);
+
+  assert.ok(IMAGE_RESIZE_PRESETS.some((p) => p.group === 'social' && p.w === 1080 && p.h === 1080));
+  assert.ok(IMAGE_RESIZE_PRESETS.some((p) => p.group === 'print' && p.detail === '300 DPI'));
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_MEDIA_FILE_BYTES } from './audioUtils';
 import { renderImageToBlob, validateImageFile, type ImageOutputMime } from './imageUtils';
+import { moveArrayItem } from './pdfPageRanges';
 import { buildZipBlob, dedupeFilenames } from './zipBuilder';
 
 export interface BatchQueueItem {
@@ -30,7 +31,7 @@ export function useImageBatch() {
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
   const [completedKey, setCompletedKey] = useState('');
-  const [currentKey, setCurrentKey] = useState('');
+  const [currentKey, setCurrentKey] = useState<string | null>(null);
 
   const itemsRef = useRef<BatchQueueItem[]>([]);
   const resultsRef = useRef<BatchResultItem[]>([]);
@@ -110,6 +111,14 @@ export function useImageBatch() {
         if (target) URL.revokeObjectURL(target.thumbUrl);
         return prev.filter((i) => i.id !== id);
       });
+    },
+    [clearResults]
+  );
+
+  const reorderItem = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      clearResults();
+      setItems((prev) => moveArrayItem(prev, fromIndex, toIndex));
     },
     [clearResults]
   );
@@ -208,7 +217,9 @@ export function useImageBatch() {
     [clearResults, revokeResults]
   );
 
-  const isStale = Boolean(results.length > 0 && completedKey && currentKey && completedKey !== currentKey);
+  const isStale = Boolean(
+    results.length > 0 && completedKey && currentKey !== null && completedKey !== currentKey
+  );
 
   return {
     items,
@@ -223,6 +234,7 @@ export function useImageBatch() {
     syncSettingsKey,
     addFiles,
     removeItem,
+    reorderItem,
     clearAll,
     runBatch,
   };

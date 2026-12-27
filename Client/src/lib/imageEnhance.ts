@@ -644,3 +644,169 @@ export function renderEnhancedImage(
 
   return canvas;
 }
+
+export interface CombineImageDimensionInput {
+  width: number;
+  height: number;
+  rotateDeg?: 0 | 90 | 180 | 270;
+}
+
+export interface CombinedImageLayout {
+  fullW: number;
+  fullH: number;
+  gapPx: number;
+  placements: Array<{
+    width: number;
+    height: number;
+    x: number;
+    y: number;
+    rotateDeg: 0 | 90 | 180 | 270;
+  }>;
+}
+
+/**
+ * Computes full-resolution stitched canvas bounds and per-image center placements
+ * accounting for per-image 90-degree rotations and gap percentage.
+ */
+export function computeCombinedImageLayout(
+  items: CombineImageDimensionInput[],
+  direction: 'horizontal' | 'vertical',
+  gapPct: number
+): CombinedImageLayout {
+  if (items.length === 0) {
+    return { fullW: 0, fullH: 0, gapPx: 0, placements: [] };
+  }
+
+  const oriented = items.map((it) => {
+    const rot = ((((it.rotateDeg ?? 0) % 360) + 360) % 360) as 0 | 90 | 180 | 270;
+    const swapped = rot === 90 || rot === 270;
+    return {
+      width: swapped ? it.height : it.width,
+      height: swapped ? it.width : it.height,
+      rotateDeg: rot,
+    };
+  });
+
+  const baseCross =
+    direction === 'horizontal'
+      ? Math.max(...oriented.map((i) => i.height))
+      : Math.max(...oriented.map((i) => i.width));
+  const gapPx = Math.round((baseCross * Math.max(0, gapPct)) / 100);
+  const totalGap = gapPx * Math.max(0, oriented.length - 1);
+
+  const fullW =
+    direction === 'horizontal'
+      ? oriented.reduce((sum, i) => sum + i.width, 0) + totalGap
+      : Math.max(...oriented.map((i) => i.width));
+  const fullH =
+    direction === 'vertical'
+      ? oriented.reduce((sum, i) => sum + i.height, 0) + totalGap
+      : Math.max(...oriented.map((i) => i.height));
+
+  let cursor = 0;
+  const placements = oriented.map((item) => {
+    if (direction === 'horizontal') {
+      const y = (fullH - item.height) / 2;
+      const placed = { ...item, x: cursor, y };
+      cursor += item.width + gapPx;
+      return placed;
+    }
+    const x = (fullW - item.width) / 2;
+    const placed = { ...item, x, y: cursor };
+    cursor += item.height + gapPx;
+    return placed;
+  });
+
+  return { fullW, fullH, gapPx, placements };
+}
+
+export type ImageResizeFitMode = 'contain' | 'cover' | 'stretch';
+
+export interface ImageResizePreset {
+  id: string;
+  group: 'social' | 'print';
+  label: string;
+  w: number;
+  h: number;
+  detail: string;
+}
+
+export const IMAGE_RESIZE_PRESETS: ImageResizePreset[] = [
+  { id: 'ig-square', group: 'social', label: 'IG Square', w: 1080, h: 1080, detail: '1:1' },
+  { id: 'ig-portrait', group: 'social', label: 'IG Portrait', w: 1080, h: 1350, detail: '4:5' },
+  { id: 'story-reel', group: 'social', label: 'Story / Reel', w: 1080, h: 1920, detail: '9:16' },
+  { id: 'hd-16-9', group: 'social', label: 'YouTube / HD', w: 1920, h: 1080, detail: '16:9' },
+  { id: 'og-social', group: 'social', label: 'Link Card', w: 1200, h: 630, detail: '1.9:1' },
+  { id: 'x-header', group: 'social', label: 'Banner', w: 1500, h: 500, detail: '3:1' },
+  { id: 'print-4x6', group: 'print', label: 'Print 4×6 in', w: 1200, h: 1800, detail: '300 DPI' },
+  { id: 'print-5x7', group: 'print', label: 'Print 5×7 in', w: 1500, h: 2100, detail: '300 DPI' },
+  { id: 'print-8x10', group: 'print', label: 'Print 8×10 in', w: 2400, h: 3000, detail: '300 DPI' },
+  { id: 'print-a4', group: 'print', label: 'Print A4', w: 2480, h: 3508, detail: '300 DPI' },
+];
+
+export interface ImageResizePlacement {
+  outW: number;
+  outH: number;
+  drawX: number;
+  drawY: number;
+  drawW: number;
+  drawH: number;
+  croppedPxX: number;
+  croppedPxY: number;
+  padPxX: number;
+  padPxY: number;
+}
+
+/**
+ * Compute top-left Canvas 2D draw coordinates for resizing a source image into
+ * `targetW × targetH` using Fit (`contain`), Fill (`cover`), or `stretch`.
+ */
+export function computeImageResizePlacement(
+  srcW: number,
+  srcH: number,
+  targetW: number,
+  targetH: number,
+  fitMode: ImageResizeFitMode = 'contain'
+): ImageResizePlacement {
+  const outW = Math.max(1, Math.round(targetW));
+  const outH = Math.max(1, Math.round(targetH));
+  const sw = Math.max(1, srcW);
+  const sh = Math.max(1, srcH);
+
+  if (fitMode === 'stretch') {
+    return {
+      outW,
+      outH,
+      drawX: 0,
+      drawY: 0,
+      drawW: outW,
+      drawH: outH,
+      croppedPxX: 0,
+      croppedPxY: 0,
+      padPxX: 0,
+      padPxY: 0,
+    };
+  }
+
+  const scale =
+    fitMode === 'cover'
+      ? Math.max(outW / sw, outH / sh)
+      : Math.min(outW / sw, outH / sh);
+  const drawW = sw * scale;
+  const drawH = sh * scale;
+  const drawX = (outW - drawW) / 2;
+  const drawY = (outH - drawH) / 2;
+
+  return {
+    outW,
+    outH,
+    drawX,
+    drawY,
+    drawW,
+    drawH,
+    croppedPxX: Math.max(0, Math.round(drawW - outW)),
+    croppedPxY: Math.max(0, Math.round(drawH - outH)),
+    padPxX: Math.max(0, Math.round(outW - drawW)),
+    padPxY: Math.max(0, Math.round(outH - drawH)),
+  };
+}

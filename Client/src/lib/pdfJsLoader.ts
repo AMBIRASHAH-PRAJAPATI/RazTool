@@ -1,3 +1,5 @@
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+
 /**
  * Shared lazy browser-only loader for `pdfjs-dist` with Vite-bundled worker.
  * Kept dynamic so framework-mode SSG prerendering never touches DOM globals at module load.
@@ -35,7 +37,7 @@ export async function renderPdfThumbnails(
   maxThumbSide = 240,
   shouldCancel?: () => boolean
 ): Promise<RenderedPdfThumb[]> {
-  let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null;
+  let loadingTask: { promise: Promise<PDFDocumentProxy>; destroy: () => Promise<void> } | null = null;
   const thumbs: RenderedPdfThumb[] = [];
 
   try {
@@ -105,7 +107,7 @@ export async function renderSinglePdfPagePreview(
   pageNum = 1,
   maxSide = 560
 ): Promise<SinglePdfPreviewInfo> {
-  let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null;
+  let loadingTask: { promise: Promise<PDFDocumentProxy>; destroy: () => Promise<void> } | null = null;
   try {
     const data = new Uint8Array(await file.arrayBuffer());
     const pdfjs = await loadPdfJs();

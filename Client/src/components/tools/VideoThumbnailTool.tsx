@@ -11,6 +11,7 @@ import {
   EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
+  PrecisionControlsMenu,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
@@ -150,7 +151,60 @@ const VideoThumbnailTool = () => {
             />
           </div>
 
-          <div className="p-4 rounded-md bg-background border border-border space-y-3">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+              <span>
+                Frame timestamp: <strong className="text-foreground">{formatTimeSeconds(seekSec)}</strong>
+              </span>
+              <PrecisionControlsMenu
+                label="Controls"
+                title="Seek Frame"
+                disabled={job.processing}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                  <button
+                    type="button"
+                    aria-label="Step back 0.1 seconds"
+                    onClick={() => {
+                      const t = Math.max(0, Number((seekSec - 0.1).toFixed(1)));
+                      setSeekSec(t);
+                      if (videoRef.current) videoRef.current.currentTime = t;
+                    }}
+                    className="min-w-[44px] min-h-[38px] px-2 rounded border border-border bg-background hover:border-foreground/40 text-foreground"
+                  >
+                    -0.1s
+                  </button>
+                  <span className="font-semibold text-foreground">{formatTimeSeconds(seekSec)}</span>
+                  <button
+                    type="button"
+                    aria-label="Step forward 0.1 seconds"
+                    onClick={() => {
+                      const t = Math.min(Math.max(0.1, duration), Number((seekSec + 0.1).toFixed(1)));
+                      setSeekSec(t);
+                      if (videoRef.current) videoRef.current.currentTime = t;
+                    }}
+                    className="min-w-[44px] min-h-[38px] px-2 rounded border border-border bg-background hover:border-foreground/40 text-foreground"
+                  >
+                    +0.1s
+                  </button>
+                </div>
+                <input
+                  id="thumb-seek"
+                  type="range"
+                  aria-label="Frame seek slider"
+                  min={0}
+                  max={Math.max(0.1, duration)}
+                  step={0.1}
+                  value={seekSec}
+                  onChange={(e) => {
+                    const t = parseFloat(e.target.value);
+                    setSeekSec(t);
+                    if (videoRef.current) videoRef.current.currentTime = t;
+                  }}
+                  className="w-full accent-lime-600"
+                />
+              </PrecisionControlsMenu>
+            </div>
             {duration > 0 && (
               <FilmstripTimeline
                 src={previewUrl.url}
@@ -163,50 +217,6 @@ const VideoThumbnailTool = () => {
                 }}
               />
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-              <label htmlFor="thumb-seek" className="text-muted-foreground">Frame timestamp</label>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  aria-label="Step back 0.1 seconds"
-                  onClick={() => {
-                    const t = Math.max(0, Number((seekSec - 0.1).toFixed(1)));
-                    setSeekSec(t);
-                    if (videoRef.current) videoRef.current.currentTime = t;
-                  }}
-                  className="min-w-[40px] min-h-[36px] px-2 rounded border border-border bg-card hover:border-foreground/40 text-foreground"
-                >
-                  -0.1s
-                </button>
-                <span className="font-semibold text-foreground px-1.5">{formatTimeSeconds(seekSec)}</span>
-                <button
-                  type="button"
-                  aria-label="Step forward 0.1 seconds"
-                  onClick={() => {
-                    const t = Math.min(Math.max(0.1, duration), Number((seekSec + 0.1).toFixed(1)));
-                    setSeekSec(t);
-                    if (videoRef.current) videoRef.current.currentTime = t;
-                  }}
-                  className="min-w-[40px] min-h-[36px] px-2 rounded border border-border bg-card hover:border-foreground/40 text-foreground"
-                >
-                  +0.1s
-                </button>
-              </div>
-            </div>
-            <input
-              id="thumb-seek"
-              type="range"
-              min={0}
-              max={Math.max(0.1, duration)}
-              step={0.1}
-              value={seekSec}
-              onChange={(e) => {
-                const t = parseFloat(e.target.value);
-                setSeekSec(t);
-                if (videoRef.current) videoRef.current.currentTime = t;
-              }}
-              className="w-full accent-lime-600"
-            />
             {format === 'jpeg' && (
               <div className="pt-2 border-t border-border/60 space-y-1">
                 <div className="flex justify-between text-xs font-mono">

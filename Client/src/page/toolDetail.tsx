@@ -1,10 +1,9 @@
 import { lazy, Suspense, useEffect, type ComponentType } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowRight, ChevronRight, Clock, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ChevronRight, Clock } from 'lucide-react';
 import {
   MEDIA_TOOLS,
   getCategoryLabel,
-  getExecutionLabel,
   getRelatedTools,
   getToolBySlug,
 } from '@/data/toolsCatalog';
@@ -69,6 +68,7 @@ const TOOL_COMPONENTS: Record<string, React.LazyExoticComponent<ComponentType>> 
   'unlock-pdf': lazy(() => import('@/components/tools/UnlockPdfTool')),
   'protect-pdf': lazy(() => import('@/components/tools/ProtectPdfTool')),
   'redact-pdf': lazy(() => import('@/components/tools/RedactPdfTool')),
+  'compare-pdf': lazy(() => import('@/components/tools/ComparePdfTool')),
   'sign-pdf': lazy(() => import('@/components/tools/SignPdfTool')),
   'resize-pdf': lazy(() => import('@/components/tools/ResizePdfTool')),
   'pdf-grayscale': lazy(() => import('@/components/tools/GrayscalePdfTool')),
@@ -200,18 +200,14 @@ function ToolDetailPage() {
 
       {/* 2. H1 & one-sentence direct answer */}
       <header className="space-y-3 border-b border-border pb-6 text-center sm:text-left">
-        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 min-h-[28px]">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono rounded bg-accent text-accent-foreground border border-foreground/15 whitespace-nowrap">
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            {getExecutionLabel(tool.processingMode)}
-          </span>
-          <span className="px-2.5 py-1 text-xs font-mono rounded bg-secondary text-secondary-foreground border border-border whitespace-nowrap">
+        <div className="flex flex-wrap items-end justify-center sm:justify-start gap-x-2.5 gap-y-1">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground text-balance">
+            {tool.name}
+          </h1>
+          <span className="text-xs font-mono font-normal text-muted-foreground pb-0.5 whitespace-nowrap">
             Limit: {tool.maxSize}
           </span>
         </div>
-        <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground text-balance">
-          {tool.name}
-        </h1>
         <p className="text-base text-muted-foreground max-w-2xl mx-auto sm:mx-0 text-pretty leading-relaxed">
           {tool.directAnswer}
         </p>
@@ -302,15 +298,10 @@ function ToolDetailPage() {
               <Link
                 key={rel.slug}
                 to={`/tools/${rel.slug}`}
-                className="min-h-[44px] border border-border rounded-lg bg-card p-4 hover:border-foreground/45 transition-colors flex flex-col justify-between gap-2"
+                className="min-h-[44px] border border-border rounded-lg bg-card p-4 hover:border-foreground/45 transition-colors block space-y-1.5"
               >
-                <div>
-                  <div className="text-sm font-display font-bold text-foreground">{rel.name}</div>
-                  <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{rel.description}</p>
-                </div>
-                <span className="text-[11px] font-mono text-muted-foreground">
-                  {rel.status === 'available' ? getExecutionLabel(rel.processingMode) : 'Upcoming'}
-                </span>
+                <div className="text-sm font-display font-bold text-foreground">{rel.name}</div>
+                <p className="text-xs text-muted-foreground line-clamp-2">{rel.description}</p>
               </Link>
             ))}
           </div>

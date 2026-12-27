@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Search, X } from 'lucide-react';
-import { MEDIA_TOOLS, getExecutionLabel, matchesToolQuery, type MediaToolItem } from '@/data/toolsCatalog';
+import { MEDIA_TOOLS, getCategoryLabel, matchesToolQuery, type MediaToolItem } from '@/data/toolsCatalog';
 
 interface SearchModalProps {
   open: boolean;
@@ -33,7 +33,7 @@ const SearchModal = ({ open, onClose }: SearchModalProps) => {
       tool: t,
       title: t.name,
       subtitle: t.description,
-      badge: getExecutionLabel(t.processingMode),
+      badge: getCategoryLabel(t.category),
       to: `/tools/${t.slug}`,
     }));
   }, []);

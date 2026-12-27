@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Download, Scaling } from 'lucide-react';
+import { AlertTriangle, Download, Scaling } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
@@ -19,14 +19,12 @@ import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import { PdfOutputPreview, PdfPageNavigator, PdfPageScopeSelector } from './PdfPreviewBar';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -46,14 +44,15 @@ const ResizePdfTool = () => {
   const [pageScope, setPageScope] = useState<PdfPageScopeState>(() => createInitialPdfPageScope(1));
 
   const job = useToolJob<{ pageCount: number }>();
+  const { syncSettingsKey } = job;
 
   const settingsKey = sourceFile
     ? `${sourceFile.name}:${sourceFile.size}:${paper}:${orientation}:${fitMode}:${marginPt}:${JSON.stringify(pageScope)}`
     : '';
 
   useEffect(() => {
-    job.syncSettingsKey(settingsKey);
-  }, [job.syncSettingsKey, settingsKey]);
+    syncSettingsKey(settingsKey);
+  }, [syncSettingsKey, settingsKey]);
 
   const handleFileSelected = async (file: File) => {
     const err = validatePdfFile(file);
@@ -106,24 +105,25 @@ const ResizePdfTool = () => {
     marginPt
   );
   const resolvedScope = pageCount > 0 ? resolvePdfPageScope(pageScope, pageCount) : { pages: [] };
+  const currentIncluded = resolvedScope.pages.includes(currentPage);
 
   const handleResize = async () => {
     if (!sourceFile) return;
-    const resolvedScope = resolvePdfPageScope(pageScope, pageCount);
-    if (resolvedScope.error) {
-      job.setError(resolvedScope.error);
+    const parsed = resolvePdfPageScope(pageScope, pageCount);
+    if (parsed.error) {
+      job.setError(parsed.error);
       return;
     }
-    const targetSet = new Set(resolvedScope.pages);
+    const targetSet = new Set(parsed.pages);
     const base = stripExtension(sourceFile.name);
 
     await job.runJob({
       settingsKey,
       ext: 'pdf',
-      formatLabel: `PDF · ${paper.toUpperCase()} (${resolvedScope.pages.length}/${pageCount}p)`,
+      formatLabel: `PDF · ${paper.toUpperCase()} (${parsed.pages.length}/${pageCount}p)`,
       filename: `${base}_${paper}.pdf`,
       verifyKind: 'pdf',
-      meta: { pageCount: resolvedScope.pages.length },
+      meta: { pageCount: parsed.pages.length },
       execute: async ({ setStatus, setProgress, isCancelled }) => {
         setStatus('Resizing PDF pages losslessly...');
         setProgress(15);
@@ -179,6 +179,17 @@ const ResizePdfTool = () => {
     previewThumb.clear();
     setSourceFile(null);
     setPageCount(0);
+    setCurrentPage(1);
+    setPageScope(createInitialPdfPageScope(1));
+  };
+
+  const handleResetSettings = () => {
+    setPaper('a4');
+    setOrientation('auto');
+    setFitMode('contain');
+    setMarginPt(12);
+    setPageScope(createInitialPdfPageScope(pageCount));
+    job.setError('');
   };
 
   return (
@@ -203,6 +214,7 @@ const ResizePdfTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'} · Page ${currentPage}: ${srcPagePt.w}×${srcPagePt.h} pt`}
             onReset={handleReset}
+            onResetSettings={handleResetSettings}
             accept=".pdf,application/pdf"
             onFileSelected={handleFileSelected}
           />
@@ -216,11 +228,20 @@ const ResizePdfTool = () => {
             const drawH = Math.round(previewPlacement.drawH * scale);
             const left = Math.round(previewPlacement.x * scale);
             const bottom = Math.round(previewPlacement.y * scale);
+            const padPx = Math.round(marginPt * scale);
+            const trimXPt = Math.max(0, Math.round(previewPlacement.drawW - previewPlacement.targetW));
+            const trimYPt = Math.max(0, Math.round(previewPlacement.drawH - previewPlacement.targetH));
+
             return (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
                   <span>
-                    Target sheet preview ({paper.toUpperCase()} · {Math.round(previewPlacement.targetW)}×{Math.round(previewPlacement.targetH)} pt)
+                    Target sheet ({paper.toUpperCase()} · {Math.round(previewPlacement.targetW)}×{Math.round(previewPlacement.targetH)} pt)
+                    {fitMode === 'cover' && (trimXPt > 0 || trimYPt > 0)
+                      ? ` · Fill crops ${trimXPt > 0 ? `${trimXPt} pt wide` : `${trimYPt} pt tall`}`
+                      : fitMode === 'contain'
+                        ? ` · Fit with ${marginPt} pt padding`
+                        : ''}
                   </span>
                   <PdfPageNavigator
                     page={currentPage}
@@ -229,30 +250,69 @@ const ResizePdfTool = () => {
                     onChangePage={handlePageChange}
                   />
                 </div>
-                <div className="flex justify-center bg-secondary/40 rounded-md p-4">
-                  <div
-                    style={{ width: `${sheetW}px`, height: `${sheetH}px` }}
-                    className="relative bg-white border border-border rounded shadow-sm overflow-hidden"
-                  >
-                    <img
-                      src={previewThumb.url}
-                      alt={`PDF page ${currentPage} resized preview`}
-                      style={{
-                        position: 'absolute',
-                        left: `${left}px`,
-                        bottom: `${bottom}px`,
-                        width: `${drawW}px`,
-                        height: `${drawH}px`,
-                        maxWidth: 'none',
-                      }}
-                    />
+
+                {!currentIncluded && (
+                  <p className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-700 dark:text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Page {currentPage} is excluded from Target pages below and will keep its original dimensions.</span>
+                  </p>
+                )}
+
+                <div className="flex justify-center bg-secondary/40 rounded-md p-6 overflow-hidden">
+                  <div className="relative" style={{ width: `${sheetW}px`, height: `${sheetH}px` }}>
+                    {/* Faded overflow ghost so Fill crop overhang stays visually clear */}
+                    {fitMode === 'cover' && (trimXPt > 0 || trimYPt > 0) && (
+                      <img
+                        src={previewThumb.url}
+                        alt=""
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          left: `${left}px`,
+                          bottom: `${bottom}px`,
+                          width: `${drawW}px`,
+                          height: `${drawH}px`,
+                          maxWidth: 'none',
+                        }}
+                        className="opacity-25 pointer-events-none select-none"
+                      />
+                    )}
+                    <div
+                      style={{ width: `${sheetW}px`, height: `${sheetH}px` }}
+                      className={`relative bg-white rounded shadow-sm overflow-hidden ${
+                        fitMode === 'cover'
+                          ? 'border-2 border-dashed border-amber-600/80 dark:border-amber-400/80'
+                          : 'border border-border'
+                      }`}
+                    >
+                      <img
+                        src={previewThumb.url}
+                        alt={`PDF page ${currentPage} resized preview`}
+                        style={{
+                          position: 'absolute',
+                          left: `${left}px`,
+                          bottom: `${bottom}px`,
+                          width: `${drawW}px`,
+                          height: `${drawH}px`,
+                          maxWidth: 'none',
+                        }}
+                      />
+                      {fitMode === 'contain' && padPx > 0 && (
+                        <div
+                          aria-hidden="true"
+                          style={{ inset: `${padPx}px` }}
+                          className="pointer-events-none absolute border border-dashed border-primary/60"
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
             );
           })()}
 
-          <div className="space-y-4 p-4 rounded-md bg-background border border-border">
+          {/* Paper & Scaling Controls (flat hairline layout) */}
+          <div className={`space-y-4 ${previewThumb.url ? 'pt-3 border-t border-border' : ''}`}>
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Target paper size</span>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -262,10 +322,10 @@ const ResizePdfTool = () => {
                     type="button"
                     aria-pressed={paper === p}
                     onClick={() => setPaper(p)}
-                    className={`min-h-[42px] px-3 text-xs font-mono rounded border transition-colors ${
+                    className={`min-h-[44px] px-3 text-xs font-mono rounded border transition-colors ${
                       paper === p
                         ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                        : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                        : 'bg-background text-muted-foreground border-border hover:text-foreground'
                     }`}
                   >
                     {PDF_PAPER_DIMS_PT[p].label}
@@ -283,14 +343,14 @@ const ResizePdfTool = () => {
                     text="Auto keeps each page portrait or landscape as it is now. Choose Portrait or Landscape to force every page to match."
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-1 rounded border border-border bg-card p-1">
+                <div className="grid grid-cols-3 gap-1 rounded border border-border bg-background p-1">
                   {(['auto', 'portrait', 'landscape'] as const).map((o) => (
                     <button
                       key={o}
                       type="button"
                       aria-pressed={orientation === o}
                       onClick={() => setOrientation(o)}
-                      className={`min-h-[36px] text-xs font-mono capitalize rounded-sm transition-colors ${
+                      className={`min-h-[44px] text-xs font-mono capitalize rounded-sm transition-colors ${
                         orientation === o
                           ? 'bg-accent text-accent-foreground font-semibold'
                           : 'text-muted-foreground hover:text-foreground'
@@ -310,7 +370,7 @@ const ResizePdfTool = () => {
                     text="Fit cleanly keeps the whole page visible inside the target sheet. Fill page stretches to cover the whole sheet and crops overhanging edges."
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-1 rounded border border-border bg-card p-1">
+                <div className="grid grid-cols-2 gap-1 rounded border border-border bg-background p-1">
                   {([
                     { id: 'contain', label: 'Fit cleanly' },
                     { id: 'cover', label: 'Fill page' },
@@ -320,7 +380,7 @@ const ResizePdfTool = () => {
                       type="button"
                       aria-pressed={fitMode === f.id}
                       onClick={() => setFitMode(f.id)}
-                      className={`min-h-[36px] text-xs font-mono rounded-sm transition-colors ${
+                      className={`min-h-[44px] text-xs font-mono rounded-sm transition-colors ${
                         fitMode === f.id
                           ? 'bg-accent text-accent-foreground font-semibold'
                           : 'text-muted-foreground hover:text-foreground'
@@ -334,8 +394,14 @@ const ResizePdfTool = () => {
 
               {fitMode === 'contain' && (
                 <div className="space-y-1">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">Padding</span>
+                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                    <span className="inline-flex items-center gap-1 text-muted-foreground">
+                      Padding
+                      <HelpTooltip
+                        label="Padding range"
+                        text="Adds 0 pt to 48 pt inner margin around the fitted page inside the target sheet."
+                      />
+                    </span>
                     <span className="font-semibold">{marginPt} pt</span>
                   </div>
                   <input
@@ -351,6 +417,13 @@ const ResizePdfTool = () => {
               )}
             </div>
 
+            {fitMode === 'cover' && (
+              <p className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-700 dark:text-amber-300">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>Fill page scales to cover the sheet; faint outer edges outside the dashed border will crop on export.</span>
+              </p>
+            )}
+
             <PdfPageScopeSelector
               pageCount={pageCount}
               scope={pageScope}
@@ -359,18 +432,25 @@ const ResizePdfTool = () => {
             />
           </div>
 
-          {fitMode === 'cover' && (
-            <WarningBanner message="Fill page covers the target sheet and crops overhanging edges. Check the sheet preview above before exporting." />
-          )}
-
-          <EstimatePanel
-            items={[
-              { label: 'Target sheet', value: `${Math.round(previewPlacement.targetW)}×${Math.round(previewPlacement.targetH)} pt` },
-              { label: 'Paper', value: paper.toUpperCase() },
-              { label: 'Target pages', value: `${resolvedScope.pages.length} of ${pageCount}` },
-              { label: 'Mode', value: 'Lossless vector scale' },
-            ]}
-          />
+          {/* Unboxed Inline Summary */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+            <span>
+              Sheet:{' '}
+              <strong className="text-foreground">
+                {Math.round(previewPlacement.targetW)}×{Math.round(previewPlacement.targetH)} pt ({paper.toUpperCase()})
+              </strong>
+            </span>
+            <span>
+              Scaling:{' '}
+              <strong className="text-foreground">
+                {fitMode === 'contain' ? `Fit (${marginPt} pt pad)` : 'Fill (crop overhang)'}
+              </strong>
+            </span>
+            <span>
+              Target pages: <strong className="text-foreground">{resolvedScope.pages.length} of {pageCount}</strong>
+            </span>
+            <span>Lossless vector PDF</span>
+          </div>
 
           <div className="flex justify-end">
             <Button

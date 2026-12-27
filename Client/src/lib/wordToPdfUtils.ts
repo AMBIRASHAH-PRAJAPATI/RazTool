@@ -40,7 +40,7 @@ export interface ParsedWordDocument {
 export interface WordToPdfOptions {
   paper: WordPdfPaper;
   margin: WordPdfMarginPreset;
-  baseFontSize: 10 | 11 | 12;
+  baseFontSize: number;
   includeImages: boolean;
 }
 
@@ -404,7 +404,7 @@ export async function renderWordBlocksToPdf(
   const dims = WORD_PAPER_DIMS[options.paper];
   const marginPt = WORD_MARGIN_PT[options.margin].pt;
   const contentWidth = dims.w - marginPt * 2;
-  const baseSize = options.baseFontSize;
+  const baseSize = Math.max(6, Math.min(36, Math.round(options.baseFontSize) || 11));
   const inkDark = rgb(0.11, 0.11, 0.1);
   const inkMuted = rgb(0.35, 0.35, 0.32);
   const borderGray = rgb(0.82, 0.8, 0.76);

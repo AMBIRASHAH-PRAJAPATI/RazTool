@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { formatTimeSeconds } from '@/lib/audioUtils';
+import { PrecisionControlsMenu } from './ToolWorkspaceShell';
 
 interface WaveformEditorProps {
   peaks: number[];
@@ -10,6 +11,7 @@ interface WaveformEditorProps {
   disabled?: boolean;
   tone?: 'primary' | 'danger';
   selectionLabel?: string;
+  trailingToolbar?: React.ReactNode;
   onChange: (nextStart: number, nextEnd: number) => void;
   onScrubStart?: () => void;
 }
@@ -30,6 +32,7 @@ const WaveformEditor: React.FC<WaveformEditorProps> = ({
   disabled = false,
   tone = 'primary',
   selectionLabel = 'Selected range',
+  trailingToolbar,
   onChange,
   onScrubStart,
 }) => {
@@ -156,7 +159,73 @@ const WaveformEditor: React.FC<WaveformEditorProps> = ({
   const handleBarClass = tone === 'danger' ? 'bg-red-600' : 'bg-foreground';
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+        <span>
+          {selectionLabel}:{' '}
+          <strong className="text-foreground">
+            {formatTimeSeconds(startSec)} → {formatTimeSeconds(endSec)} ({formatTimeSeconds(endSec - startSec)})
+          </strong>
+        </span>
+        <div className="flex items-center gap-2 ml-auto">
+          {trailingToolbar}
+          <PrecisionControlsMenu
+            label="Controls"
+            title="Selection Timestamps"
+            disabled={disabled}
+          >
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="text-xs font-mono space-y-1">
+              <span className="text-muted-foreground block">Start (sec)</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={Number(Math.max(0, endSec - minGapSec).toFixed(1))}
+                step={0.1}
+                value={startDraft}
+                disabled={disabled}
+                onChange={(e) => setStartDraft(e.target.value)}
+                onBlur={(e) => commitNumeric('start', e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitNumeric('start', e.currentTarget.value);
+                  }
+                }}
+                className="w-full h-10 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
+              />
+            </label>
+
+            <label className="text-xs font-mono space-y-1">
+              <span className="text-muted-foreground block">End (sec)</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={Number(Math.min(safeDur, startSec + minGapSec).toFixed(1))}
+                max={Number(safeDur.toFixed(1))}
+                step={0.1}
+                value={endDraft}
+                disabled={disabled}
+                onChange={(e) => setEndDraft(e.target.value)}
+                onBlur={(e) => commitNumeric('end', e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitNumeric('end', e.currentTarget.value);
+                  }
+                }}
+                className="w-full h-10 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
+              />
+            </label>
+          </div>
+          {boundsNote && (
+            <p className="text-[11px] font-mono text-amber-800 dark:text-amber-300">{boundsNote}</p>
+          )}
+        </PrecisionControlsMenu>
+        </div>
+      </div>
+
       <div className="bg-background border border-border rounded-md p-3 space-y-1.5">
         <div
           ref={trackRef}
@@ -225,53 +294,6 @@ const WaveformEditor: React.FC<WaveformEditorProps> = ({
           </span>
           <span>{formatTimeSeconds(safeDur)}</span>
         </div>
-      </div>
-
-      {/* Synchronized numeric twin controls */}
-      <div className="grid grid-cols-2 gap-3">
-        <label className="text-xs font-mono space-y-1">
-          <span className="text-muted-foreground block">Start (sec)</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            min={0}
-            max={Number(Math.max(0, endSec - minGapSec).toFixed(1))}
-            step={0.1}
-            value={startDraft}
-            disabled={disabled}
-            onChange={(e) => setStartDraft(e.target.value)}
-            onBlur={(e) => commitNumeric('start', e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commitNumeric('start', e.currentTarget.value);
-              }
-            }}
-            className="w-full h-11 px-3 rounded-md border border-border bg-background text-xs font-mono"
-          />
-        </label>
-
-        <label className="text-xs font-mono space-y-1">
-          <span className="text-muted-foreground block">End (sec)</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            min={Number(Math.min(safeDur, startSec + minGapSec).toFixed(1))}
-            max={Number(safeDur.toFixed(1))}
-            step={0.1}
-            value={endDraft}
-            disabled={disabled}
-            onChange={(e) => setEndDraft(e.target.value)}
-            onBlur={(e) => commitNumeric('end', e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commitNumeric('end', e.currentTarget.value);
-              }
-            }}
-            className="w-full h-11 px-3 rounded-md border border-border bg-background text-xs font-mono"
-          />
-        </label>
       </div>
 
       {boundsNote && (

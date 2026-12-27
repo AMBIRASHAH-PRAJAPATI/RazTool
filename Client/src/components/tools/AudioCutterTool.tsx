@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { Download, Pause, Play, Scissors } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip } from '@/components/ui/tooltip';
 import {
   AUDIO_FORMAT_META,
   computeWaveformPeaks,
@@ -13,7 +14,6 @@ import {
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useToolJob } from '@/lib/useToolJob';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
@@ -222,6 +222,21 @@ const AudioCutterTool = () => {
             disabled={job.processing}
             tone="primary"
             selectionLabel="Selection"
+            trailingToolbar={
+              <ActionTooltip label={isPlaying ? 'Stop selection preview' : 'Play selection'}>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant={isPlaying ? 'secondary' : 'outline'}
+                  aria-label={isPlaying ? 'Stop selection preview' : 'Play selection'}
+                  disabled={job.processing}
+                  onClick={togglePreview}
+                  className="min-h-[44px] min-w-[44px]"
+                >
+                  {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                </Button>
+              </ActionTooltip>
+            }
             onScrubStart={stopPreview}
             onChange={(nextStart, nextEnd) => {
               setStartTime(nextStart);
@@ -290,36 +305,39 @@ const AudioCutterTool = () => {
                 ? Math.round(clipDur * audioBuffer.sampleRate * Math.min(2, audioBuffer.numberOfChannels) * 2)
                 : Math.round((192000 * clipDur) / 8);
             return (
-              <EstimatePanel
-                items={[
-                  { label: 'Clip range', value: `${formatTimeSeconds(startTime)} → ${formatTimeSeconds(endTime)}` },
-                  { label: 'Duration', value: formatTimeSeconds(clipDur) },
-                  { label: 'Format', value: outputFormat === 'wav' ? 'WAV (PCM 16-bit)' : 'MP3 (192 kbps)' },
-                  { label: 'Est. size', value: `~${formatBytes(estBytes)}` },
-                ]}
-              />
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+                <span>
+                  Clip range:{' '}
+                  <strong className="text-foreground">
+                    {formatTimeSeconds(startTime)} → {formatTimeSeconds(endTime)}
+                  </strong>
+                </span>
+                <span>
+                  Duration: <strong className="text-foreground">{formatTimeSeconds(clipDur)}</strong>
+                </span>
+                <span>
+                  Format:{' '}
+                  <strong className="text-foreground">
+                    {outputFormat === 'wav' ? 'WAV (PCM 16-bit)' : 'MP3 (192 kbps)'}
+                  </strong>
+                </span>
+                <span>
+                  Est. size: <strong className="text-foreground">~{formatBytes(estBytes)}</strong>
+                </span>
+              </div>
             );
           })()}
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border">
-            <span className="text-xs font-mono text-muted-foreground">
-              Selection: <strong className="text-foreground">{formatTimeSeconds(endTime - startTime)}</strong>
-            </span>
-            <div className="grid grid-cols-2 sm:flex gap-2">
-              <Button type="button" variant="outline" onClick={togglePreview} disabled={job.processing} className="min-h-[44px]">
-                {isPlaying ? <Pause className="w-4 h-4 mr-1.5 shrink-0" /> : <Play className="w-4 h-4 mr-1.5 shrink-0" />}
-                <span>{isPlaying ? 'Stop' : 'Preview'}</span>
-              </Button>
-              <Button
-                type="button"
-                onClick={handleExport}
-                disabled={job.processing}
-                className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-              >
-                <Scissors className="w-4 h-4 mr-1.5 shrink-0" />
-                <span>{job.processing ? 'Exporting...' : `Export ${outputFormat.toUpperCase()}`}</span>
-              </Button>
-            </div>
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              onClick={handleExport}
+              disabled={job.processing}
+              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+            >
+              <Scissors className="w-4 h-4 mr-1.5 shrink-0" />
+              <span>{job.processing ? 'Exporting...' : `Export ${outputFormat.toUpperCase()}`}</span>
+            </Button>
           </div>
         </div>
       )}

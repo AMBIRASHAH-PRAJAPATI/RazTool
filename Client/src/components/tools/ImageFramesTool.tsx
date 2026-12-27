@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Frame } from 'lucide-react';
+import { Download, Frame, RotateCcw, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip } from '@/components/ui/tooltip';
 import {
   createOutputCanvas,
   downloadBlob,
@@ -8,8 +9,8 @@ import {
   type ImageOutputMime,
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
+import { useSnapshotHistory } from '@/lib/useSnapshotHistory';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
@@ -261,6 +262,29 @@ const ImageFramesTool = () => {
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewImgRef = useRef<HTMLImageElement | null>(null);
 
+  const history = useSnapshotHistory<FrameConfig>(
+    () => ({
+      style,
+      thicknessPct,
+      radiusPct,
+      frameColor,
+      matColor,
+      caption,
+      captionColor,
+      outputMime,
+    }),
+    (snap) => {
+      setStyle(snap.style);
+      setThicknessPct(snap.thicknessPct);
+      setRadiusPct(snap.radiusPct);
+      setFrameColor(snap.frameColor);
+      setMatColor(snap.matColor);
+      setCaption(snap.caption);
+      setCaptionColor(snap.captionColor);
+      setOutputMime(snap.outputMime);
+    }
+  );
+
   const settingsKey = sourceFile
     ? `${sourceFile.name}:${sourceFile.size}:${style}:${thicknessPct}:${radiusPct}:${frameColor}:${matColor}:${caption}:${captionColor}:${outputMime}`
     : '';
@@ -300,6 +324,7 @@ const ImageFramesTool = () => {
   }, [previewUrl, style, thicknessPct, radiusPct, frameColor, matColor, caption, captionColor, outputMime]);
 
   const handleStyleChange = (next: FrameStyle) => {
+    if (next !== style) history.pushSnapshot();
     setStyle(next);
     if (next === 'film') {
       setFrameColor('#141413');
@@ -315,6 +340,7 @@ const ImageFramesTool = () => {
 
   const handleFileSelected = (file: File) =>
     selectFile(file, () => {
+      history.clearHistory();
       setError('');
     });
 
@@ -332,7 +358,7 @@ const ImageFramesTool = () => {
       settingsKey
     );
 
-  const handleResetSettings = () => {
+  const resetFrameFields = () => {
     setStyle('polaroid');
     setThicknessPct(8);
     setRadiusPct(2);
@@ -343,9 +369,15 @@ const ImageFramesTool = () => {
     setOutputMime('image/png');
   };
 
+  const handleResetSettings = () => {
+    history.pushSnapshot();
+    resetFrameFields();
+  };
+
   const handleReset = () =>
     reset(() => {
-      setCaption('');
+      history.clearHistory();
+      resetFrameFields();
     });
 
   const srcMinSide = Math.min(dims.w, dims.h);
@@ -374,17 +406,52 @@ const ImageFramesTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
             onReset={handleReset}
-            onResetSettings={handleResetSettings}
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
             onFileSelected={handleFileSelected}
           />
 
-          <div className="flex justify-center bg-secondary/40 rounded-md p-4">
-            <canvas
-              ref={previewCanvasRef}
-              aria-label="Framed image live preview"
-              className="max-h-[340px] max-w-full w-auto h-auto rounded border border-border/60"
-            />
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <ActionTooltip label="Undo">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Undo"
+                    disabled={!history.canUndo || isProcessing}
+                    onClick={history.undo}
+                    className="min-h-[44px] min-w-[44px]"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </Button>
+                </ActionTooltip>
+                <ActionTooltip label="Reset settings">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Reset settings"
+                    disabled={isProcessing}
+                    onClick={handleResetSettings}
+                    className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-foreground"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              <span>
+                {FRAME_STYLES.find((f) => f.id === style)?.label || style} · {thicknessPct}% border
+              </span>
+            </div>
+
+            <div className="flex justify-center bg-secondary/40 rounded-md p-4">
+              <canvas
+                ref={previewCanvasRef}
+                aria-label="Framed image live preview"
+                className="max-h-[340px] max-w-full w-auto h-auto rounded border border-border/60"
+              />
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -415,8 +482,8 @@ const ImageFramesTool = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-border">
+            <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-mono">
                 <span className="text-muted-foreground">Frame size</span>
                 <span>
@@ -430,12 +497,20 @@ const ImageFramesTool = () => {
                 step={0.5}
                 value={thicknessPct}
                 aria-label="Frame thickness percentage"
-                onChange={(e) => setThicknessPct(parseFloat(e.target.value))}
+                onPointerDown={history.beginGesture}
+                onPointerUp={history.endGesture}
+                onPointerCancel={history.endGesture}
+                onBlur={history.endGesture}
+                onKeyDown={history.beginGesture}
+                onChange={(e) => {
+                  history.commitGestureOnce();
+                  setThicknessPct(parseFloat(e.target.value));
+                }}
                 className="w-full accent-lime-600 cursor-pointer"
               />
             </div>
 
-            <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
+            <div className="space-y-1.5">
               <div className="flex justify-between text-xs font-mono">
                 <span className="text-muted-foreground">Photo corners</span>
                 <span>{radiusPct}%</span>
@@ -447,80 +522,120 @@ const ImageFramesTool = () => {
                 step={1}
                 value={radiusPct}
                 aria-label="Inner photo corner radius"
-                onChange={(e) => setRadiusPct(parseInt(e.target.value, 10))}
+                onPointerDown={history.beginGesture}
+                onPointerUp={history.endGesture}
+                onPointerCancel={history.endGesture}
+                onBlur={history.endGesture}
+                onKeyDown={history.beginGesture}
+                onChange={(e) => {
+                  history.commitGestureOnce();
+                  setRadiusPct(parseInt(e.target.value, 10));
+                }}
                 className="w-full accent-lime-600 cursor-pointer"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {showFramePicker && (
-              <div className="p-3 rounded-md bg-background border border-border space-y-2">
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">
-                    {style === 'double' ? 'Line color' : 'Frame color'}
-                  </span>
-                  <input
-                    type="color"
-                    value={frameColor}
-                    aria-label="Frame color"
-                    onChange={(e) => setFrameColor(e.target.value)}
-                    className="h-8 w-10 p-0.5 bg-card border border-border rounded cursor-pointer"
-                  />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {COLOR_SWATCHES.map((swatch) => (
-                    <button
-                      key={swatch}
-                      type="button"
-                      aria-label={`Set frame color ${swatch}`}
-                      onClick={() => setFrameColor(swatch)}
-                      style={{ backgroundColor: swatch }}
-                      className={`w-7 h-7 rounded border ${
-                        frameColor.toLowerCase() === swatch ? 'border-primary ring-2 ring-primary/40' : 'border-border'
-                      }`}
+          {(showFramePicker || showMatPicker) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-border">
+              {showFramePicker && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="text-muted-foreground">
+                      {style === 'double' ? 'Line color' : 'Frame color'}
+                    </span>
+                    <input
+                      type="color"
+                      value={frameColor}
+                      aria-label="Frame color"
+                      onClick={history.beginGesture}
+                      onBlur={history.endGesture}
+                      onChange={(e) => {
+                        history.commitGestureOnce();
+                        setFrameColor(e.target.value);
+                      }}
+                      className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer"
                     />
-                  ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COLOR_SWATCHES.map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        aria-label={`Set frame color ${swatch}`}
+                        onClick={() => {
+                          if (frameColor.toLowerCase() !== swatch) {
+                            history.pushSnapshot();
+                            setFrameColor(swatch);
+                          }
+                        }}
+                        className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border bg-background transition-colors ${
+                          frameColor.toLowerCase() === swatch
+                            ? 'border-primary ring-2 ring-primary/40'
+                            : 'border-border hover:border-foreground/40'
+                        }`}
+                      >
+                        <span
+                          className="w-5 h-5 rounded-full border border-foreground/20"
+                          style={{ backgroundColor: swatch }}
+                        />
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {showMatPicker && (
-              <div className="p-3 rounded-md bg-background border border-border space-y-2">
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">
-                    {style === 'film' ? 'Sprocket color' : style === 'shadow' ? 'Backdrop (JPG)' : 'Mat / paper color'}
-                  </span>
-                  <input
-                    type="color"
-                    value={matColor}
-                    aria-label="Mat or background color"
-                    onChange={(e) => setMatColor(e.target.value)}
-                    className="h-8 w-10 p-0.5 bg-card border border-border rounded cursor-pointer"
-                  />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {COLOR_SWATCHES.map((swatch) => (
-                    <button
-                      key={swatch}
-                      type="button"
-                      aria-label={`Set mat color ${swatch}`}
-                      onClick={() => setMatColor(swatch)}
-                      style={{ backgroundColor: swatch }}
-                      className={`w-7 h-7 rounded border ${
-                        matColor.toLowerCase() === swatch ? 'border-primary ring-2 ring-primary/40' : 'border-border'
-                      }`}
+              {showMatPicker && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="text-muted-foreground">
+                      {style === 'film' ? 'Sprocket color' : style === 'shadow' ? 'Backdrop (JPG)' : 'Mat / paper color'}
+                    </span>
+                    <input
+                      type="color"
+                      value={matColor}
+                      aria-label="Mat or background color"
+                      onClick={history.beginGesture}
+                      onBlur={history.endGesture}
+                      onChange={(e) => {
+                        history.commitGestureOnce();
+                        setMatColor(e.target.value);
+                      }}
+                      className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer"
                     />
-                  ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COLOR_SWATCHES.map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        aria-label={`Set mat color ${swatch}`}
+                        onClick={() => {
+                          if (matColor.toLowerCase() !== swatch) {
+                            history.pushSnapshot();
+                            setMatColor(swatch);
+                          }
+                        }}
+                        className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border bg-background transition-colors ${
+                          matColor.toLowerCase() === swatch
+                            ? 'border-primary ring-2 ring-primary/40'
+                            : 'border-border hover:border-foreground/40'
+                        }`}
+                      >
+                        <span
+                          className="w-5 h-5 rounded-full border border-foreground/20"
+                          style={{ backgroundColor: swatch }}
+                        />
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
-
-            {!showFramePicker && !showMatPicker && <div />}
-          </div>
+              )}
+            </div>
+          )}
 
           {style !== 'film' && (
-            <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end pt-3 border-t border-border">
               <div className="space-y-1">
                 <label className="text-xs font-mono text-muted-foreground block">Caption (optional)</label>
                 <input
@@ -528,8 +643,13 @@ const ImageFramesTool = () => {
                   maxLength={60}
                   value={caption}
                   placeholder={style === 'polaroid' ? 'Summer 2026 · Mumbai' : 'Add a short label below photo'}
-                  onChange={(e) => setCaption(e.target.value)}
-                  className="w-full h-10 px-3 text-sm bg-background border border-border rounded-md"
+                  onFocus={history.beginGesture}
+                  onBlur={history.endGesture}
+                  onChange={(e) => {
+                    history.commitGestureOnce();
+                    setCaption(e.target.value);
+                  }}
+                  className="w-full h-11 px-3 text-sm bg-background border border-border rounded-md"
                 />
               </div>
               <div className="space-y-1">
@@ -538,24 +658,43 @@ const ImageFramesTool = () => {
                   type="color"
                   value={captionColor}
                   aria-label="Caption text color"
-                  onChange={(e) => setCaptionColor(e.target.value)}
-                  className="h-10 w-12 p-1 bg-background border border-border rounded-md cursor-pointer"
+                  onClick={history.beginGesture}
+                  onBlur={history.endGesture}
+                  onChange={(e) => {
+                    history.commitGestureOnce();
+                    setCaptionColor(e.target.value);
+                  }}
+                  className="h-11 w-11 p-1 bg-background border border-border rounded-md cursor-pointer"
                 />
               </div>
             </div>
           )}
 
-          <EstimatePanel
-            items={[
-              { label: 'Source', value: `${dims.w}×${dims.h}` },
-              { label: 'Frame style', value: FRAME_STYLES.find((f) => f.id === style)?.label || style },
-              { label: 'Border', value: `${thicknessPct}%` },
-              { label: 'Format', value: outputMime.split('/')[1]?.toUpperCase() || 'PNG' },
-            ]}
-          />
+          <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Source</span>
+              <span className="font-semibold text-foreground">{dims.w}×{dims.h}</span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Frame style</span>
+              <span className="font-semibold text-foreground">
+                {FRAME_STYLES.find((f) => f.id === style)?.label || style}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Border</span>
+              <span className="font-semibold text-foreground">{thicknessPct}%</span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Format</span>
+              <span className="font-semibold text-foreground">
+                {outputMime.split('/')[1]?.toUpperCase() || 'PNG'}
+              </span>
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+            <div className="inline-flex rounded-md border border-border bg-background p-1">
               {([
                 { id: 'image/png', label: 'PNG' },
                 { id: 'image/jpeg', label: 'JPG' },
@@ -565,8 +704,13 @@ const ImageFramesTool = () => {
                   key={fmt.id}
                   type="button"
                   aria-pressed={outputMime === fmt.id}
-                  onClick={() => setOutputMime(fmt.id)}
-                  className={`min-h-[36px] px-3 py-1.5 text-xs font-mono rounded-sm transition-colors ${
+                  onClick={() => {
+                    if (outputMime !== fmt.id) {
+                      history.pushSnapshot();
+                      setOutputMime(fmt.id);
+                    }
+                  }}
+                  className={`min-h-[44px] px-3 py-1.5 text-xs font-mono rounded-sm transition-colors ${
                     outputMime === fmt.id
                       ? 'bg-primary text-primary-foreground font-semibold'
                       : 'text-muted-foreground hover:text-foreground'

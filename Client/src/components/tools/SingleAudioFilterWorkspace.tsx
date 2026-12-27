@@ -15,10 +15,10 @@ import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
+  ResultMediaCompare,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
@@ -245,18 +245,28 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
                     ? 'Vorbis ~192k'
                     : '192 kbps';
             return (
-              <EstimatePanel
-                items={[
-                  { label: 'Format', value: outLabel },
-                  { label: 'Encoding', value: encodingLabel },
-                  { label: 'Out duration', value: formatTimeSeconds(outDur) },
-                  { label: 'Est. size', value: `~${formatBytes(estBytes)}` },
-                ]}
-              />
+              <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+                <div>
+                  <span className="text-[11px] text-muted-foreground block">Format</span>
+                  <span className="font-semibold text-foreground">{outLabel}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-muted-foreground block">Encoding</span>
+                  <span className="font-semibold text-foreground">{encodingLabel}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-muted-foreground block">Out duration</span>
+                  <span className="font-semibold text-foreground">{formatTimeSeconds(outDur)}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-muted-foreground block">Est. size</span>
+                  <span className="font-semibold text-foreground">~{formatBytes(estBytes)}</span>
+                </div>
+              </div>
             );
           })()}
 
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-3 border-t border-border">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-1">
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Output format</span>
               <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
@@ -267,7 +277,7 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
                     aria-pressed={outputFormat === fmt}
                     disabled={job.processing}
                     onClick={() => setOutputFormat(fmt)}
-                    className={`min-h-[40px] px-3.5 text-xs font-mono uppercase rounded-sm transition-colors ${
+                    className={`min-h-[44px] px-3.5 text-xs font-mono uppercase rounded-sm transition-colors ${
                       outputFormat === fmt
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
@@ -311,7 +321,13 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
             durationLabel={job.snapshot.durationSec ? formatTimeSeconds(job.snapshot.durationSec) : undefined}
             onReset={handleReset}
           />
-          <audio controls src={job.snapshot.url} className="w-full" />
+          <ResultMediaCompare
+            kind="audio"
+            processedUrl={job.snapshot.url}
+            originalUrl={sourceUrl.url || undefined}
+            processedMetaText={formatBytes(job.snapshot.size)}
+            originalMetaText={meta ? formatBytes(meta.file.size) : undefined}
+          />
           <div className="flex justify-end">
             <Button
               type="button"

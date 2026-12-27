@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { triggerDownload } from '@/lib/utils';
-import { Download, Eye, EyeOff, KeyRound, Unlock } from 'lucide-react';
+import { AlertTriangle, Download, Eye, EyeOff, Info, KeyRound, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
@@ -9,14 +10,12 @@ import { loadPdfJs, MAX_PDF_PAGES, validatePdfFile } from '@/lib/pdfJsLoader';
 import { useToolJob } from '@/lib/useToolJob';
 import { PdfOutputPreview } from './PdfPreviewBar';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -31,14 +30,15 @@ const UnlockPdfTool = () => {
   const [checking, setChecking] = useState(false);
 
   const job = useToolJob<{ pageCount: number }>();
+  const { syncSettingsKey } = job;
 
   const settingsKey = sourceFile
     ? `${sourceFile.name}:${sourceFile.size}:${password}:${qualityMode}`
     : '';
 
   useEffect(() => {
-    job.syncSettingsKey(settingsKey);
-  }, [job.syncSettingsKey, settingsKey]);
+    syncSettingsKey(settingsKey);
+  }, [syncSettingsKey, settingsKey]);
 
   const handleFileSelected = async (file: File) => {
     const err = validatePdfFile(file);
@@ -86,7 +86,6 @@ const UnlockPdfTool = () => {
       verifyKind: 'pdf',
       meta: { pageCount: 0 },
       execute: async ({ setStatus, setProgress, isCancelled }) => {
-        // Fast path: PDF had no password lock at all -> copy pages cleanly
         if (!isEncrypted) {
           setStatus('Saving clean unencrypted PDF...');
           setProgress(50);
@@ -97,7 +96,7 @@ const UnlockPdfTool = () => {
           return new Blob([out.buffer as ArrayBuffer], { type: 'application/pdf' });
         }
 
-        let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null;
+        let loadingTask: { promise: Promise<PDFDocumentProxy>; destroy: () => Promise<void> } | null = null;
         try {
           setStatus('Verifying PDF password locally...');
           setProgress(5);
@@ -105,12 +104,13 @@ const UnlockPdfTool = () => {
           const pdfjs = await loadPdfJs();
           loadingTask = pdfjs.getDocument({ data, password });
 
-          let doc: any;
+          let doc: PDFDocumentProxy;
           try {
             doc = await loadingTask.promise;
-          } catch (openErr: any) {
-            const name = openErr?.name || '';
-            const msg = String(openErr?.message || '');
+          } catch (openErr: unknown) {
+            const errObj = openErr as { name?: string; message?: string };
+            const name = errObj?.name || '';
+            const msg = String(errObj?.message || '');
             if (name === 'PasswordException' || /password/i.test(msg)) {
               throw new Error('Incorrect password. Please double-check and try again.');
             }
@@ -196,7 +196,7 @@ const UnlockPdfTool = () => {
       {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && isEncrypted !== null && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
+        <div className="border border-border rounded-lg bg-card p-5 space-y-4">
           <ImageFileHeader
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${isEncrypted ? 'Password protected' : 'Unencrypted'}`}
@@ -205,10 +205,8 @@ const UnlockPdfTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          {!isEncrypted ? (
-            <WarningBanner message="This PDF is not password-protected. You can still export a clean copy below." />
-          ) : (
-            <div className="space-y-4 p-4 rounded-md bg-background border border-border">
+          {isEncrypted && (
+            <div className="space-y-4">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
                   <label htmlFor="pdf-password" className="text-xs font-mono text-muted-foreground flex items-center gap-1.5">
@@ -225,18 +223,21 @@ const UnlockPdfTool = () => {
                     id="pdf-password"
                     type={showPassword ? 'text' : 'password'}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (job.error) job.setError('');
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleUnlock();
                     }}
                     placeholder="Enter document password..."
-                    className="w-full h-11 pl-3 pr-11 text-sm font-mono bg-card border border-border rounded-md"
+                    className="w-full h-11 pl-3 pr-11 text-sm font-mono bg-background border border-border rounded-md"
                   />
                   <button
                     type="button"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                     onClick={() => setShowPassword((s) => !s)}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -261,10 +262,10 @@ const UnlockPdfTool = () => {
                       type="button"
                       aria-pressed={qualityMode === opt.id}
                       onClick={() => setQualityMode(opt.id)}
-                      className={`min-h-[40px] px-3 text-xs font-mono rounded border transition-colors ${
+                      className={`min-h-[44px] px-3 text-xs font-mono rounded border transition-colors ${
                         qualityMode === opt.id
                           ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                          : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                          : 'bg-background text-muted-foreground border-border hover:text-foreground'
                       }`}
                     >
                       {opt.label}
@@ -272,28 +273,47 @@ const UnlockPdfTool = () => {
                   ))}
                 </div>
               </div>
+
+              <p className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-700 dark:text-amber-300">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>Encrypted PDFs rebuild unlocked pages as images, so text will not be selectable.</span>
+              </p>
             </div>
           )}
 
-          {isEncrypted && (
-            <WarningBanner message="Pages are rebuilt as images without encryption, so text will not be selectable and file size may grow." />
-          )}
+          <div
+            className={`flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono text-muted-foreground ${
+              isEncrypted ? 'py-2.5 border-y border-border/70' : 'pb-3 border-b border-border/70'
+            }`}
+          >
+            <span>
+              Encryption: <strong className="text-foreground">{isEncrypted ? 'Protected' : 'None'}</strong>
+            </span>
+            <span>
+              Clarity:{' '}
+              <strong className="text-foreground">
+                {isEncrypted ? (qualityMode === 'print' ? '2× Image' : '1.5× Image') : 'Original vectors kept'}
+              </strong>
+            </span>
+            <span>
+              Text layer:{' '}
+              <strong className="text-foreground">{isEncrypted ? 'Non-selectable images' : 'Preserved'}</strong>
+            </span>
+            <span>Unlocked PDF</span>
+          </div>
 
-          <EstimatePanel
-            items={[
-              { label: 'Encryption', value: isEncrypted ? 'Protected (Password)' : 'None' },
-              { label: 'Clarity', value: isEncrypted ? (qualityMode === 'print' ? '2× Image' : '1.5× Image') : 'Original vectors kept' },
-              { label: 'Text layer', value: isEncrypted ? 'Image pages (non-selectable)' : 'Preserved' },
-              { label: 'Output', value: 'Unlocked PDF' },
-            ]}
-          />
-
-          <div className="flex justify-end">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            {!isEncrypted && (
+              <p className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground">
+                <Info className="w-3.5 h-3.5 shrink-0 text-primary" />
+                <span>This PDF has no password lock. You can still export a clean copy.</span>
+              </p>
+            )}
             <Button
               type="button"
               disabled={job.processing || (isEncrypted && !password)}
               onClick={handleUnlock}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto sm:ml-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
             >
               <Unlock className="w-4 h-4 mr-1.5" />
               {job.processing ? 'Unlocking PDF...' : 'Unlock & Export PDF'}

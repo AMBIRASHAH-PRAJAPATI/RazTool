@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Crop, Download } from 'lucide-react';
+import { AlertTriangle, Crop, Download, RotateCcw, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
 import { computePdfCropMarginsBox, type PdfCropMarginsPct } from '@/lib/pdfLibHelpers';
@@ -15,9 +16,9 @@ import { useToolJob } from '@/lib/useToolJob';
 import CropCanvasOverlay from './CropCanvas';
 import { PdfOutputPreview, PdfPageNavigator, PdfPageScopeSelector } from './PdfPreviewBar';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
+  PrecisionControlsMenu,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
@@ -25,12 +26,23 @@ import {
   formatBytes,
 } from './ToolWorkspaceShell';
 
+const INITIAL_MARGINS: PdfCropMarginsPct = { top: 5, right: 5, bottom: 5, left: 5 };
+
 const MARGIN_PRESETS: { label: string; margins: PdfCropMarginsPct }[] = [
   { label: 'Reset (0%)', margins: { top: 0, right: 0, bottom: 0, left: 0 } },
   { label: 'Trim 5%', margins: { top: 5, right: 5, bottom: 5, left: 5 } },
   { label: 'Trim 10%', margins: { top: 10, right: 10, bottom: 10, left: 10 } },
   { label: 'Trim Header/Footer', margins: { top: 10, right: 3, bottom: 10, left: 3 } },
 ];
+
+function clampCropMarginPct(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  return Math.max(0, Math.min(45, Math.round(val)));
+}
+
+function sameMargins(a: PdfCropMarginsPct, b: PdfCropMarginsPct): boolean {
+  return a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left;
+}
 
 const CropPdfTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
@@ -41,23 +53,31 @@ const CropPdfTool = () => {
   const [inspecting, setInspecting] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
 
-  const [margins, setMargins] = useState<PdfCropMarginsPct>({
-    top: 5,
-    right: 5,
-    bottom: 5,
-    left: 5,
-  });
+  const [margins, setMargins] = useState<PdfCropMarginsPct>(INITIAL_MARGINS);
+  const [marginHistory, setMarginHistory] = useState<PdfCropMarginsPct[]>([]);
+  const [draftSide, setDraftSide] = useState<{ key: keyof PdfCropMarginsPct; value: string } | null>(
+    null
+  );
+  const dragSnapshotRef = useRef<PdfCropMarginsPct | null>(null);
+
   const [pageScope, setPageScope] = useState<PdfPageScopeState>(() => createInitialPdfPageScope(1));
 
   const job = useToolJob<{ croppedCount: number }>();
+  const { syncSettingsKey } = job;
 
   const settingsKey = sourceFile
     ? `${sourceFile.name}:${sourceFile.size}:${margins.top}:${margins.right}:${margins.bottom}:${margins.left}:${JSON.stringify(pageScope)}`
     : '';
 
   useEffect(() => {
-    job.syncSettingsKey(settingsKey);
-  }, [job.syncSettingsKey, settingsKey]);
+    syncSettingsKey(settingsKey);
+  }, [syncSettingsKey, settingsKey]);
+
+  const commitMargins = (next: PdfCropMarginsPct) => {
+    if (sameMargins(next, margins)) return;
+    setMarginHistory((prev) => [...prev.slice(-29), margins]);
+    setMargins(next);
+  };
 
   const handleFileSelected = async (file: File) => {
     const err = validatePdfFile(file);
@@ -76,6 +96,8 @@ const CropPdfTool = () => {
       setCurrentPage(1);
       setPageSizePt({ w: info.widthPt, h: info.heightPt });
       setPageScope(createInitialPdfPageScope(info.pageCount));
+      setMarginHistory([]);
+      setDraftSide(null);
       if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
       else previewThumb.clear();
     } catch {
@@ -101,9 +123,37 @@ const CropPdfTool = () => {
     }
   };
 
+  const handleUndoMargins = () => {
+    if (marginHistory.length === 0 || job.processing) return;
+    const prev = marginHistory[marginHistory.length - 1];
+    setMarginHistory((h) => h.slice(0, -1));
+    setDraftSide(null);
+    setMargins(prev);
+  };
+
+  const handleResetMargins = () => {
+    setDraftSide(null);
+    commitMargins({ top: 0, right: 0, bottom: 0, left: 0 });
+  };
+
+  const beginCaptureGesture = () => {
+    if (!dragSnapshotRef.current) {
+      dragSnapshotRef.current = { ...margins };
+    }
+  };
+
+  const endCaptureGesture = () => {
+    const before = dragSnapshotRef.current;
+    dragSnapshotRef.current = null;
+    if (before && !sameMargins(before, margins)) {
+      setMarginHistory((prev) => [...prev.slice(-29), before]);
+    }
+  };
+
   const previewCropPt = computePdfCropMarginsBox(0, 0, pageSizePt.w, pageSizePt.h, margins);
 
   const resolvedScope = pageCount > 0 ? resolvePdfPageScope(pageScope, pageCount) : { pages: [] };
+  const currentIncluded = resolvedScope.pages.includes(currentPage);
 
   const handleCrop = async () => {
     if (!sourceFile) return;
@@ -157,6 +207,11 @@ const CropPdfTool = () => {
     previewThumb.clear();
     setSourceFile(null);
     setPageCount(0);
+    setCurrentPage(1);
+    setMargins(INITIAL_MARGINS);
+    setMarginHistory([]);
+    setDraftSide(null);
+    setPageScope(createInitialPdfPageScope(1));
   };
 
   return (
@@ -181,25 +236,175 @@ const CropPdfTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'} · ${pageSizePt.w}×${pageSizePt.h} pt`}
             onReset={handleReset}
-            onResetSettings={() => setMargins({ top: 0, right: 0, bottom: 0, left: 0 })}
+            onResetSettings={handleResetMargins}
             accept=".pdf,application/pdf"
             onFileSelected={handleFileSelected}
           />
 
           {/* Interactive Draggable Margin Crop Overlay + Page Navigation */}
           {previewThumb.url && (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-                <span>Drag crop handles on the page or tune sliders below</span>
-                <PdfPageNavigator
-                  page={currentPage}
-                  pageCount={pageCount}
-                  loading={pageLoading}
-                  onChangePage={handlePageChange}
-                />
+                <div className="flex items-center gap-1.5">
+                  <ActionTooltip label="Undo margin change">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Undo margin change"
+                      disabled={marginHistory.length === 0 || job.processing}
+                      onClick={handleUndoMargins}
+                      className="min-h-[44px] min-w-[44px]"
+                    >
+                      <Undo2 className="w-4 h-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Reset margins to 0%">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Reset margins to 0%"
+                      disabled={job.processing}
+                      onClick={handleResetMargins}
+                      className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-foreground"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <span className="ml-1">Drag crop handles directly on the page</span>
+                </div>
+                <div className="flex items-center gap-2 ml-auto">
+                  <PdfPageNavigator
+                    page={currentPage}
+                    pageCount={pageCount}
+                    loading={pageLoading}
+                    onChangePage={handlePageChange}
+                  />
+                  <PrecisionControlsMenu
+                    label="Controls"
+                    title="Crop Margins (%)"
+                    disabled={job.processing}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-border/60">
+                      {MARGIN_PRESETS.map((p) => {
+                        const active = sameMargins(margins, p.margins);
+                        return (
+                          <button
+                            key={p.label}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              setDraftSide(null);
+                              commitMargins({ ...p.margins });
+                            }}
+                            className={`min-h-[36px] px-2.5 text-[11px] font-mono rounded border transition-colors ${
+                              active
+                                ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
+                                : 'bg-background text-foreground border-border hover:border-foreground/45'
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        );
+                      })}
+                      <HelpTooltip
+                        label="Crop margin range"
+                        text="Trim 0% to 45% from each edge without re-encoding PDF text or graphics."
+                      />
+                    </div>
+                    {([
+                      { key: 'top', label: 'Top' },
+                      { key: 'bottom', label: 'Bottom' },
+                      { key: 'left', label: 'Left' },
+                      { key: 'right', label: 'Right' },
+                    ] as const).map((side) => {
+                      const inputId = `crop-margin-${side.key}`;
+                      const inputValue =
+                        draftSide?.key === side.key ? draftSide.value : String(margins[side.key]);
+                      return (
+                        <div key={side.key} className="flex items-center gap-2.5 text-xs font-mono">
+                          <label htmlFor={inputId} className="w-14 text-muted-foreground shrink-0">
+                            {side.label}
+                          </label>
+                          <input
+                            type="range"
+                            min={0}
+                            max={45}
+                            step={1}
+                            aria-label={`${side.label} margin slider`}
+                            value={margins[side.key]}
+                            onPointerDown={beginCaptureGesture}
+                            onPointerUp={endCaptureGesture}
+                            onPointerCancel={endCaptureGesture}
+                            onChange={(e) => {
+                              setDraftSide(null);
+                              const val = clampCropMarginPct(parseInt(e.target.value, 10));
+                              setMargins((prev) => ({ ...prev, [side.key]: val }));
+                            }}
+                            className="flex-1 min-w-0 accent-lime-600 cursor-pointer"
+                          />
+                          <input
+                            id={inputId}
+                            type="number"
+                            min={0}
+                            max={45}
+                            value={inputValue}
+                            onFocus={() => {
+                              beginCaptureGesture();
+                              setDraftSide({ key: side.key, value: String(margins[side.key]) });
+                            }}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              setDraftSide({ key: side.key, value: raw });
+                              const parsed = parseInt(raw, 10);
+                              if (Number.isFinite(parsed)) {
+                                setMargins((prev) => ({
+                                  ...prev,
+                                  [side.key]: clampCropMarginPct(parsed),
+                                }));
+                              }
+                            }}
+                            onBlur={() => {
+                              const parsed = parseInt(
+                                draftSide?.key === side.key ? draftSide.value : String(margins[side.key]),
+                                10
+                              );
+                              setDraftSide(null);
+                              const val = clampCropMarginPct(
+                                Number.isFinite(parsed) ? parsed : margins[side.key]
+                              );
+                              const before = dragSnapshotRef.current;
+                              dragSnapshotRef.current = null;
+                              const next = { ...margins, [side.key]: val };
+                              if (before && !sameMargins(before, next)) {
+                                setMarginHistory((prev) => [...prev.slice(-29), before]);
+                              }
+                              setMargins(next);
+                            }}
+                            className="w-16 h-10 px-2 text-xs font-mono bg-background border border-border rounded-md shrink-0"
+                          />
+                        </div>
+                      );
+                    })}
+                  </PrecisionControlsMenu>
+                </div>
               </div>
+
+              {!currentIncluded && (
+                <p className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>Page {currentPage} is excluded from Target pages below and will not be cropped.</span>
+                </p>
+              )}
+
               <div className="flex justify-center bg-secondary/40 rounded-md p-4">
-                <div className="relative inline-block max-w-[360px] border border-border rounded overflow-hidden bg-white shadow-sm select-none">
+                <div
+                  onPointerDown={beginCaptureGesture}
+                  onPointerUp={endCaptureGesture}
+                  onPointerCancel={endCaptureGesture}
+                  className="relative inline-block max-w-[360px] border border-border rounded overflow-hidden bg-white shadow-sm select-none"
+                >
                   <img
                     src={previewThumb.url}
                     alt={`PDF page ${currentPage} crop preview`}
@@ -217,12 +422,12 @@ const CropPdfTool = () => {
                       h: Math.max(100, Math.round((100 - margins.top - margins.bottom) * 10)),
                     }}
                     onChange={(next) => {
-                      const clampEdge = (pct: number) => Math.max(0, Math.min(45, pct));
+                      setDraftSide(null);
                       setMargins({
-                        left: clampEdge(Math.round(next.x / 10)),
-                        top: clampEdge(Math.round(next.y / 10)),
-                        right: clampEdge(Math.round((1000 - (next.x + next.w)) / 10)),
-                        bottom: clampEdge(Math.round((1000 - (next.y + next.h)) / 10)),
+                        left: clampCropMarginPct(next.x / 10),
+                        top: clampCropMarginPct(next.y / 10),
+                        right: clampCropMarginPct((1000 - (next.x + next.w)) / 10),
+                        bottom: clampCropMarginPct((1000 - (next.y + next.h)) / 10),
                       });
                     }}
                   />
@@ -231,48 +436,8 @@ const CropPdfTool = () => {
             </div>
           )}
 
-          <div className="space-y-4 p-4 rounded-md bg-background border border-border">
-            <div className="flex flex-wrap gap-2">
-              {MARGIN_PRESETS.map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  onClick={() => setMargins({ ...p.margins })}
-                  className="min-h-[36px] px-3 text-xs font-mono rounded border border-border bg-card text-foreground hover:border-foreground/45 transition-colors"
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {([
-                { key: 'top', label: 'Top margin' },
-                { key: 'bottom', label: 'Bottom margin' },
-                { key: 'left', label: 'Left margin' },
-                { key: 'right', label: 'Right margin' },
-              ] as const).map((side) => (
-                <div key={side.key} className="space-y-1">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">{side.label}</span>
-                    <span className="font-semibold">{margins[side.key]}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={45}
-                    step={1}
-                    value={margins[side.key]}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value, 10);
-                      setMargins((prev) => ({ ...prev, [side.key]: val }));
-                    }}
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-              ))}
-            </div>
-
+          {/* Target Pages (margin presets & sliders live inside the top-right Controls menu) */}
+          <div className={previewThumb.url ? 'pt-3 border-t border-border' : ''}>
             <PdfPageScopeSelector
               pageCount={pageCount}
               scope={pageScope}
@@ -281,17 +446,22 @@ const CropPdfTool = () => {
             />
           </div>
 
-          <EstimatePanel
-            items={[
-              { label: 'Source box', value: `${pageSizePt.w}×${pageSizePt.h} pt` },
-              {
-                label: 'Cropped box',
-                value: `${Math.round(previewCropPt.width)}×${Math.round(previewCropPt.height)} pt`,
-              },
-              { label: 'Target pages', value: `${resolvedScope.pages.length} of ${pageCount}` },
-              { label: 'Output', value: 'Lossless PDF' },
-            ]}
-          />
+          {/* Unboxed Inline Summary */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+            <span>
+              Source: <strong className="text-foreground">{pageSizePt.w}×{pageSizePt.h} pt</strong>
+            </span>
+            <span>
+              Cropped:{' '}
+              <strong className="text-foreground">
+                {Math.round(previewCropPt.width)}×{Math.round(previewCropPt.height)} pt
+              </strong>
+            </span>
+            <span>
+              Target pages: <strong className="text-foreground">{resolvedScope.pages.length} of {pageCount}</strong>
+            </span>
+            <span>Lossless PDF</span>
+          </div>
 
           <div className="flex justify-end">
             <Button

@@ -141,6 +141,20 @@ export function resolvePdfPageScope(
 }
 
 /**
+ * Resolves an optional 1-indexed page range expression; blank text selects all pages.
+ */
+export function resolveOptionalPageRange(
+  rawRange: string,
+  pageCount: number
+): { pages: number[]; error?: string } {
+  const safeCount = Math.max(1, pageCount);
+  if (!rawRange.trim()) {
+    return { pages: Array.from({ length: safeCount }, (_, i) => i + 1) };
+  }
+  return parsePageRanges(rawRange, safeCount);
+}
+
+/**
  * Remove 1-indexed page positions specified by a range string while keeping at least 1 item.
  */
 export function removePositionsByRange<T>(

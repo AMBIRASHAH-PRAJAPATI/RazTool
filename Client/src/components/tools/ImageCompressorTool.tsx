@@ -212,6 +212,7 @@ const ImageCompressorTool = () => {
               accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
               onAddFiles={batch.addFiles}
               onRemoveItem={batch.removeItem}
+              onReorderItem={batch.reorderItem}
               onClearAll={handleReset}
             />
           ) : (

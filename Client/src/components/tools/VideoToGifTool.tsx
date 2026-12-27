@@ -12,6 +12,7 @@ import {
   EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
+  PrecisionControlsMenu,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
@@ -151,12 +152,52 @@ const VideoToGifTool = () => {
           </div>
 
           {duration > 0 && (
-            <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-mono text-muted-foreground">
-                <span>GIF range</span>
-                <span className="font-semibold text-foreground">
-                  {formatTimeSeconds(startSec)} → {formatTimeSeconds(Math.min(duration, startSec + clipLength))} ({clipLength.toFixed(1)}s)
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+                <span>
+                  GIF range:{' '}
+                  <strong className="text-foreground">
+                    {formatTimeSeconds(startSec)} → {formatTimeSeconds(Math.min(duration, startSec + clipLength))} ({clipLength.toFixed(1)}s)
+                  </strong>
                 </span>
+                <PrecisionControlsMenu
+                  label="Controls"
+                  title="GIF Range (s)"
+                  disabled={job.processing}
+                >
+                  <label className="block space-y-1 text-xs font-mono">
+                    <span className="flex justify-between text-muted-foreground">
+                      <span>Start</span>
+                      <strong className="text-foreground">{startSec.toFixed(1)}s</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={Math.max(0, Number((duration - 0.5).toFixed(1)))}
+                      step={0.1}
+                      value={startSec}
+                      disabled={job.processing}
+                      onChange={(e) => setStartSec(parseFloat(e.target.value))}
+                      className="w-full accent-lime-600"
+                    />
+                  </label>
+                  <label className="block space-y-1 text-xs font-mono">
+                    <span className="flex justify-between text-muted-foreground">
+                      <span>Max Length</span>
+                      <strong className="text-foreground">{clipLength.toFixed(1)}s</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={Math.min(15, Math.max(1, Number((duration - startSec).toFixed(1))))}
+                      step={0.5}
+                      value={clipLength}
+                      disabled={job.processing}
+                      onChange={(e) => setClipLength(parseFloat(e.target.value))}
+                      className="w-full accent-lime-600"
+                    />
+                  </label>
+                </PrecisionControlsMenu>
               </div>
               <FilmstripTimeline
                 src={previewUrl.url}
@@ -178,41 +219,7 @@ const VideoToGifTool = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 rounded-md bg-background border border-border text-xs font-mono">
-            <label className="space-y-1">
-              <span className="flex justify-between text-muted-foreground">
-                <span>Start (s)</span>
-                <strong className="text-foreground">{startSec.toFixed(1)}s</strong>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={Math.max(0, Number((duration - 0.5).toFixed(1)))}
-                step={0.1}
-                value={startSec}
-                disabled={job.processing}
-                onChange={(e) => setStartSec(parseFloat(e.target.value))}
-                className="w-full accent-lime-600"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="flex justify-between text-muted-foreground">
-                <span>Max Length (s)</span>
-                <strong className="text-foreground">{clipLength.toFixed(1)}s</strong>
-              </span>
-              <input
-                type="range"
-                min={0.5}
-                max={Math.min(15, Math.max(1, Number((duration - startSec).toFixed(1))))}
-                step={0.5}
-                value={clipLength}
-                disabled={job.processing}
-                onChange={(e) => setClipLength(parseFloat(e.target.value))}
-                className="w-full accent-lime-600"
-              />
-            </label>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
             <label className="space-y-1">
               <span className="text-muted-foreground block">Frame rate (FPS)</span>
               <select

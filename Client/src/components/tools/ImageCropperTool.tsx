@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Crop, Download } from 'lucide-react';
+import { AlertTriangle, Crop, Download, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
 import {
   CROP_PRESET_LIST,
   CROP_PRESET_MAP,
@@ -14,17 +14,25 @@ import {
   type ImageOutputMime,
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
+import { useSnapshotHistory } from '@/lib/useSnapshotHistory';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
+  PrecisionControlsMenu,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 import CropCanvasOverlay from './CropCanvas';
+
+interface CropSnapshot {
+  preset: CropPresetId;
+  resizeToPrintPx: boolean;
+  maxKbDraft: string;
+  crop: { x: number; y: number; w: number; h: number };
+  outputMime: ImageOutputMime;
+}
 
 const ASPECT_PRESETS = CROP_PRESET_LIST.filter((p) => p.group === 'aspect');
 const FORM_PRESETS = CROP_PRESET_LIST.filter((p) => p.group === 'form');
@@ -55,6 +63,18 @@ const ImageCropperTool = () => {
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
   const [clampNote, setClampNote] = useState('');
 
+  const history = useSnapshotHistory<CropSnapshot>(
+    () => ({ preset, resizeToPrintPx, maxKbDraft, crop, outputMime }),
+    (snap) => {
+      setPreset(snap.preset);
+      setResizeToPrintPx(snap.resizeToPrintPx);
+      setMaxKbDraft(snap.maxKbDraft);
+      setCrop(snap.crop);
+      setOutputMime(snap.outputMime);
+      setClampNote('');
+    }
+  );
+
   const activeMeta = CROP_PRESET_MAP[preset];
   const presetTarget = activeMeta.targetPx;
   const targetOutW = presetTarget && resizeToPrintPx ? presetTarget.w : Math.max(1, crop.w);
@@ -80,7 +100,13 @@ const ImageCropperTool = () => {
     });
   }, [crop.x, crop.y, crop.w, crop.h]);
 
-  const applyPreset = (nextPreset: CropPresetId, imgW: number, imgH: number) => {
+  const applyPreset = (
+    nextPreset: CropPresetId,
+    imgW: number,
+    imgH: number,
+    recordHistory = true
+  ) => {
+    if (recordHistory) history.pushSnapshot();
     setPreset(nextPreset);
     const meta = CROP_PRESET_MAP[nextPreset];
     if (meta.group === 'form') {
@@ -116,8 +142,9 @@ const ImageCropperTool = () => {
 
   const handleFileSelected = (file: File) =>
     selectFile(file, ({ file: loaded, width, height }) => {
+      history.clearHistory();
       setMaxKbDraft('');
-      applyPreset('free', width, height);
+      applyPreset('free', width, height, false);
       if (loaded.type === 'image/jpeg') setOutputMime('image/jpeg');
       else if (loaded.type === 'image/webp') setOutputMime('image/webp');
       else setOutputMime('image/png');
@@ -136,6 +163,7 @@ const ImageCropperTool = () => {
       setClampNote(`Enter a whole pixel value (${min} or higher).`);
       return;
     }
+    history.pushSnapshot();
     setPreset('free');
     setCrop((prev) => {
       const next = { ...prev, [field]: Math.max(min, raw) };
@@ -173,13 +201,15 @@ const ImageCropperTool = () => {
 
   const handleReset = () =>
     reset(() => {
+      history.clearHistory();
       setClampNote('');
       setMaxKbDraft('');
     });
 
   const handleResetSettings = () => {
+    history.pushSnapshot();
     setMaxKbDraft('');
-    applyPreset('free', dims.w, dims.h);
+    applyPreset('free', dims.w, dims.h, false);
     setClampNote('');
   };
 
@@ -196,7 +226,7 @@ const ImageCropperTool = () => {
         />
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {!sourceFile && error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
 
       {sourceFile && previewUrl && dims.w > 0 && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
@@ -209,21 +239,86 @@ const ImageCropperTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <div className="relative inline-block max-w-full overflow-hidden rounded border border-border">
-              <img src={previewUrl} alt="Crop preview" className="max-h-[320px] max-w-full w-auto block" />
-              <CropCanvasOverlay
-                mediaWidth={dims.w}
-                mediaHeight={dims.h}
-                crop={crop}
-                minSize={20}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <ActionTooltip label="Undo">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Undo"
+                    disabled={!history.canUndo || isProcessing}
+                    onClick={history.undo}
+                    className="min-h-[44px] min-w-[44px]"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </Button>
+                </ActionTooltip>
+                <span>
+                  Selection: <strong className="text-foreground">{crop.w}×{crop.h} px</strong> at ({crop.x}, {crop.y})
+                </span>
+              </div>
+              <PrecisionControlsMenu
+                label="Controls"
+                title="Crop Region (px)"
                 disabled={isProcessing}
-                onChange={(next) => {
-                  setPreset('free');
-                  setClampNote('');
-                  setCrop(next);
-                }}
-              />
+              >
+                <div className="grid grid-cols-2 gap-2.5">
+                  {([
+                    { key: 'x', label: 'X (px)' },
+                    { key: 'y', label: 'Y (px)' },
+                    { key: 'w', label: 'Width (px)' },
+                    { key: 'h', label: 'Height (px)' },
+                  ] as const).map((f) => (
+                    <div key={f.key} className="space-y-1">
+                      <label className="text-[11px] font-mono text-muted-foreground block">{f.label}</label>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={f.key === 'w' || f.key === 'h' ? 1 : 0}
+                        value={drafts[f.key]}
+                        onChange={(e) => setDrafts((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                        onBlur={(e) => commitCropField(f.key, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            commitCropField(f.key, e.currentTarget.value);
+                          }
+                        }}
+                        className="w-full h-11 px-2.5 text-xs font-mono bg-background border border-border rounded-md"
+                      />
+                    </div>
+                  ))}
+                </div>
+                {clampNote && (
+                  <p className="text-[11px] font-mono text-amber-800 dark:text-amber-300">{clampNote}</p>
+                )}
+              </PrecisionControlsMenu>
+            </div>
+
+            <div className="flex justify-center bg-secondary/40 rounded-md p-3">
+              <div
+                onPointerDownCapture={history.beginGesture}
+                onPointerUpCapture={history.endGesture}
+                onPointerCancelCapture={history.endGesture}
+                className="relative inline-block max-w-full overflow-hidden rounded border border-border"
+              >
+                <img src={previewUrl} alt="Crop preview" className="max-h-[320px] max-w-full w-auto block" />
+                <CropCanvasOverlay
+                  mediaWidth={dims.w}
+                  mediaHeight={dims.h}
+                  crop={crop}
+                  minSize={20}
+                  disabled={isProcessing}
+                  onChange={(next) => {
+                    history.commitGestureOnce();
+                    setPreset('free');
+                    setClampNote('');
+                    setCrop(next);
+                  }}
+                />
+              </div>
             </div>
           </div>
 
@@ -277,7 +372,7 @@ const ImageCropperTool = () => {
           </div>
 
           {presetTarget && (
-            <div className="p-3 rounded-md bg-background border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
+            <div className="pt-3 border-t border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
               <span className="text-muted-foreground">
                 {presetTarget.note}. Check official portal rules before uploading.
               </span>
@@ -285,7 +380,10 @@ const ImageCropperTool = () => {
                 <input
                   type="checkbox"
                   checked={resizeToPrintPx}
-                  onChange={(e) => setResizeToPrintPx(e.target.checked)}
+                  onChange={(e) => {
+                    history.pushSnapshot();
+                    setResizeToPrintPx(e.target.checked);
+                  }}
                   className="w-4 h-4 accent-lime-600"
                 />
                 <span>Exact size ({presetTarget.w}×{presetTarget.h} px)</span>
@@ -293,7 +391,7 @@ const ImageCropperTool = () => {
             </div>
           )}
 
-          <div className="p-3 rounded-md bg-background border border-border space-y-2.5">
+          <div className="pt-3 border-t border-border/60 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <label htmlFor="crop-max-kb" className="text-xs font-mono text-muted-foreground">
@@ -304,15 +402,20 @@ const ImageCropperTool = () => {
                   text="Automatically adjusts JPG or WebP compression so the cropped photo or signature fits under the target file size. Does not apply to PNG."
                 />
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   aria-pressed={!maxKbDraft.trim()}
-                  onClick={() => setMaxKbDraft('')}
+                  onClick={() => {
+                    if (maxKbDraft.trim()) {
+                      history.pushSnapshot();
+                      setMaxKbDraft('');
+                    }
+                  }}
                   className={`min-h-[44px] px-2.5 text-xs font-mono rounded border transition-colors ${
                     !maxKbDraft.trim()
                       ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                      : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                      : 'bg-background text-muted-foreground border-border hover:text-foreground'
                   }`}
                 >
                   No limit
@@ -323,42 +426,45 @@ const ImageCropperTool = () => {
                     type="button"
                     aria-pressed={maxKbDraft.trim() === String(kb)}
                     onClick={() => {
+                      if (maxKbDraft.trim() !== String(kb)) history.pushSnapshot();
                       setMaxKbDraft(String(kb));
                       if (outputMime === 'image/png') setOutputMime('image/jpeg');
                     }}
                     className={`min-h-[44px] px-2.5 text-xs font-mono rounded border transition-colors ${
                       maxKbDraft.trim() === String(kb)
                         ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                        : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                        : 'bg-background text-muted-foreground border-border hover:text-foreground'
                     }`}
                   >
                     {kb} KB
                   </button>
                 ))}
+                <input
+                  id="crop-max-kb"
+                  type="text"
+                  inputMode="numeric"
+                  aria-label="Custom max file size in KB"
+                  value={maxKbDraft}
+                  onFocus={history.beginGesture}
+                  onBlur={history.endGesture}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    history.commitGestureOnce();
+                    setMaxKbDraft(v);
+                    if (v.trim() && outputMime === 'image/png') {
+                      setOutputMime('image/jpeg');
+                    }
+                  }}
+                  placeholder="Custom"
+                  className="w-24 h-11 px-2.5 text-xs font-mono bg-background border border-border rounded-md"
+                />
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <input
-                id="crop-max-kb"
-                type="text"
-                inputMode="numeric"
-                value={maxKbDraft}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setMaxKbDraft(v);
-                  if (v.trim() && outputMime === 'image/png') {
-                    setOutputMime('image/jpeg');
-                  }
-                }}
-                placeholder="No limit (e.g. 20 or 50)"
-                className="w-full sm:w-48 h-11 px-3 text-xs font-mono bg-card border border-border rounded-md"
-              />
-              {parsedMaxKb.value && outputMime === 'image/png' && (
-                <span className="text-xs font-mono text-amber-800 dark:text-amber-300">
-                  Switch format below from PNG to JPG or WebP to enforce the {parsedMaxKb.value} KB limit.
-                </span>
-              )}
-            </div>
+            {parsedMaxKb.value && outputMime === 'image/png' && (
+              <p className="text-xs font-mono text-amber-800 dark:text-amber-300">
+                Switch format below from PNG to JPG or WebP to enforce the {parsedMaxKb.value} KB limit.
+              </p>
+            )}
             {parsedMaxKb.error && (
               <p className="text-xs font-medium text-destructive" role="alert">
                 {parsedMaxKb.error}
@@ -366,49 +472,28 @@ const ImageCropperTool = () => {
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {([
-              { key: 'x', label: 'X (px)' },
-              { key: 'y', label: 'Y (px)' },
-              { key: 'w', label: 'Width (px)' },
-              { key: 'h', label: 'Height (px)' },
-            ] as const).map((f) => (
-              <div key={f.key} className="space-y-1">
-                <label className="text-xs font-mono text-muted-foreground block">{f.label}</label>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={f.key === 'w' || f.key === 'h' ? 1 : 0}
-                  value={drafts[f.key]}
-                  onChange={(e) => setDrafts((prev) => ({ ...prev, [f.key]: e.target.value }))}
-                  onBlur={(e) => commitCropField(f.key, e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      commitCropField(f.key, e.currentTarget.value);
-                    }
-                  }}
-                  className="w-full h-11 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
-                />
-              </div>
-            ))}
-          </div>
-
           {clampNote && (
             <p className="text-xs font-mono text-amber-800 dark:text-amber-300">{clampNote}</p>
           )}
 
-          <EstimatePanel
-            items={[
-              { label: 'Output size', value: `${targetOutW}×${targetOutH}` },
-              { label: 'Source', value: `${dims.w}×${dims.h}` },
-              { label: 'Preset', value: activeMeta.label },
-              {
-                label: 'Max KB',
-                value: activeTargetBytes ? `Target ≤ ${parsedMaxKb.value} KB` : 'No limit',
-              },
-            ]}
-          />
+          {/* Unboxed Inline Summary */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+            <span>
+              Output: <strong className="text-foreground">{targetOutW}×{targetOutH}</strong>
+            </span>
+            <span>
+              Source: <strong className="text-foreground">{dims.w}×{dims.h}</strong>
+            </span>
+            <span>
+              Preset: <strong className="text-foreground">{activeMeta.label}</strong>
+            </span>
+            <span>
+              Max KB:{' '}
+              <strong className="text-foreground">
+                {activeTargetBytes ? `Target ≤ ${parsedMaxKb.value} KB` : 'No limit'}
+              </strong>
+            </span>
+          </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
@@ -421,8 +506,13 @@ const ImageCropperTool = () => {
                   key={fmt.id}
                   type="button"
                   aria-pressed={outputMime === fmt.id}
-                  onClick={() => setOutputMime(fmt.id)}
-                  className={`min-h-[40px] px-3 text-xs font-mono rounded-sm transition-colors ${
+                  onClick={() => {
+                    if (outputMime !== fmt.id) {
+                      history.pushSnapshot();
+                      setOutputMime(fmt.id);
+                    }
+                  }}
+                  className={`min-h-[44px] px-3 text-xs font-mono rounded-sm transition-colors ${
                     outputMime === fmt.id
                       ? 'bg-primary text-primary-foreground font-semibold'
                       : 'text-muted-foreground hover:text-foreground'
@@ -457,9 +547,16 @@ const ImageCropperTool = () => {
             onReset={handleReset}
           />
           {activeTargetBytes && resultSnapshot.size > activeTargetBytes && (
-            <WarningBanner
-              message={`Smallest ${resultSnapshot.ext.toUpperCase()} at ${resultSnapshot.width}×${resultSnapshot.height} is ${formatBytes(resultSnapshot.size)} (above ${parsedMaxKb.value} KB). Switch to WebP or choose smaller dimensions if needed.`}
-            />
+            <p
+              role="status"
+              aria-live="polite"
+              className="flex items-start gap-2 text-xs font-medium text-amber-700 dark:text-amber-300"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Smallest {resultSnapshot.ext.toUpperCase()} at {resultSnapshot.width}×{resultSnapshot.height} is {formatBytes(resultSnapshot.size)} (above {parsedMaxKb.value} KB). Switch to WebP or choose smaller dimensions if needed.
+              </span>
+            </p>
           )}
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Cropped preview" className="max-h-[280px] w-auto rounded border border-border" />

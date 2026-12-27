@@ -1,12 +1,23 @@
-import { computePerPageBudgetBytes, findBlobUnderTargetBytes } from './targetSizeSearch';
+import { computePerPageBudgetBytes, findBlobUnderTargetBytes } from './targetSizeSearch.ts';
 
 export type PdfPageSize = 'a4' | 'letter' | 'fit';
+export type PdfMarginPresetId = 'none' | 'narrow' | 'normal';
+
+export const PDF_MARGIN_PRESETS: Record<
+  PdfMarginPresetId,
+  { label: string; marginPt: number; hint: string }
+> = {
+  none: { label: 'None', marginPt: 0, hint: '0 pt' },
+  narrow: { label: 'Narrow', marginPt: 12, hint: '12 pt' },
+  normal: { label: 'Normal', marginPt: 24, hint: '24 pt' },
+};
 
 export interface PdfBuildOptions {
   marginPt?: number;
   quality?: number;
   maxImageSide?: number;
   targetBytes?: number;
+  rotations?: (0 | 90 | 180 | 270)[];
 }
 
 export interface PdfPageImage {
@@ -26,7 +37,8 @@ async function imageFileToJpeg(
   file: File,
   quality: number,
   maxImageSide: number,
-  pageTargetBytes?: number
+  pageTargetBytes?: number,
+  rotateDeg: 0 | 90 | 180 | 270 = 0
 ): Promise<PdfPageImage> {
   const url = URL.createObjectURL(file);
   try {
@@ -45,19 +57,31 @@ async function imageFileToJpeg(
         : 1;
     const w = Math.max(1, Math.round(natW * scale));
     const h = Math.max(1, Math.round(natH * scale));
+    const normRot = (((rotateDeg % 360) + 360) % 360) as 0 | 90 | 180 | 270;
+    const swapped = normRot === 90 || normRot === 270;
+    const outW = swapped ? h : w;
+    const outH = swapped ? w : h;
 
     const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
+    canvas.width = outW;
+    canvas.height = outH;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable.');
 
     // White background so transparent PNGs render cleanly in PDF
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, outW, outH);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, w, h);
+    if (normRot !== 0) {
+      ctx.save();
+      ctx.translate(outW / 2, outH / 2);
+      ctx.rotate((normRot * Math.PI) / 180);
+      ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    } else {
+      ctx.drawImage(img, 0, 0, w, h);
+    }
 
     const encodeAt = (q: number) =>
       new Promise<Blob>((resolve, reject) => {
@@ -74,7 +98,7 @@ async function imageFileToJpeg(
         : await encodeAt(quality);
 
     const jpegBytes = new Uint8Array(await blob.arrayBuffer());
-    return { jpegBytes, widthPx: w, heightPx: h };
+    return { jpegBytes, widthPx: outW, heightPx: outH };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -93,6 +117,7 @@ export async function buildPdfFromImages(
   const quality = opts.quality ?? 0.92;
   const maxImageSide = opts.maxImageSide ?? 0;
   const targetBytes = opts.targetBytes;
+  const rotations = opts.rotations ?? [];
 
   const pages: PdfPageImage[] = [];
   if (targetBytes && targetBytes > 0) {
@@ -104,13 +129,19 @@ export async function buildPdfFromImages(
         spentImageBytes,
         i
       );
-      const encoded = await imageFileToJpeg(files[i], quality, maxImageSide, pageBudget);
+      const encoded = await imageFileToJpeg(
+        files[i],
+        quality,
+        maxImageSide,
+        pageBudget,
+        rotations[i] ?? 0
+      );
       spentImageBytes += encoded.jpegBytes.byteLength;
       pages.push(encoded);
     }
   } else {
     const encoded = await Promise.all(
-      files.map((f) => imageFileToJpeg(f, quality, maxImageSide))
+      files.map((f, idx) => imageFileToJpeg(f, quality, maxImageSide, undefined, rotations[idx] ?? 0))
     );
     pages.push(...encoded);
   }

@@ -160,6 +160,7 @@ const ImageConverterTool = () => {
               accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif,.bmp"
               onAddFiles={batch.addFiles}
               onRemoveItem={batch.removeItem}
+              onReorderItem={batch.reorderItem}
               onClearAll={handleReset}
             />
           ) : (

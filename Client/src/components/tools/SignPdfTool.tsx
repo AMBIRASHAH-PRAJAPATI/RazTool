@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import {
+  Check,
+  ClipboardPaste,
+  Copy,
   Download,
   Eraser,
   ImagePlus,
@@ -23,9 +26,9 @@ import {
   summarizePdfItemsByPage,
 } from './PdfPreviewBar';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
+  PrecisionControlsMenu,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
@@ -40,6 +43,7 @@ interface PlacedSignature {
   id: string;
   pageNum: number;
   dataUrl: string;
+  source?: SignSourceMode;
   label: string;
   posXPct: number;
   posYPct: number;
@@ -123,6 +127,9 @@ const SignPdfTool = () => {
   const [signatures, setSignatures] = useState<PlacedSignature[]>([]);
   const [history, setHistory] = useState<PlacedSignature[][]>([]);
   const [selectedSigId, setSelectedSigId] = useState<string | null>(null);
+  const [copiedSig, setCopiedSig] = useState<Omit<PlacedSignature, 'id' | 'pageNum'> | null>(null);
+  const [justCopiedId, setJustCopiedId] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
 
   const [signMode, setSignMode] = useState<SignSourceMode>('draw');
@@ -212,19 +219,40 @@ const SignPdfTool = () => {
     setSignatures(nextList);
   };
 
-  useEffect(() => {
-    if (signMode !== 'type') return;
-    const trimmed = typedName.trim();
-    const url = trimmed ? renderTypedSignaturePngDataUrl(typedName, typeStyle, inkHex) : '';
-    setTypedDataUrl(url);
-    if (selectedSigId && url) {
-      setSignatures((prev) =>
-        prev.map((s) =>
-          s.id === selectedSigId ? { ...s, dataUrl: url, label: trimmed.slice(0, 14) } : s
-        )
-      );
+  const handleSelectMode = (nextMode: SignSourceMode) => {
+    if (nextMode === signMode) return;
+    if (signMode === 'draw') {
+      // The draw canvas unmounts when leaving Draw, so discard its stale preview URL too.
+      setDrawPreviewUrl('');
     }
-  }, [signMode, typedName, typeStyle, inkHex, selectedSigId]);
+    if (nextMode === 'type') {
+      const trimmed = typedName.trim();
+      setTypedDataUrl(trimmed ? renderTypedSignaturePngDataUrl(typedName, typeStyle, inkHex) : '');
+    }
+    if (selectedSig && selectedSig.dataUrl && selectedSig.source !== nextMode) {
+      setSelectedSigId(null);
+    }
+    setSignMode(nextMode);
+  };
+
+  const applyTypeDraft = (nextName: string, nextStyle: TypeStyle) => {
+    const trimmed = nextName.trim();
+    const url = trimmed ? renderTypedSignaturePngDataUrl(nextName, nextStyle, inkHex) : '';
+    setTypedDataUrl(url);
+    if (!selectedSigId) return;
+    setSignatures((prev) =>
+      prev.map((s) => {
+        if (s.id !== selectedSigId) return s;
+        if (s.dataUrl && s.source && s.source !== 'type') return s;
+        return {
+          ...s,
+          dataUrl: url,
+          source: url ? 'type' : undefined,
+          label: url ? trimmed.slice(0, 14) : 'Typed',
+        };
+      })
+    );
+  };
 
   const settingsKey = sourceFile
     ? `${sourceFile.name}:${sourceFile.size}:${activeSigPreviewUrl.length}:${signatures
@@ -275,6 +303,7 @@ const SignPdfTool = () => {
         id: 'sig-1',
         pageNum: 1,
         dataUrl: activeSigPreviewUrl,
+        source: activeSigPreviewUrl ? signMode : undefined,
         label: activeLabel,
         posXPct: 72,
         posYPct: 82,
@@ -349,6 +378,64 @@ const SignPdfTool = () => {
     handleClearSpecificPage(targetPage);
   };
 
+  const handleCopySignature = (sig: PlacedSignature) => {
+    if (!sig.dataUrl) return;
+    setCopiedSig({
+      dataUrl: sig.dataUrl,
+      source: sig.source,
+      label: sig.label,
+      posXPct: sig.posXPct,
+      posYPct: sig.posYPct,
+      widthPct: sig.widthPct,
+      angleDeg: sig.angleDeg,
+    });
+    setJustCopiedId(sig.id);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      setJustCopiedId(null);
+      copiedTimerRef.current = null;
+    }, 1200);
+  };
+
+  const handlePasteSignature = () => {
+    if (!copiedSig || job.processing) return;
+    let nextX = copiedSig.posXPct;
+    let nextY = copiedSig.posYPct;
+    // Nudge slightly on the same page if an identical spot already has a box.
+    for (let step = 0; step < 5; step++) {
+      const collides = currentPageSignatures.some(
+        (s) => Math.abs(s.posXPct - nextX) <= 3 && Math.abs(s.posYPct - nextY) <= 3
+      );
+      if (!collides) break;
+      nextX = Math.max(8, Math.min(92, nextX + 4));
+      nextY = Math.max(6, Math.min(94, nextY + 4));
+    }
+    const pastedBox: PlacedSignature = {
+      id: `sig-${nextSigSeqRef.current++}`,
+      pageNum: targetPage,
+      dataUrl: copiedSig.dataUrl,
+      source: copiedSig.source,
+      label: copiedSig.label,
+      posXPct: nextX,
+      posYPct: nextY,
+      widthPct: copiedSig.widthPct,
+      angleDeg: copiedSig.angleDeg,
+    };
+    pushHistory([...signatures, pastedBox]);
+    setSelectedSigId(pastedBox.id);
+    syncSlidersFromSig(pastedBox);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
+
   const syncDrawPreview = (force = false) => {
     const now = performance.now();
     if (!force && now - lastSyncRef.current < 45) return;
@@ -359,7 +446,11 @@ const SignPdfTool = () => {
       setDrawPreviewUrl(url);
       if (selectedSigId) {
         setSignatures((prev) =>
-          prev.map((s) => (s.id === selectedSigId ? { ...s, dataUrl: url, label: 'Drawn' } : s))
+          prev.map((s) => {
+            if (s.id !== selectedSigId) return s;
+            if (s.dataUrl && s.source && s.source !== 'draw') return s;
+            return { ...s, dataUrl: url, source: 'draw', label: 'Drawn' };
+          })
         );
       }
     }
@@ -424,7 +515,11 @@ const SignPdfTool = () => {
     setDrawPreviewUrl('');
     if (selectedSigId && signMode === 'draw') {
       setSignatures((prev) =>
-        prev.map((s) => (s.id === selectedSigId ? { ...s, dataUrl: '' } : s))
+        prev.map((s) => {
+          if (s.id !== selectedSigId) return s;
+          if (s.dataUrl && s.source && s.source !== 'draw') return s;
+          return { ...s, dataUrl: '', source: undefined };
+        })
       );
     }
   };
@@ -437,15 +532,18 @@ const SignPdfTool = () => {
     }
     job.setError('');
     setUploadedSig(file);
+    if (signMode === 'draw') setDrawPreviewUrl('');
     setSignMode('upload');
     void fileToPngDataUrl(file)
       .then((dataUrl) => {
         setUploadedPngDataUrl(dataUrl);
         if (selectedSigId) {
           setSignatures((prev) =>
-            prev.map((s) =>
-              s.id === selectedSigId ? { ...s, dataUrl, label: file.name.slice(0, 14) } : s
-            )
+            prev.map((s) => {
+              if (s.id !== selectedSigId) return s;
+              if (s.dataUrl && s.source && s.source !== 'upload') return s;
+              return { ...s, dataUrl, source: 'upload', label: file.name.slice(0, 14) };
+            })
           );
         }
       })
@@ -462,13 +560,12 @@ const SignPdfTool = () => {
     const nextX = Math.max(8, Math.min(92, Math.round(((e.clientX - rect.left) / rect.width) * 100)));
     const nextY = Math.max(6, Math.min(94, Math.round(((e.clientY - rect.top) / rect.height) * 100)));
 
-    // Place a new signature box right at the clicked point on the active page.
-    const fallbackUrl =
-      activeSigPreviewUrl || signatures.find((s) => Boolean(s.dataUrl))?.dataUrl || '';
+    // Place a new signature box using only the active mode's current input (empty if blank).
     const newBox: PlacedSignature = {
       id: `sig-${nextSigSeqRef.current++}`,
       pageNum: targetPage,
-      dataUrl: fallbackUrl,
+      dataUrl: activeSigPreviewUrl,
+      source: activeSigPreviewUrl ? signMode : undefined,
       label: activeLabel,
       posXPct: nextX,
       posYPct: nextY,
@@ -587,12 +684,9 @@ const SignPdfTool = () => {
   const readySignatures = useMemo(
     () =>
       signatures
-        .map((s) => ({
-          ...s,
-          resolvedUrl: s.dataUrl || activeSigPreviewUrl,
-        }))
-        .filter((s) => Boolean(s.resolvedUrl)),
-    [signatures, activeSigPreviewUrl]
+        .filter((s) => Boolean(s.dataUrl))
+        .map((s) => ({ ...s, resolvedUrl: s.dataUrl })),
+    [signatures]
   );
 
   const handleApplySign = async () => {
@@ -673,8 +767,12 @@ const SignPdfTool = () => {
     job.setError('');
     previewThumb.clear();
     setSourceFile(null);
+    setTypedName('');
+    setTypedDataUrl('');
     setUploadedSig(null);
     setUploadedPngDataUrl('');
+    setCopiedSig(null);
+    setJustCopiedId(null);
     setPageCount(0);
     setSignatures([]);
     setHistory([]);
@@ -683,7 +781,26 @@ const SignPdfTool = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div
+      className="space-y-5"
+      onKeyDown={(e) => {
+        if (
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement
+        ) {
+          return;
+        }
+        if (!(e.metaKey || e.ctrlKey)) return;
+        const k = e.key.toLowerCase();
+        if (k === 'c' && selectedSig?.dataUrl) {
+          e.preventDefault();
+          handleCopySignature(selectedSig);
+        } else if (k === 'v' && copiedSig) {
+          e.preventDefault();
+          handlePasteSignature();
+        }
+      }}
+    >
       {!sourceFile && !inspecting && (
         <MediaDropzone
           kind="pdf"
@@ -741,13 +858,118 @@ const SignPdfTool = () => {
                       <Eraser className="w-4 h-4" />
                     </Button>
                   </ActionTooltip>
+                  <ActionTooltip
+                    label={
+                      copiedSig
+                        ? 'Paste copied signature onto this page (Ctrl/Cmd+V)'
+                        : 'Copy a signature box first'
+                    }
+                  >
+                    <Button
+                      type="button"
+                      variant={copiedSig ? 'secondary' : 'outline'}
+                      aria-label="Paste copied signature"
+                      disabled={!copiedSig || job.processing}
+                      onClick={handlePasteSignature}
+                      className={`min-h-[44px] w-11 p-0 ${
+                        copiedSig ? 'border-primary/60 text-foreground' : ''
+                      }`}
+                    >
+                      <ClipboardPaste className="w-4 h-4" />
+                    </Button>
+                  </ActionTooltip>
                 </div>
-                <PdfPageNavigator
-                  page={targetPage}
-                  pageCount={pageCount}
-                  loading={pageLoading}
-                  onChangePage={handlePageChange}
-                />
+                <div className="flex items-center gap-2 ml-auto">
+                  <PdfPageNavigator
+                    page={targetPage}
+                    pageCount={pageCount}
+                    loading={pageLoading}
+                    onChangePage={handlePageChange}
+                  />
+                  <PrecisionControlsMenu
+                    label="Controls"
+                    title="Box Position & Size"
+                    disabled={!selectedSig || job.processing}
+                  >
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Width</span>
+                        <strong className="text-foreground">{widthPct}%</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={12}
+                        max={65}
+                        disabled={!selectedSig}
+                        value={widthPct}
+                        onChange={(e) => {
+                          const nextW = parseInt(e.target.value, 10);
+                          setWidthPct(nextW);
+                          updateSelectedGeometry({ widthPct: nextW });
+                        }}
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Rotation</span>
+                        <strong className="text-foreground">{angleDeg}°</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={5}
+                        disabled={!selectedSig}
+                        value={angleDeg}
+                        onChange={(e) => {
+                          const nextA = parseInt(e.target.value, 10);
+                          setAngleDeg(nextA);
+                          updateSelectedGeometry({ angleDeg: nextA });
+                        }}
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Horizontal</span>
+                        <strong className="text-foreground">{posXPct}%</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={10}
+                        max={90}
+                        disabled={!selectedSig}
+                        value={posXPct}
+                        onChange={(e) => {
+                          const nextX = parseInt(e.target.value, 10);
+                          setPosXPct(nextX);
+                          updateSelectedGeometry({ posXPct: nextX });
+                        }}
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Vertical</span>
+                        <strong className="text-foreground">{posYPct}%</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={8}
+                        max={92}
+                        disabled={!selectedSig}
+                        value={posYPct}
+                        onChange={(e) => {
+                          const nextY = parseInt(e.target.value, 10);
+                          setPosYPct(nextY);
+                          updateSelectedGeometry({ posYPct: nextY });
+                        }}
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                  </PrecisionControlsMenu>
+                </div>
               </div>
 
               <div className="relative overflow-hidden flex justify-center bg-secondary/40 rounded-md p-6 sm:p-8">
@@ -774,7 +996,7 @@ const SignPdfTool = () => {
                   />
                   {currentPageSignatures.map((sig) => {
                     const isSelected = sig.id === selectedSigId;
-                    const sigPreview = sig.dataUrl || (isSelected ? activeSigPreviewUrl : '');
+                    const sigPreview = sig.dataUrl;
                     return (
                       <div
                         key={sig.id}
@@ -804,6 +1026,25 @@ const SignPdfTool = () => {
                             : 'border-dashed border-foreground/60 bg-primary/10'
                         }`}
                       >
+                        {isSelected && sig.dataUrl && (
+                          <button
+                            type="button"
+                            aria-label="Copy signature"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCopySignature(sig);
+                            }}
+                            className="absolute top-0 left-0 -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-card text-foreground border-2 border-foreground shadow flex items-center justify-center cursor-pointer hover:bg-secondary z-10 after:absolute after:-inset-2 after:content-['']"
+                            title="Copy signature to paste elsewhere"
+                          >
+                            {justCopiedId === sig.id ? (
+                              <Check className="w-3.5 h-3.5 text-lime-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
                         {isSelected && (
                           <button
                             type="button"
@@ -827,7 +1068,7 @@ const SignPdfTool = () => {
                             onPointerMove={moveOverlayDrag}
                             onPointerUp={endOverlayDrag}
                             onPointerCancel={endOverlayDrag}
-                            className="absolute -top-8 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-primary text-primary-foreground border border-foreground shadow flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+                            className="absolute -top-8 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-primary text-primary-foreground border border-foreground shadow flex items-center justify-center cursor-grab active:cursor-grabbing touch-none after:absolute after:-inset-2 after:content-['']"
                             title={`Drag to rotate signature (${sig.angleDeg}°)`}
                           >
                             <RotateCw className="w-3.5 h-3.5" />
@@ -855,7 +1096,7 @@ const SignPdfTool = () => {
                             onPointerMove={moveOverlayDrag}
                             onPointerUp={endOverlayDrag}
                             onPointerCancel={endOverlayDrag}
-                            className="absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-primary border-2 border-foreground shadow cursor-nwse-resize flex items-center justify-center touch-none"
+                            className="absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-primary border-2 border-foreground shadow cursor-nwse-resize flex items-center justify-center touch-none after:absolute after:-inset-2.5 after:content-['']"
                             title="Drag corner to resize signature"
                           />
                         )}
@@ -873,7 +1114,7 @@ const SignPdfTool = () => {
                 </span>
                 <HelpTooltip
                   label="Multi-page and multi-signature placement"
-                  text="Page 1 starts with one box ready. Switch pages above and click anywhere on a page to place signatures at that spot, or click empty space on the same page to add extra initials or stamps."
+                  text="Page 1 starts with one box ready. Switch pages above and click anywhere to add another signature, or use Copy (top-left of a selected box) and Paste above to reuse a signature across pages."
                 />
               </div>
             </div>
@@ -893,8 +1134,8 @@ const SignPdfTool = () => {
                     key={tab.id}
                     type="button"
                     aria-pressed={signMode === tab.id}
-                    onClick={() => setSignMode(tab.id)}
-                    className={`min-h-[42px] px-2.5 text-xs font-mono rounded border inline-flex items-center justify-center gap-1.5 transition-colors ${
+                    onClick={() => handleSelectMode(tab.id)}
+                    className={`min-h-[44px] px-2.5 text-xs font-mono rounded border inline-flex items-center justify-center gap-1.5 transition-colors ${
                       signMode === tab.id
                         ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
                         : 'bg-card text-muted-foreground border-border hover:text-foreground'
@@ -962,7 +1203,11 @@ const SignPdfTool = () => {
                     type="text"
                     maxLength={40}
                     value={typedName}
-                    onChange={(e) => setTypedName(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setTypedName(next);
+                      applyTypeDraft(next, typeStyle);
+                    }}
                     placeholder="Type full name or initials..."
                     className="w-full h-11 px-3 text-sm bg-card border border-border rounded-md"
                   />
@@ -976,7 +1221,10 @@ const SignPdfTool = () => {
                         key={st.id}
                         type="button"
                         aria-pressed={typeStyle === st.id}
-                        onClick={() => setTypeStyle(st.id)}
+                        onClick={() => {
+                          setTypeStyle(st.id);
+                          applyTypeDraft(typedName, st.id);
+                        }}
                         className={`min-h-[36px] text-xs font-mono rounded-sm transition-colors ${
                           typeStyle === st.id
                             ? 'bg-accent text-accent-foreground font-semibold'
@@ -1012,105 +1260,26 @@ const SignPdfTool = () => {
                     if (f) handleUploadSig(f);
                   }}
                 />
-                <Button type="button" size="sm" variant="outline" onClick={() => uploadInputRef.current?.click()} className="min-h-[38px]">
+                <Button type="button" size="sm" variant="outline" onClick={() => uploadInputRef.current?.click()} className="min-h-[44px]">
                   <ImagePlus className="w-3.5 h-3.5 mr-1.5" />
                   {uploadedSig ? 'Change Signature' : 'Choose Image'}
                 </Button>
               </div>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-border/60">
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Width</span>
-                  <span className="font-semibold">{widthPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={12}
-                  max={65}
-                  disabled={!selectedSig}
-                  value={widthPct}
-                  onChange={(e) => {
-                    const nextW = parseInt(e.target.value, 10);
-                    setWidthPct(nextW);
-                    updateSelectedGeometry({ widthPct: nextW });
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Rotation</span>
-                  <span className="font-semibold">{angleDeg}°</span>
-                </div>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={5}
-                  disabled={!selectedSig}
-                  value={angleDeg}
-                  onChange={(e) => {
-                    const nextA = parseInt(e.target.value, 10);
-                    setAngleDeg(nextA);
-                    updateSelectedGeometry({ angleDeg: nextA });
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Left → Right</span>
-                  <span className="font-semibold">{posXPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={10}
-                  max={90}
-                  disabled={!selectedSig}
-                  value={posXPct}
-                  onChange={(e) => {
-                    const nextX = parseInt(e.target.value, 10);
-                    setPosXPct(nextX);
-                    updateSelectedGeometry({ posXPct: nextX });
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Top → Bottom</span>
-                  <span className="font-semibold">{posYPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={8}
-                  max={92}
-                  disabled={!selectedSig}
-                  value={posYPct}
-                  onChange={(e) => {
-                    const nextY = parseInt(e.target.value, 10);
-                    setPosYPct(nextY);
-                    updateSelectedGeometry({ posYPct: nextY });
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-                />
-              </div>
-            </div>
           </div>
 
-          <EstimatePanel
-            items={[
-              {
-                label: 'Signature boxes',
-                value: `${signatures.length} (${new Set(signatures.map((s) => s.pageNum)).size} page(s))`,
-              },
-              { label: 'Active tool', value: signMode.toUpperCase() },
-              { label: 'Width & angle', value: `${widthPct}% · ${angleDeg}°` },
-              { label: 'Output', value: 'Lossless PDF' },
-            ]}
-          />
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+            <span>
+              Boxes: <strong className="text-foreground">{signatures.length} ({new Set(signatures.map((s) => s.pageNum)).size} page(s))</strong>
+            </span>
+            <span>
+              Mode: <strong className="text-foreground">{signMode.toUpperCase()}</strong>
+            </span>
+            <span>
+              Box: <strong className="text-foreground">{widthPct}% · {angleDeg}°</strong>
+            </span>
+            <span>Lossless PDF</span>
+          </div>
 
           <div className="flex justify-end">
             <Button

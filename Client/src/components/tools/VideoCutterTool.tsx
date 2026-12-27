@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Play, Scissors } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ActionTooltip } from '@/components/ui/tooltip';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 import { getVideoCodecArgs } from '@/lib/videoUtils';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
 import FilmstripTimeline from './FilmstripTimeline';
-import { EstimatePanel, formatBytes } from './ToolWorkspaceShell';
+import { PrecisionControlsMenu, formatBytes } from './ToolWorkspaceShell';
 
 const VideoCutterTool = () => {
   const [duration, setDuration] = useState(0);
@@ -68,14 +70,102 @@ const VideoCutterTool = () => {
             : null;
 
         return (
-          <div className="space-y-4 p-4 rounded-md bg-background border border-border">
+          <div className="space-y-4">
             {/* Timeline Visual Bar */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-mono text-muted-foreground">
-                <span>Timeline selection</span>
-                <span className="font-semibold text-foreground">
-                  {formatTimeSeconds(startSec)} → {formatTimeSeconds(endSec)} ({formatTimeSeconds(endSec - startSec)})
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+                <span>
+                  Selection:{' '}
+                  <strong className="text-foreground">
+                    {formatTimeSeconds(startSec)} → {formatTimeSeconds(endSec)} ({formatTimeSeconds(endSec - startSec)})
+                  </strong>
                 </span>
+                <div className="flex items-center gap-2 ml-auto">
+                  <ActionTooltip label="Play from selection start">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Play from selection start"
+                      disabled={processing}
+                      onClick={() => {
+                        const el = videoRef.current;
+                        if (el) {
+                          el.currentTime = startSec;
+                          el.play().catch(() => {});
+                        }
+                      }}
+                      className="min-h-[44px] min-w-[44px]"
+                    >
+                      <Play className="w-4 h-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <PrecisionControlsMenu
+                    label="Controls"
+                    title="Trim Timestamps"
+                    disabled={processing}
+                  >
+                  <div className="space-y-1.5 text-xs font-mono">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="vid-start" className="text-muted-foreground">
+                        Start <strong className="text-foreground">{formatTimeSeconds(startSec)}</strong>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={processing}
+                        onClick={() => {
+                          const cur = videoRef.current?.currentTime ?? 0;
+                          setStartSec(Math.min(Number(cur.toFixed(1)), Math.max(0, endSec - 0.2)));
+                        }}
+                        className="min-h-[34px] px-2 text-[11px] rounded border border-border bg-background text-foreground hover:border-foreground/40 transition-colors"
+                      >
+                        Set to playhead
+                      </button>
+                    </div>
+                    <input
+                      id="vid-start"
+                      type="range"
+                      min={0}
+                      max={Math.max(0, Number((endSec - 0.2).toFixed(1)))}
+                      step={0.1}
+                      value={startSec}
+                      disabled={processing}
+                      onChange={(e) => setStartSec(parseFloat(e.target.value))}
+                      className="w-full accent-lime-600"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5 text-xs font-mono">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="vid-end" className="text-muted-foreground">
+                        End <strong className="text-foreground">{formatTimeSeconds(endSec)}</strong>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={processing}
+                        onClick={() => {
+                          const cur = videoRef.current?.currentTime ?? safeDur;
+                          setEndSec(Math.max(Number(cur.toFixed(1)), Math.min(safeDur, startSec + 0.2)));
+                        }}
+                        className="min-h-[34px] px-2 text-[11px] rounded border border-border bg-background text-foreground hover:border-foreground/40 transition-colors"
+                      >
+                        Set to playhead
+                      </button>
+                    </div>
+                    <input
+                      id="vid-end"
+                      type="range"
+                      min={Math.min(safeDur, Number((startSec + 0.2).toFixed(1)))}
+                      max={safeDur}
+                      step={0.1}
+                      value={endSec}
+                      disabled={processing}
+                      onChange={(e) => setEndSec(parseFloat(e.target.value))}
+                      className="w-full accent-lime-600"
+                    />
+                  </div>
+                </PrecisionControlsMenu>
+                </div>
               </div>
               <FilmstripTimeline
                 src={meta.previewUrl}
@@ -95,107 +185,26 @@ const VideoCutterTool = () => {
               />
             </div>
 
-            {/* Sliders */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                  <label htmlFor="vid-start" className="text-muted-foreground">
-                    Start: <strong className="text-foreground">{formatTimeSeconds(startSec)}</strong>
-                  </label>
-                  <button
-                    type="button"
-                    disabled={processing}
-                    onClick={() => {
-                      const cur = videoRef.current?.currentTime ?? 0;
-                      setStartSec(Math.min(Number(cur.toFixed(1)), Math.max(0, endSec - 0.2)));
-                    }}
-                    className="min-h-[36px] px-2.5 text-[11px] rounded border border-border bg-card text-foreground hover:border-foreground/40 transition-colors"
-                  >
-                    Set to playhead
-                  </button>
-                </div>
-                <input
-                  id="vid-start"
-                  type="range"
-                  min={0}
-                  max={Math.max(0, Number((endSec - 0.2).toFixed(1)))}
-                  step={0.1}
-                  value={startSec}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {[
+                { id: true, label: 'Frame-accurate (re-encode)' },
+                { id: false, label: 'Fast keyframe copy (MP4)' },
+              ].map((opt) => (
+                <button
+                  key={String(opt.id)}
+                  type="button"
+                  aria-pressed={accurateMode === opt.id}
                   disabled={processing}
-                  onChange={(e) => setStartSec(parseFloat(e.target.value))}
-                  className="w-full accent-lime-600"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                  <label htmlFor="vid-end" className="text-muted-foreground">
-                    End: <strong className="text-foreground">{formatTimeSeconds(endSec)}</strong>
-                  </label>
-                  <button
-                    type="button"
-                    disabled={processing}
-                    onClick={() => {
-                      const cur = videoRef.current?.currentTime ?? safeDur;
-                      setEndSec(Math.max(Number(cur.toFixed(1)), Math.min(safeDur, startSec + 0.2)));
-                    }}
-                    className="min-h-[36px] px-2.5 text-[11px] rounded border border-border bg-card text-foreground hover:border-foreground/40 transition-colors"
-                  >
-                    Set to playhead
-                  </button>
-                </div>
-                <input
-                  id="vid-end"
-                  type="range"
-                  min={Math.min(safeDur, Number((startSec + 0.2).toFixed(1)))}
-                  max={safeDur}
-                  step={0.1}
-                  value={endSec}
-                  disabled={processing}
-                  onChange={(e) => setEndSec(parseFloat(e.target.value))}
-                  className="w-full accent-lime-600"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {[
-                  { id: true, label: 'Frame-accurate (re-encode)' },
-                  { id: false, label: 'Fast keyframe copy (MP4)' },
-                ].map((opt) => (
-                  <button
-                    key={String(opt.id)}
-                    type="button"
-                    aria-pressed={accurateMode === opt.id}
-                    disabled={processing}
-                    onClick={() => setAccurateMode(opt.id)}
-                    className={`min-h-[40px] px-3 py-1.5 text-xs font-mono rounded border transition-colors ${
-                      accurateMode === opt.id
-                        ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                        : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                disabled={processing}
-                onClick={() => {
-                  const el = videoRef.current;
-                  if (el) {
-                    el.currentTime = startSec;
-                    el.play().catch(() => {});
-                  }
-                }}
-                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-1.5 text-xs font-mono rounded border border-border bg-card hover:border-foreground/40 shrink-0"
-              >
-                <Play className="w-3.5 h-3.5" />
-                Play from start
-              </button>
+                  onClick={() => setAccurateMode(opt.id)}
+                  className={`min-h-[44px] px-3 py-1.5 text-xs font-mono rounded border transition-colors ${
+                    accurateMode === opt.id
+                      ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
+                      : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
 
             <p className="text-[11px] font-mono text-muted-foreground pt-1 border-t border-border/60">
@@ -204,14 +213,25 @@ const VideoCutterTool = () => {
                 : 'Fast keyframe copy (MP4) avoids re-encoding so original quality and file size are preserved; cut points snap to the nearest keyframe.'}
             </p>
 
-            <EstimatePanel
-              items={[
-                { label: 'Clip duration', value: formatTimeSeconds(clipDur) },
-                { label: 'Resolution', value: meta.width ? `${meta.width}×${meta.height}` : 'Source' },
-                { label: 'Mode', value: !accurateMode && outputFormat === 'mp4' ? 'Stream copy' : `${outputFormat.toUpperCase()} re-encode` },
-                { label: 'Est. size', value: estCopyBytes ? `~${formatBytes(estCopyBytes)}` : 'Varies by motion' },
-              ]}
-            />
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+              <span>
+                Clip duration: <strong className="text-foreground">{formatTimeSeconds(clipDur)}</strong>
+              </span>
+              <span>
+                Resolution:{' '}
+                <strong className="text-foreground">{meta.width ? `${meta.width}×${meta.height}` : 'Source'}</strong>
+              </span>
+              <span>
+                Mode:{' '}
+                <strong className="text-foreground">
+                  {!accurateMode && outputFormat === 'mp4' ? 'Stream copy' : `${outputFormat.toUpperCase()} re-encode`}
+                </strong>
+              </span>
+              <span>
+                Est. size:{' '}
+                <strong className="text-foreground">{estCopyBytes ? `~${formatBytes(estCopyBytes)}` : 'Varies by motion'}</strong>
+              </span>
+            </div>
           </div>
         );
       }}
