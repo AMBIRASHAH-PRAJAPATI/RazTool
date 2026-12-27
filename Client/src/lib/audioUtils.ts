@@ -167,3 +167,20 @@ export function buildAudioConcatFilter(trackCount: number, gapSec = 0): string {
   const concatRefs = Array.from({ length: safeCount }, (_, idx) => `[a${idx}]`).join('');
   return `${filterInputs};${concatRefs}concat=n=${safeCount}:v=0:a=1[outa]`;
 }
+
+/**
+ * Build FFmpeg `-c copy` metadata arguments for updating editable audio tags
+ * or stripping all container metadata and attached cover-art streams.
+ */
+export function buildAudioMetadataArgs(
+  inputName: string,
+  outputName: string,
+  tags: Record<string, string>,
+  stripAll: boolean
+): string[] {
+  if (stripAll) {
+    return ['-i', inputName, '-map', '0:a', '-map_metadata', '-1', '-c', 'copy', outputName];
+  }
+  const metadataArgs = Object.entries(tags).flatMap(([k, v]) => ['-metadata', `${k}=${v}`]);
+  return ['-i', inputName, '-c', 'copy', ...metadataArgs, outputName];
+}

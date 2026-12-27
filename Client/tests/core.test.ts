@@ -25,10 +25,12 @@ import {
   AUDIO_FORMAT_META,
   buildAtempoChain,
   buildAudioConcatFilter,
+  buildAudioMetadataArgs,
   formatTimeSeconds,
   getAudioCodecArgs,
   getFileExtension,
 } from '../src/lib/audioUtils.ts';
+import { applyPdfMetadata } from '../src/lib/pdfMetadataUtils.ts';
 import { PDF_MARGIN_PRESETS } from '../src/lib/pdfBuilder.ts';
 import { buildZipBlob, dedupeFilenames } from '../src/lib/zipBuilder.ts';
 import {
@@ -472,7 +474,9 @@ test('catalog tool counts, related slugs, and tool safety guards hold', () => {
   const graySrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/GrayscalePdfTool.tsx'), 'utf8');
   assert.ok(graySrc.includes('lum >= 165 ? 255 : 0') && graySrc.includes('WarningBanner'));
 
-  const metaSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/PdfMetadataTool.tsx'), 'utf8');
+  const metaSrc =
+    readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/PdfMetadataTool.tsx'), 'utf8') +
+    readFileSync(resolve(CLIENT_ROOT, 'src/lib/pdfMetadataUtils.ts'), 'utf8');
   assert.ok(metaSrc.includes('infoDict.delete('));
 });
 
@@ -1330,6 +1334,51 @@ test('buildVideoSpeedArgs normalizes PTS timestamps and applies -shortest for st
   assert.ok(boomAudio.includes('asplit[a0][a1]') && boomAudio.includes('areverse[ar]') && boomAudio.includes('a=1[vout][aout]'));
   const boomSilent = buildBoomerangFilterComplex(false);
   assert.ok(boomSilent.includes('a=0[vout]'));
+});
+
+test('audio and PDF metadata helpers strip tags/dates cleanly and sync XMP', async () => {
+  const stripArgs = buildAudioMetadataArgs('in.mp3', 'out.mp3', { title: 'x' }, true);
+  assert.deepEqual(stripArgs, ['-i', 'in.mp3', '-map', '0:a', '-map_metadata', '-1', '-c', 'copy', 'out.mp3']);
+
+  const { PDFDocument, PDFName, PDFRawStream } = await import('pdf-lib');
+  const seed = await PDFDocument.create();
+  seed.addPage([200, 200]);
+  seed.setTitle('Secret Draft');
+  seed.setAuthor('Alice');
+  seed.setCreationDate(new Date('2024-01-01T00:00:00Z'));
+  seed.setModificationDate(new Date('2024-02-01T00:00:00Z'));
+  const seedBytes = await seed.save();
+
+  const updated = await applyPdfMetadata(seedBytes, {
+    mode: 'update',
+    tags: {
+      title: 'Public Release & <Notes>',
+      author: 'Bob',
+      subject: 'Summary',
+      keywords: 'pdf, clean',
+      creator: 'RazTool',
+      producer: 'pdf-lib',
+    },
+  });
+  const docUpdated = await PDFDocument.load(updated.bytes, { updateMetadata: false });
+  assert.equal(docUpdated.getTitle(), 'Public Release & <Notes>');
+  assert.equal(docUpdated.getAuthor(), 'Bob');
+  const xmpRef = docUpdated.catalog.get(PDFName.of('Metadata'));
+  assert.ok(xmpRef, 'Updated PDF should contain synced XMP Metadata stream');
+  const xmpObj = docUpdated.context.lookup(xmpRef);
+  assert.ok(xmpObj instanceof PDFRawStream);
+  const xmpText = new TextDecoder().decode(xmpObj.contents);
+  assert.ok(xmpText.includes('Public Release &amp; &lt;Notes&gt;'));
+  assert.ok(xmpText.includes('Bob'));
+
+  const stripped = await applyPdfMetadata(updated.bytes, { mode: 'strip' });
+  const docStripped = await PDFDocument.load(stripped.bytes, { updateMetadata: false });
+  assert.equal(docStripped.context.trailerInfo.Info, undefined);
+  assert.equal(docStripped.catalog.get(PDFName.of('Metadata')), undefined);
+  assert.equal(docStripped.getTitle(), undefined);
+  assert.equal(docStripped.getAuthor(), undefined);
+  assert.equal(docStripped.getCreationDate(), undefined);
+  assert.equal(docStripped.getModificationDate(), undefined);
 });
 
 test('computeImageResizePlacement computes Fit, Fill, and Stretch geometry accurately', () => {
