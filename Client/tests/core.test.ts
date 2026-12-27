@@ -8,7 +8,7 @@ import {
   computeTextChanges,
   normalizeCompareText,
 } from '../src/lib/pdfCompareUtils.ts';
-import { clampVideoCropRect, suggestMergeResolutionId } from '../src/lib/videoUtils.ts';
+import { buildVideoSpeedArgs, clampVideoCropRect, suggestMergeResolutionId } from '../src/lib/videoUtils.ts';
 import {
   clampWatermarkFontPt,
   clampWatermarkFontPx,
@@ -1293,6 +1293,33 @@ test('watermarkUtils snap angles and compute safe non-clipping tiled grid center
     assert.ok(pt.xPct > 10 && pt.xPct < 90, `xPct ${pt.xPct} too close to page edge`);
     assert.ok(pt.yPct > 10 && pt.yPct < 90, `yPct ${pt.yPct} too close to page edge`);
   }
+});
+
+test('buildVideoSpeedArgs normalizes PTS timestamps and applies -shortest for stream parity', () => {
+  const reencode = buildVideoSpeedArgs({
+    inputName: 'in.mp4',
+    outputName: 'out.mp4',
+    outputFormat: 'mp4',
+    speed: 1.5,
+    muteAudio: false,
+    encodeMode: 'smaller',
+  });
+  const vfIdx = reencode.indexOf('-vf');
+  assert.ok(vfIdx !== -1 && reencode[vfIdx + 1].includes('0.666667*(PTS-STARTPTS)'));
+  const afIdx = reencode.indexOf('-af');
+  assert.ok(afIdx !== -1 && reencode[afIdx + 1].startsWith('asetpts=PTS-STARTPTS,atempo=1.5'));
+  assert.ok(reencode.includes('-shortest'));
+
+  const mutedCopy = buildVideoSpeedArgs({
+    inputName: 'in.mp4',
+    outputName: 'out.mp4',
+    outputFormat: 'mp4',
+    speed: 4,
+    muteAudio: true,
+    encodeMode: 'copy',
+  });
+  assert.ok(mutedCopy.includes('-itsscale') && mutedCopy.includes('0.25'));
+  assert.ok(mutedCopy.includes('-an'));
 });
 
 test('computeImageResizePlacement computes Fit, Fill, and Stretch geometry accurately', () => {

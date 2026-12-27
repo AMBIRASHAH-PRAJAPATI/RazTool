@@ -1,4 +1,4 @@
-import { MAX_MEDIA_FILE_BYTES, getFileExtension } from './audioUtils.ts';
+import { MAX_MEDIA_FILE_BYTES, buildAtempoChain, getFileExtension } from './audioUtils.ts';
 
 export type VideoOutputFormat = 'mp4' | 'webm' | 'mov';
 
@@ -131,4 +131,84 @@ export function suggestMergeResolutionId(
   }
   if (largest.width <= 960 && largest.height <= 540) return '480p';
   return '720p';
+}
+
+export type VideoSpeedEncodeMode = 'smaller' | 'quality' | 'copy';
+
+export interface VideoSpeedArgsOptions {
+  inputName: string;
+  outputName: string;
+  outputFormat: VideoOutputFormat;
+  speed: number;
+  muteAudio: boolean;
+  encodeMode: VideoSpeedEncodeMode;
+}
+
+/**
+ * Build FFmpeg speed arguments with normalized zero-start PTS/audio timestamps and
+ * `-shortest` stream trimming so audio, video, and output duration stay tightly aligned.
+ */
+export function buildVideoSpeedArgs({
+  inputName,
+  outputName,
+  outputFormat,
+  speed,
+  muteAudio,
+  encodeMode,
+}: VideoSpeedArgsOptions): string[] {
+  const safeSpeed = Math.max(0.25, Math.min(4.0, Number.isFinite(speed) ? speed : 1));
+  const ptsFactor = (1 / safeSpeed).toFixed(6).replace(/\.?0+$/, '');
+  const audioFilter = `asetpts=PTS-STARTPTS,${buildAtempoChain(safeSpeed)}`;
+
+  if (encodeMode === 'copy' && outputFormat === 'mp4') {
+    if (muteAudio) {
+      return [
+        '-itsscale',
+        ptsFactor,
+        '-i',
+        inputName,
+        '-map',
+        '0:v:0',
+        '-c:v',
+        'copy',
+        '-an',
+        '-movflags',
+        '+faststart',
+        outputName,
+      ];
+    }
+    return [
+      '-itsscale',
+      ptsFactor,
+      '-i',
+      inputName,
+      '-i',
+      inputName,
+      '-map',
+      '0:v:0',
+      '-c:v',
+      'copy',
+      '-map',
+      '1:a?',
+      '-af',
+      audioFilter,
+      '-c:a',
+      'aac',
+      '-b:a',
+      '128k',
+      '-shortest',
+      '-movflags',
+      '+faststart',
+      outputName,
+    ];
+  }
+
+  const crf = encodeMode === 'smaller' ? 28 : 23;
+  const vf = `setpts=${ptsFactor}*(PTS-STARTPTS),scale=trunc(iw/2)*2:trunc(ih/2)*2`;
+  const codecArgs = getVideoCodecArgs(outputFormat, crf, 'superfast');
+  const audioArgs = muteAudio
+    ? ['-an']
+    : ['-map', '0:v:0', '-map', '0:a?', '-af', audioFilter, '-shortest'];
+
+  return ['-i', inputName, '-vf', vf, ...codecArgs, ...audioArgs, outputName];
 }

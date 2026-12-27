@@ -39,6 +39,8 @@ interface SingleVideoWorkspaceProps {
   defaultFormat?: VideoOutputFormat;
   /** Extra serialized settings from child tool so changing any control invalidates old results. */
   settingsKey?: string;
+  /** Live playback speed synced to the source video preview player (default 1). */
+  previewPlaybackRate?: number;
   /** Return an error string to block processing before starting FFmpeg. */
   validateBeforeProcess?: (meta: LoadedVideoMeta) => string | null;
   onVideoLoaded?: (meta: LoadedVideoMeta) => void;
@@ -79,6 +81,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
   formats = DEFAULT_VIDEO_FORMATS,
   defaultFormat = formats[0],
   settingsKey: childSettingsKey = '',
+  previewPlaybackRate = 1,
   validateBeforeProcess,
   onVideoLoaded,
   onResetSettings,
@@ -104,6 +107,13 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
     job.syncSettingsKey(fullSettingsKey);
   }, [fullSettingsKey, job.syncSettingsKey]);
 
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.playbackRate = Math.max(0.25, Math.min(4, previewPlaybackRate));
+    el.preservesPitch = true;
+  }, [previewPlaybackRate, previewUrlMgr.url]);
+
   const handleFileSelected = (file: File) => {
     const err = validateVideoFile(file);
     if (err) {
@@ -120,6 +130,8 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
   const handleMetadata = () => {
     const el = videoRef.current;
     if (!el || !sourceFile || !previewUrlMgr.url) return;
+    el.playbackRate = Math.max(0.25, Math.min(4, previewPlaybackRate));
+    el.preservesPitch = true;
     // Nudge past frame 0 when overlay hides native controls so a paused frame always renders.
     if (renderPreviewOverlay && el.paused && el.currentTime === 0 && Number.isFinite(el.duration) && el.duration > 0.1) {
       try {
