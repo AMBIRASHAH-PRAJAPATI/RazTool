@@ -14,7 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { ActionTooltip } from '@/components/ui/tooltip';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -450,6 +450,133 @@ export const PrecisionControlsMenu: React.FC<PrecisionControlsMenuProps> = ({
             </ActionTooltip>
           </div>
           <div className="space-y-3">{children}</div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface ResultMediaCompareProps {
+  kind: 'audio' | 'video';
+  processedUrl: string;
+  originalUrl?: string;
+  processedMetaText?: string;
+  originalMetaText?: string;
+}
+
+/**
+ * Shared Processed vs Original A/B playback switcher for audio and video tool results.
+ * Preserves playback position and active play state when toggling between sources.
+ */
+export const ResultMediaCompare: React.FC<ResultMediaCompareProps> = ({
+  kind,
+  processedUrl,
+  originalUrl,
+  processedMetaText,
+  originalMetaText,
+}) => {
+  const [source, setSource] = useState<'processed' | 'original'>('processed');
+  const mediaRef = useRef<HTMLAudioElement | HTMLVideoElement | null>(null);
+  const pendingRestoreRef = useRef<{ time: number; playing: boolean } | null>(null);
+
+  useEffect(() => {
+    setSource('processed');
+    pendingRestoreRef.current = null;
+  }, [processedUrl]);
+
+  const activeSource = originalUrl && source === 'original' ? 'original' : 'processed';
+  const activeUrl = activeSource === 'original' && originalUrl ? originalUrl : processedUrl;
+  const activeMeta = activeSource === 'original' ? originalMetaText : processedMetaText;
+
+  const handleSwitch = (next: 'processed' | 'original') => {
+    if (next === activeSource) return;
+    const el = mediaRef.current;
+    if (el) {
+      pendingRestoreRef.current = {
+        time: Number.isFinite(el.currentTime) ? el.currentTime : 0,
+        playing: !el.paused,
+      };
+    }
+    setSource(next);
+  };
+
+  const handleLoadedMetadata = () => {
+    const pending = pendingRestoreRef.current;
+    const el = mediaRef.current;
+    if (!pending || !el) return;
+    pendingRestoreRef.current = null;
+    const maxTime =
+      Number.isFinite(el.duration) && el.duration > 0
+        ? Math.max(0, el.duration - 0.05)
+        : pending.time;
+    try {
+      el.currentTime = Math.min(pending.time, maxTime);
+    } catch {
+      // Ignore seek restrictions on streams that block immediate seek.
+    }
+    if (pending.playing) {
+      el.play().catch(() => {});
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {originalUrl && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground">
+            <span>
+              Playing:{' '}
+              <strong className="text-foreground">
+                {activeSource === 'processed' ? 'Processed' : 'Original'}
+              </strong>
+              {activeMeta ? ` · ${activeMeta}` : ''}
+            </span>
+            <HelpTooltip
+              label="About A/B compare"
+              text="Switch between Processed and Original to compare output quality while keeping your current playback timestamp."
+            />
+          </span>
+          <div className="inline-flex rounded-md border border-border bg-background p-1 gap-1">
+            {([
+              { id: 'processed', label: 'Processed' },
+              { id: 'original', label: 'Original' },
+            ] as const).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={activeSource === opt.id}
+                onClick={() => handleSwitch(opt.id)}
+                className={`min-h-[44px] px-3 text-xs font-mono rounded-sm transition-colors ${
+                  activeSource === opt.id
+                    ? 'bg-primary text-primary-foreground font-semibold'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {kind === 'audio' ? (
+        <audio
+          ref={mediaRef as React.RefObject<HTMLAudioElement>}
+          controls
+          src={activeUrl}
+          onLoadedMetadata={handleLoadedMetadata}
+          className="w-full"
+        />
+      ) : (
+        <div className="flex justify-center bg-black rounded-md overflow-hidden">
+          <video
+            ref={mediaRef as React.RefObject<HTMLVideoElement>}
+            controls
+            playsInline
+            src={activeUrl}
+            onLoadedMetadata={handleLoadedMetadata}
+            className="w-auto max-w-full max-h-[340px]"
+          />
         </div>
       )}
     </div>

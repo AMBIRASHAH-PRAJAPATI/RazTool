@@ -16,6 +16,7 @@ import {
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
+  ResultMediaCompare,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
@@ -257,7 +258,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
                       aria-pressed={outputFormat === fmt}
                       disabled={job.processing}
                       onClick={() => setOutputFormat(fmt)}
-                      className={`min-h-[40px] px-3.5 text-xs font-mono uppercase rounded-sm transition-colors ${
+                      className={`min-h-[44px] px-3.5 text-xs font-mono uppercase rounded-sm transition-colors ${
                         outputFormat === fmt
                           ? 'bg-primary text-primary-foreground font-semibold'
                           : 'text-muted-foreground hover:text-foreground'
@@ -319,9 +320,13 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
               </span>
             </p>
           )}
-          <div className="flex justify-center bg-black rounded-md overflow-hidden">
-            <video controls playsInline src={job.snapshot.url} className="w-auto max-w-full max-h-[340px]" />
-          </div>
+          <ResultMediaCompare
+            kind="video"
+            processedUrl={job.snapshot.url}
+            originalUrl={previewUrlMgr.url || undefined}
+            processedMetaText={formatBytes(job.snapshot.size)}
+            originalMetaText={sourceFile ? formatBytes(sourceFile.size) : undefined}
+          />
           <div className="flex justify-end">
             <Button
               type="button"
