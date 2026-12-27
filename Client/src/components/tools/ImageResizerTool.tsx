@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Lock, Maximize2, Plus, Unlock } from 'lucide-react';
+import { AlertTriangle, Download, Lock, Maximize2, Plus, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
+import {
+  computeImageResizePlacement,
+  IMAGE_RESIZE_PRESETS,
+  type ImageResizeFitMode,
+  type ImageResizePreset,
+} from '@/lib/imageEnhance';
 import {
   downloadBlob,
   formatExtForMime,
@@ -11,13 +18,11 @@ import { useImageBatch } from '@/lib/useImageBatch';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import { BatchImagePanel } from './BatchImagePanel';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -53,6 +58,9 @@ const ImageResizerTool = () => {
   const [dimNotice, setDimNotice] = useState('');
   const [percent, setPercent] = useState(50);
   const [lockAspect, setLockAspect] = useState(true);
+  const [fitMode, setFitMode] = useState<ImageResizeFitMode>('cover');
+  const [fitBackdrop, setFitBackdrop] = useState<'transparent' | string>('#ffffff');
+  const [presetGroup, setPresetGroup] = useState<'social' | 'print'>('social');
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
 
   const isBatch = batch.items.length > 0;
@@ -60,15 +68,24 @@ const ImageResizerTool = () => {
     mode === 'percent' ? Math.max(1, Math.round((origDims.w * percent) / 100)) : width;
   const targetH =
     mode === 'percent' ? Math.max(1, Math.round((origDims.h * percent) / 100)) : height;
+  const effectiveFitBackdrop =
+    outputMime === 'image/jpeg' && fitBackdrop === 'transparent' ? '#ffffff' : fitBackdrop;
+  const aspectDiffers =
+    !isBatch &&
+    origDims.w > 0 &&
+    origDims.h > 0 &&
+    Math.abs(origDims.w / origDims.h - targetW / targetH) > 0.01;
+  const activeFitMode: ImageResizeFitMode =
+    mode === 'percent' || lockAspect ? 'contain' : fitMode;
 
   const modeKey =
     mode === 'percent'
       ? `pct:${percent}`
-      : `px:${width}x${height}:lock${lockAspect}`;
+      : `px:${width}x${height}:lock${lockAspect}:${activeFitMode}:${effectiveFitBackdrop}`;
   const settingsKey = isBatch
     ? `batch:${batch.items.map((i) => `${i.id}:${i.file.size}`).join('|')}:${modeKey}:${outputMime}`
     : sourceFile
-      ? `${sourceFile.name}:${sourceFile.size}:${targetW}x${targetH}:${outputMime}`
+      ? `${sourceFile.name}:${sourceFile.size}:${targetW}x${targetH}:${activeFitMode}:${effectiveFitBackdrop}:${outputMime}`
       : '';
 
   useEffect(() => {
@@ -155,8 +172,38 @@ const ImageResizerTool = () => {
     const { canvas, ctx } = createCanvas(outW, outH);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, outW, outH);
+    const placement = computeImageResizePlacement(iw, ih, outW, outH, activeFitMode);
+    if (activeFitMode === 'contain' && effectiveFitBackdrop !== 'transparent') {
+      ctx.fillStyle = effectiveFitBackdrop;
+      ctx.fillRect(0, 0, placement.outW, placement.outH);
+    }
+    ctx.drawImage(img, placement.drawX, placement.drawY, placement.drawW, placement.drawH);
     return canvas;
+  };
+
+  const applyPreset = (preset: ImageResizePreset) => {
+    setMode('pixels');
+    setWidth(preset.w);
+    setHeight(preset.h);
+    setWidthDraft(String(preset.w));
+    setHeightDraft(String(preset.h));
+    setDimNotice('');
+    if (isBatch || !origDims.w || Math.abs(origDims.w / origDims.h - preset.w / preset.h) > 0.01) {
+      setLockAspect(false);
+    }
+  };
+
+  const toggleAspectLock = () => {
+    setLockAspect((prev) => {
+      const next = !prev;
+      if (next && !isBatch && origDims.w > 0 && origDims.h > 0) {
+        const linkedH = Math.max(1, Math.min(MAX_DIM, Math.round((width * origDims.h) / origDims.w)));
+        setHeight(linkedH);
+        setHeightDraft(String(linkedH));
+        setDimNotice('');
+      }
+      return next;
+    });
   };
 
   const handleResize = () => {
@@ -191,6 +238,8 @@ const ImageResizerTool = () => {
     setHeightDraft(String(origDims.h || 600));
     setPercent(50);
     setLockAspect(true);
+    setFitMode('cover');
+    setFitBackdrop('#ffffff');
     setDimNotice('');
   };
 
@@ -253,7 +302,115 @@ const ImageResizerTool = () => {
             )
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Live Fill / Fit Visual Aspect Preview */}
+          {!isBatch && previewUrl && origDims.w > 0 && (() => {
+            const previewPlacement = computeImageResizePlacement(
+              origDims.w,
+              origDims.h,
+              targetW,
+              targetH,
+              activeFitMode
+            );
+            const scale = 220 / Math.max(previewPlacement.outW, previewPlacement.outH);
+            const frameW = Math.max(48, Math.round(previewPlacement.outW * scale));
+            const frameH = Math.max(48, Math.round(previewPlacement.outH * scale));
+            const drawW = Math.round(previewPlacement.drawW * scale);
+            const drawH = Math.round(previewPlacement.drawH * scale);
+            const drawX = Math.round(previewPlacement.drawX * scale);
+            const drawY = Math.round(previewPlacement.drawY * scale);
+            const showCoverOverhang =
+              aspectDiffers &&
+              activeFitMode === 'cover' &&
+              (previewPlacement.croppedPxX > 0 || previewPlacement.croppedPxY > 0);
+            const showFitPad =
+              aspectDiffers &&
+              activeFitMode === 'contain' &&
+              (previewPlacement.padPxX > 0 || previewPlacement.padPxY > 0);
+
+            return (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+                  <span>
+                    Target frame ({targetW}×{targetH} px)
+                    {showCoverOverhang
+                      ? ` · Fill crops ${previewPlacement.croppedPxX > 0 ? `${previewPlacement.croppedPxX}px wide` : `${previewPlacement.croppedPxY}px tall`}`
+                      : showFitPad
+                        ? ` · Fit adds ${previewPlacement.padPxX > 0 ? `${previewPlacement.padPxX}px side` : `${previewPlacement.padPxY}px top/bottom`} padding`
+                        : aspectDiffers && activeFitMode === 'stretch'
+                          ? ' · Stretched to fit frame'
+                          : ' · Exact original aspect'}
+                  </span>
+                </div>
+                <div className="flex justify-center bg-secondary/40 rounded-md p-6 overflow-hidden">
+                  <div className="relative" style={{ width: `${frameW}px`, height: `${frameH}px` }}>
+                    {showCoverOverhang && (
+                      <img
+                        src={previewUrl}
+                        alt=""
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          left: `${drawX}px`,
+                          top: `${drawY}px`,
+                          width: `${drawW}px`,
+                          height: `${drawH}px`,
+                          maxWidth: 'none',
+                        }}
+                        className="opacity-25 pointer-events-none select-none"
+                      />
+                    )}
+                    <div
+                      style={{
+                        width: `${frameW}px`,
+                        height: `${frameH}px`,
+                        ...(effectiveFitBackdrop === 'transparent'
+                          ? {
+                              backgroundImage:
+                                'linear-gradient(45deg, #e5e7eb 25%, transparent 25%), linear-gradient(-45deg, #e5e7eb 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e7eb 75%), linear-gradient(-45deg, transparent 75%, #e5e7eb 75%)',
+                              backgroundSize: '14px 14px',
+                              backgroundPosition: '0 0, 0 7px, 7px -7px, -7px 0',
+                              backgroundColor: '#ffffff',
+                            }
+                          : { backgroundColor: effectiveFitBackdrop }),
+                      }}
+                      className={`relative rounded overflow-hidden shadow-sm ${
+                        showCoverOverhang
+                          ? 'border-2 border-dashed border-amber-600/80 dark:border-amber-400/80'
+                          : 'border border-border'
+                      }`}
+                    >
+                      <img
+                        src={previewUrl}
+                        alt={`Target ${targetW}×${targetH} resize preview`}
+                        style={{
+                          position: 'absolute',
+                          left: `${drawX}px`,
+                          top: `${drawY}px`,
+                          width: `${drawW}px`,
+                          height: `${drawH}px`,
+                          maxWidth: 'none',
+                        }}
+                      />
+                      {showFitPad && (
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            left: `${drawX}px`,
+                            top: `${drawY}px`,
+                            width: `${drawW}px`,
+                            height: `${drawH}px`,
+                          }}
+                          className="pointer-events-none absolute border border-dashed border-primary/70"
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
               {(['pixels', 'percent'] as const).map((m) => (
                 <button
@@ -262,7 +419,7 @@ const ImageResizerTool = () => {
                   aria-pressed={mode === m}
                   disabled={busy}
                   onClick={() => setMode(m)}
-                  className={`min-h-[40px] px-3.5 text-xs font-mono rounded-sm transition-colors ${
+                  className={`min-h-[44px] px-3.5 text-xs font-mono rounded-sm transition-colors ${
                     mode === m
                       ? 'bg-primary text-primary-foreground font-semibold'
                       : 'text-muted-foreground hover:text-foreground'
@@ -288,7 +445,65 @@ const ImageResizerTool = () => {
           </div>
 
           {mode === 'pixels' ? (
-            <div className="space-y-2">
+            <div className="space-y-4">
+              {/* Preset Social & Print Sizes */}
+              <div className="space-y-2 pt-3 border-t border-border">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-mono text-muted-foreground">
+                    Social &amp; Print presets
+                  </span>
+                  <div className="inline-flex gap-1 rounded-md border border-border bg-background p-1">
+                    {([
+                      { id: 'social', label: 'Social Media' },
+                      { id: 'print', label: 'Print (300 DPI)' },
+                    ] as const).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        aria-pressed={presetGroup === tab.id}
+                        disabled={busy}
+                        onClick={() => setPresetGroup(tab.id)}
+                        className={`min-h-[44px] px-3 text-[11px] font-mono rounded-sm transition-colors ${
+                          presetGroup === tab.id
+                            ? 'bg-accent text-accent-foreground font-semibold'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {IMAGE_RESIZE_PRESETS.filter((p) => p.group === presetGroup).map((preset) => {
+                    const active = width === preset.w && height === preset.h;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={active}
+                        disabled={busy}
+                        onClick={() => applyPreset(preset)}
+                        className={`min-h-[44px] px-2.5 py-1 text-left text-xs font-mono rounded border transition-colors ${
+                          active
+                            ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
+                            : 'bg-background text-foreground border-border hover:border-foreground/45'
+                        }`}
+                      >
+                        <span className="block leading-tight">{preset.label}</span>
+                        <span
+                          className={`block text-[10px] leading-tight mt-0.5 ${
+                            active ? 'text-primary-foreground/80' : 'text-muted-foreground'
+                          }`}
+                        >
+                          {preset.w}×{preset.h} · {preset.detail}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
                 <div className="space-y-1">
                   <label htmlFor="resize-w" className="text-xs font-mono text-muted-foreground block">
@@ -340,8 +555,8 @@ const ImageResizerTool = () => {
                   type="button"
                   variant="outline"
                   disabled={busy}
-                  onClick={() => setLockAspect((prev) => !prev)}
-                  className="h-11 col-span-2 sm:col-span-1"
+                  onClick={toggleAspectLock}
+                  className="min-h-[44px] col-span-2 sm:col-span-1"
                 >
                   {lockAspect ? <Lock className="w-3.5 h-3.5 mr-1.5" /> : <Unlock className="w-3.5 h-3.5 mr-1.5" />}
                   {lockAspect ? 'Aspect Locked' : 'Free Aspect'}
@@ -350,9 +565,80 @@ const ImageResizerTool = () => {
               {dimNotice && (
                 <p className="text-xs font-mono text-amber-800 dark:text-amber-300">{dimNotice}</p>
               )}
+
+              {/* Fill / Fit / Stretch placement when aspect isn't locked */}
+              {!lockAspect && (
+                <div className="space-y-2.5 pt-3 border-t border-border">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground">
+                      <span>Aspect fit</span>
+                      <HelpTooltip
+                        label="About Fit, Fill, and Stretch"
+                        text="Fill crops edges evenly so the canvas stays edge-to-edge without distortion. Fit shrinks to keep the whole photo inside padding. Stretch pulls width and height independently."
+                      />
+                    </span>
+                    <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
+                      {([
+                        { id: 'cover', label: 'Fill' },
+                        { id: 'contain', label: 'Fit' },
+                        { id: 'stretch', label: 'Stretch' },
+                      ] as const).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={fitMode === opt.id}
+                          disabled={busy}
+                          onClick={() => setFitMode(opt.id)}
+                          className={`min-h-[44px] px-3 text-xs font-mono rounded-sm transition-colors ${
+                            fitMode === opt.id
+                              ? 'bg-primary text-primary-foreground font-semibold'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {fitMode === 'contain' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-mono text-muted-foreground">Fit backdrop:</span>
+                      {[
+                        { label: 'Transparent', val: 'transparent', locked: outputMime === 'image/jpeg' },
+                        { label: 'White', val: '#ffffff', locked: false },
+                        { label: 'Black', val: '#141413', locked: false },
+                      ].map((bg) => (
+                        <button
+                          key={bg.val}
+                          type="button"
+                          disabled={busy || bg.locked}
+                          aria-pressed={effectiveFitBackdrop === bg.val}
+                          onClick={() => setFitBackdrop(bg.val)}
+                          className={`min-h-[44px] px-3 text-xs font-mono rounded border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                            effectiveFitBackdrop === bg.val
+                              ? 'border-foreground bg-accent font-semibold'
+                              : 'border-border bg-background hover:border-foreground/40'
+                          }`}
+                        >
+                          {bg.label}
+                        </button>
+                      ))}
+                      <input
+                        type="color"
+                        aria-label="Custom fit backdrop color"
+                        disabled={busy}
+                        value={effectiveFitBackdrop === 'transparent' ? '#ffffff' : effectiveFitBackdrop}
+                        onChange={(e) => setFitBackdrop(e.target.value)}
+                        className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
-            <div className="p-4 rounded-md bg-background border border-border space-y-3">
+            <div className="space-y-3 pt-3 border-t border-border">
               <div className="grid grid-cols-5 gap-1.5">
                 {PERCENT_PRESETS.map((p) => (
                   <button
@@ -361,10 +647,10 @@ const ImageResizerTool = () => {
                     aria-pressed={percent === p}
                     disabled={busy}
                     onClick={() => setPercent(p)}
-                    className={`min-h-[40px] px-2 text-xs font-mono rounded border transition-colors ${
+                    className={`min-h-[44px] px-2 text-xs font-mono rounded border transition-colors ${
                       percent === p
                         ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                        : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                        : 'bg-background text-muted-foreground border-border hover:text-foreground'
                     }`}
                   >
                     {p}%
@@ -384,11 +670,13 @@ const ImageResizerTool = () => {
             </div>
           )}
 
-          <EstimatePanel
-            items={[
-              {
-                label: isBatch ? 'Target size' : 'Dimensions',
-                value: isBatch
+          <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+            <div>
+              <span className="text-[11px] text-muted-foreground block">
+                {isBatch ? 'Target size' : 'Dimensions'}
+              </span>
+              <span className="font-semibold text-foreground">
+                {isBatch
                   ? mode === 'percent'
                     ? `${percent}% each`
                     : lockAspect
@@ -396,37 +684,56 @@ const ImageResizerTool = () => {
                       : `${width}×${height}`
                   : targetW > 0
                     ? `${targetW}×${targetH}`
-                    : '—',
-              },
-              {
-                label: 'Scale',
-                value: isBatch
+                    : '—'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Scale</span>
+              <span className="font-semibold text-foreground">
+                {isBatch
                   ? mode === 'percent'
                     ? `${percent}%`
                     : 'Custom'
                   : origDims.w > 0
                     ? `${Math.round((targetW / origDims.w) * 100)}%`
-                    : '100%',
-              },
-              {
-                label: 'Format',
-                value: outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG',
-              },
-              {
-                label: isBatch ? 'Batch count' : 'Aspect ratio',
-                value: isBatch
+                    : '100%'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Format</span>
+              <span className="font-semibold text-foreground">
+                {outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">
+                {isBatch ? 'Batch count' : 'Aspect / Fit'}
+              </span>
+              <span className="font-semibold text-foreground">
+                {isBatch
                   ? `${batch.items.length} images`
                   : lockAspect || mode === 'percent'
                     ? 'Locked'
-                    : 'Custom',
-              },
-            ]}
-          />
+                    : fitMode === 'cover'
+                      ? 'Fill (Crop)'
+                      : fitMode === 'contain'
+                        ? 'Fit (Pad)'
+                        : 'Stretch'}
+              </span>
+            </div>
+          </div>
 
           {isUpscaling && (
-            <WarningBanner
-              message={`Upscaling above ${origDims.w}×${origDims.h} increases file size without adding real detail.`}
-            />
+            <p
+              role="status"
+              aria-live="polite"
+              className="flex items-start gap-2 text-xs font-medium text-amber-700 dark:text-amber-300"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Upscaling above {origDims.w}×{origDims.h} increases file size without adding real detail.
+              </span>
+            </p>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -442,7 +749,7 @@ const ImageResizerTool = () => {
                   aria-pressed={outputMime === fmt.id}
                   disabled={busy}
                   onClick={() => setOutputMime(fmt.id)}
-                  className={`min-h-[40px] px-3 text-xs font-mono rounded-sm transition-colors ${
+                  className={`min-h-[44px] px-3 text-xs font-mono rounded-sm transition-colors ${
                     outputMime === fmt.id
                       ? 'bg-primary text-primary-foreground font-semibold'
                       : 'text-muted-foreground hover:text-foreground'
@@ -475,7 +782,7 @@ const ImageResizerTool = () => {
                     variant="outline"
                     disabled={busy}
                     onClick={() => promoteInputRef.current?.click()}
-                    className="min-h-[40px]"
+                    className="min-h-[44px]"
                   >
                     <Plus className="w-3.5 h-3.5 mr-1" />
                     Add more for Batch ZIP
@@ -511,9 +818,16 @@ const ImageResizerTool = () => {
             onReset={handleReset}
           />
           {outputIsLarger && (
-            <WarningBanner
-              message={`Resized ${resultSnapshot.ext.toUpperCase()} (${formatBytes(resultSnapshot.size)}) is larger than the original (${formatBytes(sourceFile.size)}). Try WebP or JPG for a smaller file.`}
-            />
+            <p
+              role="status"
+              aria-live="polite"
+              className="flex items-start gap-2 text-xs font-medium text-amber-700 dark:text-amber-300"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Resized {resultSnapshot.ext.toUpperCase()} ({formatBytes(resultSnapshot.size)}) is larger than the original ({formatBytes(sourceFile.size)}). Try WebP or JPG for a smaller file.
+              </span>
+            </p>
           )}
           <div className="flex justify-center bg-secondary/40 rounded-md p-3">
             <img src={resultUrl} alt="Resized preview" className="max-h-[280px] w-auto rounded border border-border" />

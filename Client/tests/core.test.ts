@@ -50,7 +50,13 @@ import {
   hexToPdfRgb,
   joinPdfTextItems,
 } from '../src/lib/pdfLibHelpers.ts';
-import { applySurfaceSmooth, computeCombinedImageLayout, computeTargetDimensions } from '../src/lib/imageEnhance.ts';
+import {
+  applySurfaceSmooth,
+  computeCombinedImageLayout,
+  computeImageResizePlacement,
+  computeTargetDimensions,
+  IMAGE_RESIZE_PRESETS,
+} from '../src/lib/imageEnhance.ts';
 import { CROP_PRESET_LIST, parseOptionalFormMaxKb } from '../src/lib/formCropPresets.ts';
 import {
   normalizeWinAnsiText,
@@ -1287,4 +1293,31 @@ test('watermarkUtils snap angles and compute safe non-clipping tiled grid center
     assert.ok(pt.xPct > 10 && pt.xPct < 90, `xPct ${pt.xPct} too close to page edge`);
     assert.ok(pt.yPct > 10 && pt.yPct < 90, `yPct ${pt.yPct} too close to page edge`);
   }
+});
+
+test('computeImageResizePlacement computes Fit, Fill, and Stretch geometry accurately', () => {
+  const fit = computeImageResizePlacement(2000, 1000, 1000, 1000, 'contain');
+  assert.equal(fit.drawW, 1000);
+  assert.equal(fit.drawH, 500);
+  assert.equal(fit.drawX, 0);
+  assert.equal(fit.drawY, 250);
+  assert.equal(fit.padPxY, 500);
+  assert.equal(fit.croppedPxX, 0);
+
+  const fill = computeImageResizePlacement(2000, 1000, 1000, 1000, 'cover');
+  assert.equal(fill.drawW, 2000);
+  assert.equal(fill.drawH, 1000);
+  assert.equal(fill.drawX, -500);
+  assert.equal(fill.drawY, 0);
+  assert.equal(fill.croppedPxX, 1000);
+  assert.equal(fill.padPxY, 0);
+
+  const stretch = computeImageResizePlacement(2000, 1000, 1000, 1000, 'stretch');
+  assert.equal(stretch.drawW, 1000);
+  assert.equal(stretch.drawH, 1000);
+  assert.equal(stretch.drawX, 0);
+  assert.equal(stretch.drawY, 0);
+
+  assert.ok(IMAGE_RESIZE_PRESETS.some((p) => p.group === 'social' && p.w === 1080 && p.h === 1080));
+  assert.ok(IMAGE_RESIZE_PRESETS.some((p) => p.group === 'print' && p.detail === '300 DPI'));
 });
