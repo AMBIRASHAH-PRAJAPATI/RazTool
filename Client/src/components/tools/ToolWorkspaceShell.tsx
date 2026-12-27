@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { captureEvent } from '@/lib/posthog';
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -57,6 +58,9 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
     setDragActive(false);
     if (disabled) return;
     const dropped = Array.from(e.dataTransfer.files ?? []);
+    if (dropped.length > 0) {
+      captureEvent('tool_file_selected', { method: 'drop', file_kind: kind, file_count: dropped.length });
+    }
     if (dropped.length > 1 && onFilesSelected) {
       onFilesSelected(dropped);
       return;
@@ -121,6 +125,9 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => {
           const picked = Array.from(e.target.files ?? []);
+          if (picked.length > 0) {
+            captureEvent('tool_file_selected', { method: 'picker', file_kind: kind, file_count: picked.length });
+          }
           if (picked.length > 1 && onFilesSelected) {
             onFilesSelected(picked);
           } else if (picked[0]) {

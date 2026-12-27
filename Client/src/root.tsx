@@ -11,6 +11,8 @@ import type { LinksFunction } from 'react-router';
 import stylesheet from './index.css?url';
 import Navbar from './components/navbar';
 import Footer from './components/Footer';
+import { useEffect } from 'react';
+import posthog from './lib/posthog';
 
 export const links: LinksFunction = () => [
   { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
@@ -59,6 +61,13 @@ export default function Root() {
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {
+  // The root boundary swallows route/render errors, so report them to PostHog here.
+  useEffect(() => {
+    if (posthog.__loaded && error && !(isRouteErrorResponse(error) && error.status === 404)) {
+      posthog.captureException(error);
+    }
+  }, [error]);
+
   let heading = 'Something went wrong';
   let message = 'An unexpected error occurred while loading this page.';
 
