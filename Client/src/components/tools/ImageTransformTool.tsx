@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { Circle, Download, FlipHorizontal, FlipVertical, RotateCcw, RotateCw } from 'lucide-react';
+import { Circle, Download, FlipHorizontal, FlipVertical, RotateCcw, RotateCw, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip } from '@/components/ui/tooltip';
 import {
   createOutputCanvas,
   downloadBlob,
@@ -8,15 +9,29 @@ import {
   type ImageOutputMime,
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
+import { useSnapshotHistory } from '@/lib/useSnapshotHistory';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
+  PrecisionControlsMenu,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
+
+interface TransformSnapshot {
+  rotation: number;
+  flipH: boolean;
+  flipV: boolean;
+  circleCrop: boolean;
+  cornerRadiusPct: number;
+  borderPct: number;
+  borderColor: string;
+  strokePct: number;
+  strokeColor: string;
+  outputMime: ImageOutputMime;
+}
 
 const normalizeAngle = (deg: number) => {
   let a = Math.round(deg);
@@ -95,6 +110,33 @@ const ImageTransformTool = () => {
   const previewRef = useRef<HTMLDivElement | null>(null);
   const previewImgRef = useRef<HTMLImageElement | null>(null);
 
+  const history = useSnapshotHistory<TransformSnapshot>(
+    () => ({
+      rotation,
+      flipH,
+      flipV,
+      circleCrop,
+      cornerRadiusPct,
+      borderPct,
+      borderColor,
+      strokePct,
+      strokeColor,
+      outputMime,
+    }),
+    (snap) => {
+      setRotation(snap.rotation);
+      setFlipH(snap.flipH);
+      setFlipV(snap.flipV);
+      setCircleCrop(snap.circleCrop);
+      setCornerRadiusPct(snap.cornerRadiusPct);
+      setBorderPct(snap.borderPct);
+      setBorderColor(snap.borderColor);
+      setStrokePct(snap.strokePct);
+      setStrokeColor(snap.strokeColor);
+      setOutputMime(snap.outputMime);
+    }
+  );
+
   useEffect(() => {
     const el = previewImgRef.current;
     if (!el) return;
@@ -121,6 +163,7 @@ const ImageTransformTool = () => {
 
   const handleFileSelected = (file: File) =>
     selectFile(file, () => {
+      history.clearHistory();
       setRotation(0);
       setFlipH(false);
       setFlipV(false);
@@ -137,6 +180,7 @@ const ImageTransformTool = () => {
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     const raw = (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI + 90;
+    history.commitGestureOnce();
     setRotation(snap ? snapAngle15(raw) : snapCardinals(raw));
   };
 
@@ -144,6 +188,7 @@ const ImageTransformTool = () => {
     e.stopPropagation();
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
+    history.beginGesture();
     setIsRotating(true);
     updateRotationFromPointer(e.clientX, e.clientY, e.shiftKey);
   };
@@ -159,6 +204,7 @@ const ImageTransformTool = () => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
+    history.endGesture();
     setIsRotating(false);
   };
 
@@ -166,9 +212,11 @@ const ImageTransformTool = () => {
     const step = e.shiftKey ? 15 : 1;
     if (e.key === 'ArrowLeft' || e.key === '[') {
       e.preventDefault();
+      history.pushSnapshot();
       setRotation((r) => normalizeAngle(r - step));
     } else if (e.key === 'ArrowRight' || e.key === ']') {
       e.preventDefault();
+      history.pushSnapshot();
       setRotation((r) => normalizeAngle(r + step));
     }
   };
@@ -274,7 +322,7 @@ const ImageTransformTool = () => {
     if (blob && usePng !== outputMime) setOutputMime(usePng);
   };
 
-  const handleResetSettings = () => {
+  const resetTransformFields = () => {
     setRotation(0);
     setFlipH(false);
     setFlipV(false);
@@ -287,7 +335,16 @@ const ImageTransformTool = () => {
     setOutputMime('image/png');
   };
 
-  const handleReset = () => reset(handleResetSettings);
+  const handleResetSettings = () => {
+    history.pushSnapshot();
+    resetTransformFields();
+  };
+
+  const handleReset = () =>
+    reset(() => {
+      history.clearHistory();
+      resetTransformFields();
+    });
 
   const srcMinSide = Math.min(dims.w, dims.h);
   const actualCornerPx = Math.round((srcMinSide * cornerRadiusPct) / 100);
@@ -321,20 +378,108 @@ const ImageTransformTool = () => {
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
             onReset={handleReset}
-            onResetSettings={handleResetSettings}
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
             onFileSelected={handleFileSelected}
           />
 
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <RotateCw className="w-3.5 h-3.5" />
-                Drag top handle to rotate (hold Shift to snap 15°)
-              </span>
-              <span>
-                {rotation}°{flipH ? ' · Flip H' : ''}{flipV ? ' · Flip V' : ''}
-              </span>
+              <div className="flex items-center gap-2">
+                <ActionTooltip label="Undo">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Undo"
+                    disabled={!history.canUndo || isProcessing}
+                    onClick={history.undo}
+                    className="min-h-[44px] min-w-[44px]"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </Button>
+                </ActionTooltip>
+                <ActionTooltip label="Reset settings">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Reset settings"
+                    disabled={isProcessing}
+                    onClick={handleResetSettings}
+                    className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-foreground"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </Button>
+                </ActionTooltip>
+                <span className="hidden sm:inline">
+                  Drag top handle to rotate (Shift snaps 15°)
+                </span>
+              </div>
+              <div className="flex items-center gap-2 ml-auto">
+                <span>
+                  {rotation}°{flipH ? ' · Flip H' : ''}{flipV ? ' · Flip V' : ''}
+                </span>
+                <PrecisionControlsMenu
+                  label="Controls"
+                  title="Fine Rotation"
+                  disabled={isProcessing}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                      <label htmlFor="transform-angle-num" className="text-muted-foreground">
+                        Angle (-180° to 180°)
+                      </label>
+                      <input
+                        id="transform-angle-num"
+                        type="number"
+                        min={-180}
+                        max={180}
+                        value={rotation}
+                        onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10);
+                          if (Number.isFinite(parsed)) {
+                            history.pushSnapshot();
+                            setRotation(Math.max(-180, Math.min(180, parsed)));
+                          }
+                        }}
+                        className="w-20 h-11 px-2 text-xs font-mono bg-background border border-border rounded-md"
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      step={1}
+                      value={rotation}
+                      aria-label="Rotation angle in degrees"
+                      onPointerDown={history.beginGesture}
+                      onPointerUp={history.endGesture}
+                      onPointerCancel={history.endGesture}
+                      onBlur={history.endGesture}
+                      onKeyDown={history.beginGesture}
+                      onChange={(e) => {
+                        history.commitGestureOnce();
+                        setRotation(parseInt(e.target.value, 10));
+                      }}
+                      className="w-full accent-lime-600 cursor-pointer"
+                    />
+                    {rotation !== 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          history.pushSnapshot();
+                          setRotation(0);
+                        }}
+                        className="w-full min-h-[44px]"
+                      >
+                        Reset to 0°
+                      </Button>
+                    )}
+                  </div>
+                </PrecisionControlsMenu>
+              </div>
             </div>
 
             <div className="flex justify-center bg-secondary/40 rounded-md px-10 py-14 overflow-hidden">
@@ -359,9 +504,9 @@ const ImageTransformTool = () => {
                   onPointerCancel={handleRotatePointerUp}
                   title="Drag to rotate image"
                   aria-label="Drag to rotate image"
-                  className="absolute -top-9 left-1/2 -translate-x-1/2 z-10 w-8 h-8 rounded-full bg-background/95 border border-primary text-foreground shadow-sm flex items-center justify-center cursor-grab active:cursor-grabbing touch-none hover:bg-primary hover:text-primary-foreground transition-colors"
+                  className="absolute -top-12 left-1/2 -translate-x-1/2 z-10 w-11 h-11 min-h-[44px] min-w-[44px] rounded-full bg-background/95 border border-primary text-foreground shadow-sm flex items-center justify-center cursor-grab active:cursor-grabbing touch-none hover:bg-primary hover:text-primary-foreground transition-colors"
                 >
-                  <RotateCw className="w-3.5 h-3.5" />
+                  <RotateCw className="w-4 h-4" />
                 </button>
                 <span
                   aria-hidden="true"
@@ -406,8 +551,11 @@ const ImageTransformTool = () => {
               type="button"
               size="sm"
               variant="outline"
-              className="min-h-[38px]"
-              onClick={() => setRotation((r) => normalizeAngle(r - 90))}
+              className="min-h-[44px]"
+              onClick={() => {
+                history.pushSnapshot();
+                setRotation((r) => normalizeAngle(r - 90));
+              }}
             >
               <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
               Rotate -90°
@@ -416,8 +564,11 @@ const ImageTransformTool = () => {
               type="button"
               size="sm"
               variant="outline"
-              className="min-h-[38px]"
-              onClick={() => setRotation((r) => normalizeAngle(r + 90))}
+              className="min-h-[44px]"
+              onClick={() => {
+                history.pushSnapshot();
+                setRotation((r) => normalizeAngle(r + 90));
+              }}
             >
               <RotateCw className="w-3.5 h-3.5 mr-1.5" />
               Rotate +90°
@@ -427,8 +578,11 @@ const ImageTransformTool = () => {
               size="sm"
               variant={flipH ? 'default' : 'outline'}
               aria-pressed={flipH}
-              className="min-h-[38px]"
-              onClick={() => setFlipH((f) => !f)}
+              className="min-h-[44px]"
+              onClick={() => {
+                history.pushSnapshot();
+                setFlipH((f) => !f);
+              }}
             >
               <FlipHorizontal className="w-3.5 h-3.5 mr-1.5" />
               Flip H
@@ -438,8 +592,11 @@ const ImageTransformTool = () => {
               size="sm"
               variant={flipV ? 'default' : 'outline'}
               aria-pressed={flipV}
-              className="min-h-[38px]"
-              onClick={() => setFlipV((f) => !f)}
+              className="min-h-[44px]"
+              onClick={() => {
+                history.pushSnapshot();
+                setFlipV((f) => !f);
+              }}
             >
               <FlipVertical className="w-3.5 h-3.5 mr-1.5" />
               Flip V
@@ -449,50 +606,26 @@ const ImageTransformTool = () => {
               size="sm"
               variant={circleCrop ? 'default' : 'outline'}
               aria-pressed={circleCrop}
-              className="min-h-[38px]"
-              onClick={() => setCircleCrop((c) => !c)}
+              className="min-h-[44px]"
+              onClick={() => {
+                history.pushSnapshot();
+                setCircleCrop((c) => !c);
+              }}
             >
               <Circle className="w-3.5 h-3.5 mr-1.5" />
               Round Profile Avatar
             </Button>
           </div>
 
-          <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs font-mono">
-              <span className="text-muted-foreground">Free rotation</span>
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-foreground">{rotation}°</span>
-                {rotation !== 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setRotation(0)}
-                    className="px-2 py-0.5 text-[11px] rounded border border-border bg-card text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-            </div>
-            <input
-              type="range"
-              min={-180}
-              max={180}
-              step={1}
-              value={rotation}
-              aria-label="Rotation angle in degrees"
-              onChange={(e) => setRotation(parseInt(e.target.value, 10))}
-              className="w-full accent-lime-600 cursor-pointer"
-            />
-            {isFreeAngle && effectiveMime === 'image/jpeg' && (
-              <p className="text-[11px] font-mono text-muted-foreground">
-                JPG fills rotated corner gaps with white. Choose PNG or WebP to keep them transparent.
-              </p>
-            )}
-          </div>
+          {isFreeAngle && effectiveMime === 'image/jpeg' && (
+            <p className="text-xs font-mono text-amber-700 dark:text-amber-300">
+              JPG fills rotated corner gaps with white. Choose PNG or WebP to keep them transparent.
+            </p>
+          )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
-              <div className="flex justify-between text-xs font-mono">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-border">
+            <div className="space-y-1.5">
+              <div className="flex justify-between items-center min-h-[44px] text-xs font-mono">
                 <span className="text-muted-foreground">Corner radius</span>
                 <span>
                   {circleCrop
@@ -508,12 +641,20 @@ const ImageTransformTool = () => {
                 disabled={circleCrop}
                 value={cornerRadiusPct}
                 aria-label="Corner radius percentage"
-                onChange={(e) => setCornerRadiusPct(parseInt(e.target.value, 10))}
+                onPointerDown={history.beginGesture}
+                onPointerUp={history.endGesture}
+                onPointerCancel={history.endGesture}
+                onBlur={history.endGesture}
+                onKeyDown={history.beginGesture}
+                onChange={(e) => {
+                  history.commitGestureOnce();
+                  setCornerRadiusPct(parseInt(e.target.value, 10));
+                }}
                 className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
               />
             </div>
 
-            <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs font-mono">
                 <span className="text-muted-foreground">
                   Padding ({borderPct}%{srcMinSide > 0 && borderPct > 0 ? ` · ${actualBorderPx}px` : ''})
@@ -522,8 +663,13 @@ const ImageTransformTool = () => {
                   type="color"
                   value={borderColor}
                   aria-label="Padding color"
-                  onChange={(e) => setBorderColor(e.target.value)}
-                  className="h-8 w-10 p-0.5 bg-card border border-border rounded cursor-pointer"
+                  onClick={history.beginGesture}
+                  onBlur={history.endGesture}
+                  onChange={(e) => {
+                    history.commitGestureOnce();
+                    setBorderColor(e.target.value);
+                  }}
+                  className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer"
                 />
               </div>
               <input
@@ -533,12 +679,20 @@ const ImageTransformTool = () => {
                 step={0.5}
                 value={borderPct}
                 aria-label="Padding width percentage"
-                onChange={(e) => setBorderPct(parseFloat(e.target.value))}
+                onPointerDown={history.beginGesture}
+                onPointerUp={history.endGesture}
+                onPointerCancel={history.endGesture}
+                onBlur={history.endGesture}
+                onKeyDown={history.beginGesture}
+                onChange={(e) => {
+                  history.commitGestureOnce();
+                  setBorderPct(parseFloat(e.target.value));
+                }}
                 className="w-full accent-lime-600 cursor-pointer"
               />
             </div>
 
-            <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs font-mono">
                 <span className="text-muted-foreground">
                   Border ({strokePct}%{srcMinSide > 0 && strokePct > 0 ? ` · ${actualStrokePx}px` : ''})
@@ -547,8 +701,13 @@ const ImageTransformTool = () => {
                   type="color"
                   value={strokeColor}
                   aria-label="Border outline color"
-                  onChange={(e) => setStrokeColor(e.target.value)}
-                  className="h-8 w-10 p-0.5 bg-card border border-border rounded cursor-pointer"
+                  onClick={history.beginGesture}
+                  onBlur={history.endGesture}
+                  onChange={(e) => {
+                    history.commitGestureOnce();
+                    setStrokeColor(e.target.value);
+                  }}
+                  className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer"
                 />
               </div>
               <input
@@ -558,33 +717,51 @@ const ImageTransformTool = () => {
                 step={0.25}
                 value={strokePct}
                 aria-label="Border outline width percentage"
-                onChange={(e) => setStrokePct(parseFloat(e.target.value))}
+                onPointerDown={history.beginGesture}
+                onPointerUp={history.endGesture}
+                onPointerCancel={history.endGesture}
+                onBlur={history.endGesture}
+                onKeyDown={history.beginGesture}
+                onChange={(e) => {
+                  history.commitGestureOnce();
+                  setStrokePct(parseFloat(e.target.value));
+                }}
                 className="w-full accent-lime-600 cursor-pointer"
               />
             </div>
           </div>
 
-          <EstimatePanel
-            items={[
-              { label: 'Source', value: `${dims.w}×${dims.h}` },
-              {
-                label: 'Transform',
-                value: `${rotation}°${flipH ? ' · H' : ''}${flipV ? ' · V' : ''}`,
-              },
-              {
-                label: 'Shape',
-                value: circleCrop
+          <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Source</span>
+              <span className="font-semibold text-foreground">{dims.w}×{dims.h}</span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Transform</span>
+              <span className="font-semibold text-foreground">
+                {rotation}°{flipH ? ' · H' : ''}{flipV ? ' · V' : ''}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Shape</span>
+              <span className="font-semibold text-foreground">
+                {circleCrop
                   ? 'Round Avatar'
                   : cornerRadiusPct > 0
                     ? `Rounded (${cornerRadiusPct}%)`
-                    : 'Rectangle',
-              },
-              { label: 'Format', value: effectiveMime.split('/')[1]?.toUpperCase() || 'PNG' },
-            ]}
-          />
+                    : 'Rectangle'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Format</span>
+              <span className="font-semibold text-foreground">
+                {effectiveMime.split('/')[1]?.toUpperCase() || 'PNG'}
+              </span>
+            </div>
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="inline-flex rounded-md border border-border bg-background p-0.5">
+            <div className="inline-flex rounded-md border border-border bg-background p-1">
               {([
                 { id: 'image/png', label: 'PNG' },
                 { id: 'image/jpeg', label: 'JPG' },
@@ -597,8 +774,13 @@ const ImageTransformTool = () => {
                     type="button"
                     disabled={lockedToPng}
                     aria-pressed={effectiveMime === fmt.id}
-                    onClick={() => setOutputMime(fmt.id)}
-                    className={`min-h-[36px] px-3 py-1.5 text-xs font-mono rounded-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                    onClick={() => {
+                      if (outputMime !== fmt.id) {
+                        history.pushSnapshot();
+                        setOutputMime(fmt.id);
+                      }
+                    }}
+                    className={`min-h-[44px] px-3 py-1.5 text-xs font-mono rounded-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       effectiveMime === fmt.id
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'

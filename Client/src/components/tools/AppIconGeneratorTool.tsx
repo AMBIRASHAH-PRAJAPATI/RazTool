@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Download, PackageCheck, Sparkles } from 'lucide-react';
+import { AlertTriangle, CircleDashed, Download, PackageCheck, RotateCcw, Sparkles, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
 import {
   canvasToBlob,
   createOutputCanvas,
@@ -12,14 +12,22 @@ import {
 } from '@/lib/imageUtils';
 import { buildZipBlob } from '@/lib/zipBuilder';
 import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useSnapshotHistory } from '@/lib/useSnapshotHistory';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
+  StaleResultNotice,
   ToolErrorBanner,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
+
+interface IconSettingsSnapshot {
+  bgMode: 'transparent' | 'solid';
+  bgHex: string;
+  paddingPct: number;
+  radiusPct: number;
+  appName: string;
+}
 
 interface IconTarget {
   filename: string;
@@ -69,6 +77,18 @@ const AppIconGeneratorTool = () => {
   const [paddingPct, setPaddingPct] = useState(8);
   const [radiusPct, setRadiusPct] = useState(18);
   const [appName, setAppName] = useState('My App');
+  const [showSafeZone, setShowSafeZone] = useState(true);
+
+  const history = useSnapshotHistory<IconSettingsSnapshot>(
+    () => ({ bgMode, bgHex, paddingPct, radiusPct, appName }),
+    (snap) => {
+      setBgMode(snap.bgMode);
+      setBgHex(snap.bgHex);
+      setPaddingPct(snap.paddingPct);
+      setRadiusPct(snap.radiusPct);
+      setAppName(snap.appName);
+    }
+  );
 
   const [icons, setIcons] = useState<GeneratedIcon[]>([]);
   const [zipBlob, setZipBlob] = useState<Blob | null>(null);
@@ -100,6 +120,7 @@ const AppIconGeneratorTool = () => {
     try {
       const { img, url } = await loadImageElement(file);
       revokeGenerated(icons);
+      history.clearHistory();
       setIcons([]);
       setZipBlob(null);
       setCompletedKey('');
@@ -202,8 +223,18 @@ const AppIconGeneratorTool = () => {
     }
   };
 
+  const handleResetSettings = () => {
+    history.pushSnapshot();
+    setBgMode('transparent');
+    setBgHex('#141413');
+    setPaddingPct(8);
+    setRadiusPct(18);
+    setAppName('My App');
+  };
+
   const handleReset = () => {
     revokeGenerated(icons);
+    history.clearHistory();
     setIcons([]);
     setZipBlob(null);
     setCompletedKey('');
@@ -239,35 +270,115 @@ const AppIconGeneratorTool = () => {
           />
 
           {Math.min(dims.w, dims.h) > 0 && Math.min(dims.w, dims.h) < 256 && (
-            <WarningBanner message="Your source image is smaller than 256 px, so large 512 px icons may look soft. Use a higher-resolution PNG or SVG for sharper results." />
+            <p
+              role="status"
+              aria-live="polite"
+              className="flex items-start gap-2 text-xs font-medium text-amber-700 dark:text-amber-300"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Your source image is smaller than 256 px, so large 512 px icons may look soft. Use a higher-resolution PNG or SVG for sharper results.
+              </span>
+            </p>
           )}
 
-          {/* Live Adaptive Preview */}
-          <div className="flex flex-wrap items-center justify-center gap-6 p-5 rounded-md bg-secondary/40">
-            {[96, 48, 32].map((sz) => (
-              <div key={sz} className="flex flex-col items-center gap-1.5">
+          {/* Live Adaptive + Maskable Preview */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <ActionTooltip label="Undo">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Undo"
+                    disabled={!history.canUndo || generating}
+                    onClick={history.undo}
+                    className="min-h-[44px] min-w-[44px]"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </Button>
+                </ActionTooltip>
+                <ActionTooltip label="Reset settings">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Reset settings"
+                    disabled={generating}
+                    onClick={handleResetSettings}
+                    className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-foreground"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              <div className="flex items-center gap-2 ml-auto">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={showSafeZone ? 'secondary' : 'outline'}
+                  aria-pressed={showSafeZone}
+                  onClick={() => setShowSafeZone((v) => !v)}
+                  className="min-h-[44px] text-xs font-mono"
+                >
+                  <CircleDashed className="w-3.5 h-3.5 mr-1.5" />
+                  Safe zone
+                </Button>
+                <HelpTooltip
+                  label="About maskable safe zone"
+                  text="The dashed circle marks the inner 80% safe area kept visible when Android and launcher shells clip your maskable icon into circles or squircles."
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-6 p-5 rounded-md bg-secondary/40">
+              <div className="flex flex-col items-center gap-1.5">
                 <div
                   style={{
-                    width: `${sz}px`,
-                    height: `${sz}px`,
-                    borderRadius: bgMode === 'solid' ? `${Math.round((sz * radiusPct) / 100)}px` : '8px',
-                    backgroundColor: bgMode === 'solid' ? bgHex : 'transparent',
-                    padding: `${Math.max(2, Math.round((sz * paddingPct) / 100))}px`,
+                    width: '96px',
+                    height: '96px',
+                    backgroundColor: bgMode === 'solid' ? bgHex : '#ffffff',
+                    padding: `${Math.max(2, Math.round((96 * Math.max(12, paddingPct)) / 100))}px`,
                   }}
-                  className="border border-border/70 flex items-center justify-center overflow-hidden shadow-xs"
+                  className="relative border border-border/70 flex items-center justify-center overflow-hidden shadow-xs"
                 >
                   <img src={previewUrl.url} alt="" className="w-full h-full object-contain" />
+                  {showSafeZone && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-[10%] rounded-full border-2 border-dashed border-primary/85"
+                    />
+                  )}
                 </div>
-                <span className="text-[10px] font-mono text-muted-foreground">{sz}px</span>
+                <span className="text-[10px] font-mono text-muted-foreground">Maskable</span>
               </div>
-            ))}
+
+              {[96, 48, 32].map((sz) => (
+                <div key={sz} className="flex flex-col items-center gap-1.5">
+                  <div
+                    style={{
+                      width: `${sz}px`,
+                      height: `${sz}px`,
+                      borderRadius: bgMode === 'solid' ? `${Math.round((sz * radiusPct) / 100)}px` : '8px',
+                      backgroundColor: bgMode === 'solid' ? bgHex : 'transparent',
+                      padding: `${Math.max(2, Math.round((sz * paddingPct) / 100))}px`,
+                    }}
+                    className="border border-border/70 flex items-center justify-center overflow-hidden shadow-xs"
+                  >
+                    <img src={previewUrl.url} alt="" className="w-full h-full object-contain" />
+                  </div>
+                  <span className="text-[10px] font-mono text-muted-foreground">{sz}px</span>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="space-y-4 p-4 rounded-md bg-background border border-border">
+          <div className="space-y-4 pt-3 border-t border-border">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <span className="text-xs font-mono text-muted-foreground block">Background</span>
-                <div className="grid grid-cols-2 gap-1 rounded border border-border bg-card p-1">
+                <div className="grid grid-cols-2 gap-1 rounded border border-border bg-background p-1">
                   {([
                     { id: 'transparent', label: 'Transparent' },
                     { id: 'solid', label: 'Solid Color' },
@@ -276,8 +387,13 @@ const AppIconGeneratorTool = () => {
                       key={opt.id}
                       type="button"
                       aria-pressed={bgMode === opt.id}
-                      onClick={() => setBgMode(opt.id)}
-                      className={`min-h-[38px] text-xs font-mono rounded-sm transition-colors ${
+                      onClick={() => {
+                        if (bgMode !== opt.id) {
+                          history.pushSnapshot();
+                          setBgMode(opt.id);
+                        }
+                      }}
+                      className={`min-h-[44px] text-xs font-mono rounded-sm transition-colors ${
                         bgMode === opt.id
                           ? 'bg-primary text-primary-foreground font-semibold'
                           : 'text-muted-foreground hover:text-foreground'
@@ -301,8 +417,13 @@ const AppIconGeneratorTool = () => {
                   type="text"
                   maxLength={32}
                   value={appName}
-                  onChange={(e) => setAppName(e.target.value)}
-                  className="w-full h-10 px-3 text-sm bg-card border border-border rounded-md"
+                  onFocus={history.beginGesture}
+                  onBlur={history.endGesture}
+                  onChange={(e) => {
+                    history.commitGestureOnce();
+                    setAppName(e.target.value);
+                  }}
+                  className="w-full h-11 px-3 text-sm bg-background border border-border rounded-md"
                 />
               </div>
             </div>
@@ -314,8 +435,13 @@ const AppIconGeneratorTool = () => {
                     type="color"
                     aria-label="Icon background color"
                     value={bgHex}
-                    onChange={(e) => setBgHex(e.target.value)}
-                    className="h-9 w-11 p-0.5 bg-card border border-border rounded cursor-pointer"
+                    onClick={history.beginGesture}
+                    onBlur={history.endGesture}
+                    onChange={(e) => {
+                      history.commitGestureOnce();
+                      setBgHex(e.target.value);
+                    }}
+                    className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer"
                   />
                   <span>Bg {bgHex.toUpperCase()}</span>
                 </div>
@@ -337,7 +463,15 @@ const AppIconGeneratorTool = () => {
                   min={0}
                   max={24}
                   value={paddingPct}
-                  onChange={(e) => setPaddingPct(parseInt(e.target.value, 10))}
+                  onPointerDown={history.beginGesture}
+                  onPointerUp={history.endGesture}
+                  onPointerCancel={history.endGesture}
+                  onBlur={history.endGesture}
+                  onKeyDown={history.beginGesture}
+                  onChange={(e) => {
+                    history.commitGestureOnce();
+                    setPaddingPct(parseInt(e.target.value, 10));
+                  }}
                   className="w-full accent-lime-600 cursor-pointer"
                 />
               </div>
@@ -353,7 +487,15 @@ const AppIconGeneratorTool = () => {
                     min={0}
                     max={50}
                     value={radiusPct}
-                    onChange={(e) => setRadiusPct(parseInt(e.target.value, 10))}
+                    onPointerDown={history.beginGesture}
+                    onPointerUp={history.endGesture}
+                    onPointerCancel={history.endGesture}
+                    onBlur={history.endGesture}
+                    onKeyDown={history.beginGesture}
+                    onChange={(e) => {
+                      history.commitGestureOnce();
+                      setRadiusPct(parseInt(e.target.value, 10));
+                    }}
                     className="w-full accent-lime-600 cursor-pointer"
                   />
                 </div>
@@ -361,14 +503,26 @@ const AppIconGeneratorTool = () => {
             </div>
           </div>
 
-          <EstimatePanel
-            items={[
-              { label: 'PNG sizes', value: '16, 32, 180, 192, 512px' },
-              { label: 'Extras', value: 'Maskable + webmanifest' },
-              { label: 'Background', value: bgMode === 'solid' ? bgHex.toUpperCase() : 'Transparent' },
-              { label: 'Export', value: 'ZIP Bundle' },
-            ]}
-          />
+          <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+            <div>
+              <span className="text-[11px] text-muted-foreground block">PNG sizes</span>
+              <span className="font-semibold text-foreground">16, 32, 180, 192, 512px</span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Extras</span>
+              <span className="font-semibold text-foreground">Maskable + webmanifest</span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Background</span>
+              <span className="font-semibold text-foreground">
+                {bgMode === 'solid' ? bgHex.toUpperCase() : 'Transparent'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Export</span>
+              <span className="font-semibold text-foreground">ZIP Bundle</span>
+            </div>
+          </div>
 
           <div className="flex justify-end">
             <Button
@@ -384,11 +538,7 @@ const AppIconGeneratorTool = () => {
         </div>
       )}
 
-      {isStale && (
-        <div className="p-3 rounded-md border border-amber-500/40 bg-amber-500/10 text-xs font-mono text-amber-900 dark:text-amber-200">
-          Settings changed. Generate again to update the icon pack.
-        </div>
-      )}
+      {isStale && <StaleResultNotice message="Settings changed. Generate again to update the icon pack." />}
 
       {zipBlob && !isStale && icons.length > 0 && sourceFile && (
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
@@ -399,7 +549,7 @@ const AppIconGeneratorTool = () => {
             <Button
               type="button"
               onClick={() => downloadBlob(zipBlob, `${stripExtension(sourceFile.name)}_icons.zip`)}
-              className="min-h-[42px] bg-foreground text-background hover:opacity-90"
+              className="min-h-[44px] bg-foreground text-background hover:opacity-90"
             >
               <PackageCheck className="w-4 h-4 mr-1.5" />
               Download All ZIP ({formatBytes(zipBlob.size)})
@@ -416,16 +566,18 @@ const AppIconGeneratorTool = () => {
                     <div className="text-[10px] font-mono text-muted-foreground">{icon.label}</div>
                   </div>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  aria-label={`Download ${icon.filename}`}
-                  onClick={() => downloadBlob(icon.blob, icon.filename)}
-                  className="shrink-0 w-9 h-9 p-0"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                </Button>
+                <ActionTooltip label={`Download ${icon.filename}`}>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Download ${icon.filename}`}
+                    onClick={() => downloadBlob(icon.blob, icon.filename)}
+                    className="shrink-0 w-11 h-11 min-w-[44px] min-h-[44px] p-0"
+                  >
+                    <Download className="w-4 h-4" />
+                  </Button>
+                </ActionTooltip>
               </div>
             ))}
           </div>
