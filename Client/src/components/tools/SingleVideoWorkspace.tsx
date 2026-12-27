@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { AlertTriangle, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import { formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
+import { useVideoMetadataTimeout } from '@/lib/useVideoMetadataGuard';
 import {
   VIDEO_FORMAT_META,
   type VideoOutputFormat,
@@ -202,13 +203,29 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
     triggerDownload(job.snapshot.url, job.snapshot.filename);
   };
 
-  const handleReset = () => {
+  const handleReset = useCallback(() => {
     job.clearResult();
     job.setError('');
     previewUrlMgr.clear();
     setSourceFile(null);
     setMeta(null);
-  };
+  }, [job, previewUrlMgr]);
+
+  const failCorruptMetadata = useCallback(
+    (msg: string) => {
+      previewUrlMgr.clear();
+      setSourceFile(null);
+      setMeta(null);
+      job.setError(msg);
+    },
+    [job, previewUrlMgr]
+  );
+
+  useVideoMetadataTimeout(
+    Boolean(sourceFile && previewUrlMgr.url && !meta),
+    sourceFile?.name,
+    failCorruptMetadata
+  );
 
   const outputIsLarger = Boolean(job.snapshot && sourceFile && job.snapshot.size > sourceFile.size * 1.05);
 
@@ -250,6 +267,11 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
                 preload="metadata"
                 src={previewUrlMgr.url}
                 onLoadedMetadata={handleMetadata}
+                onError={() =>
+                  failCorruptMetadata(
+                    `Could not decode "${sourceFile.name}". The file may be corrupted or use an unsupported codec.`
+                  )
+                }
                 className="w-auto max-w-full max-h-[360px] block"
               />
               {meta && renderPreviewOverlay?.(meta)}

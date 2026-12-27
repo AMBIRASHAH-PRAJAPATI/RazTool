@@ -212,3 +212,15 @@ export function buildVideoSpeedArgs({
 
   return ['-i', inputName, '-vf', vf, ...codecArgs, ...audioArgs, outputName];
 }
+
+/**
+ * Build FFmpeg filter_complex graph for Boomerang (forward + reversed bounce),
+ * optionally reversing and concatenating audio alongside video.
+ */
+export function buildBoomerangFilterComplex(withAudio: boolean): string {
+  const vfBase = 'scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1';
+  if (withAudio) {
+    return `[0:v]${vfBase},split[v0][v1];[v1]reverse[vr];[0:a]aresample=44100,asplit[a0][a1];[a1]areverse[ar];[v0][a0][vr][ar]concat=n=2:v=1:a=1[vout][aout]`;
+  }
+  return `[0:v]${vfBase},split[v0][v1];[v1]reverse[vr];[v0][vr]concat=n=2:v=1:a=0[vout]`;
+}

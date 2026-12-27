@@ -8,7 +8,12 @@ import {
   computeTextChanges,
   normalizeCompareText,
 } from '../src/lib/pdfCompareUtils.ts';
-import { buildVideoSpeedArgs, clampVideoCropRect, suggestMergeResolutionId } from '../src/lib/videoUtils.ts';
+import {
+  buildBoomerangFilterComplex,
+  buildVideoSpeedArgs,
+  clampVideoCropRect,
+  suggestMergeResolutionId,
+} from '../src/lib/videoUtils.ts';
 import {
   clampWatermarkFontPt,
   clampWatermarkFontPx,
@@ -1320,6 +1325,11 @@ test('buildVideoSpeedArgs normalizes PTS timestamps and applies -shortest for st
   });
   assert.ok(mutedCopy.includes('-itsscale') && mutedCopy.includes('0.25'));
   assert.ok(mutedCopy.includes('-an'));
+
+  const boomAudio = buildBoomerangFilterComplex(true);
+  assert.ok(boomAudio.includes('asplit[a0][a1]') && boomAudio.includes('areverse[ar]') && boomAudio.includes('a=1[vout][aout]'));
+  const boomSilent = buildBoomerangFilterComplex(false);
+  assert.ok(boomSilent.includes('a=0[vout]'));
 });
 
 test('computeImageResizePlacement computes Fit, Fill, and Stretch geometry accurately', () => {

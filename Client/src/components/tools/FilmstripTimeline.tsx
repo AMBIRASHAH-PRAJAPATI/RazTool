@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { ActionTooltip } from '@/components/ui/tooltip';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 
 interface FilmstripTimelineProps {
@@ -150,7 +151,7 @@ export function FilmstripTimeline({
 
   const applyStart = (nextStart: number) => {
     if (!onRangeChange) return;
-    let s = roundTenth(clamp(nextStart, 0, Math.max(0, endSec - minSpanSec)));
+    const s = roundTenth(clamp(nextStart, 0, Math.max(0, endSec - minSpanSec)));
     let e = endSec;
     if (maxSpanSec && e - s > maxSpanSec) {
       e = roundTenth(clamp(s + maxSpanSec, s + minSpanSec, safeDur));
@@ -161,7 +162,7 @@ export function FilmstripTimeline({
 
   const applyEnd = (nextEnd: number) => {
     if (!onRangeChange) return;
-    let e = roundTenth(clamp(nextEnd, Math.min(safeDur, startSec + minSpanSec), safeDur));
+    const e = roundTenth(clamp(nextEnd, Math.min(safeDur, startSec + minSpanSec), safeDur));
     let s = startSec;
     if (maxSpanSec && e - s > maxSpanSec) {
       s = roundTenth(clamp(e - maxSpanSec, 0, e - minSpanSec));
@@ -301,8 +302,8 @@ export function FilmstripTimeline({
               onPointerUp={handleUpFromButton}
               onPointerCancel={handleUpFromButton}
               onKeyDown={handleHandleKey('start')}
-              style={{ left: `${startPct}%`, top: -4, bottom: -4 }}
-              className="absolute -translate-x-1/2 w-4 min-w-[16px] rounded-sm bg-primary border border-foreground shadow-sm cursor-ew-resize touch-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring z-20 before:content-[''] before:absolute before:-inset-x-3 before:inset-y-0"
+              style={{ left: `${startPct}%`, top: -6, bottom: -6 }}
+              className="absolute -translate-x-1/2 w-4 min-w-[16px] rounded-sm bg-primary border border-foreground shadow-sm cursor-ew-resize touch-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring z-20 before:content-[''] before:absolute before:-inset-x-3.5 before:inset-y-0"
             >
               <span className="w-0.5 h-5 rounded-full bg-primary-foreground/80 pointer-events-none" />
             </button>
@@ -320,8 +321,8 @@ export function FilmstripTimeline({
               onPointerUp={handleUpFromButton}
               onPointerCancel={handleUpFromButton}
               onKeyDown={handleHandleKey('end')}
-              style={{ left: `${endPct}%`, top: -4, bottom: -4 }}
-              className="absolute -translate-x-1/2 w-4 min-w-[16px] rounded-sm bg-primary border border-foreground shadow-sm cursor-ew-resize touch-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring z-20 before:content-[''] before:absolute before:-inset-x-3 before:inset-y-0"
+              style={{ left: `${endPct}%`, top: -6, bottom: -6 }}
+              className="absolute -translate-x-1/2 w-4 min-w-[16px] rounded-sm bg-primary border border-foreground shadow-sm cursor-ew-resize touch-none flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring z-20 before:content-[''] before:absolute before:-inset-x-3.5 before:inset-y-0"
             >
               <span className="w-0.5 h-5 rounded-full bg-primary-foreground/80 pointer-events-none" />
             </button>
@@ -341,11 +342,96 @@ export function FilmstripTimeline({
         )}
       </div>
 
-      {/* Time Ruler */}
-      <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground px-0.5">
-        <span>0:00.0</span>
-        <span>{formatTimeSeconds(safeDur / 2)}</span>
-        <span>{formatTimeSeconds(safeDur)}</span>
+      {/* Time Ruler & 0.1s Frame Nudges */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground px-0.5 pt-1">
+        {mode === 'range' && onRangeChange ? (
+          <div className="inline-flex items-center gap-1">
+            <span className="text-[11px] mr-0.5">Start</span>
+            <ActionTooltip label="Nudge start -0.1s">
+              <button
+                type="button"
+                aria-label="Nudge start backward 0.1 seconds"
+                disabled={disabled || startSec <= 0}
+                onClick={() => applyStart(startSec - 0.1)}
+                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
+              >
+                -0.1s
+              </button>
+            </ActionTooltip>
+            <ActionTooltip label="Nudge start +0.1s">
+              <button
+                type="button"
+                aria-label="Nudge start forward 0.1 seconds"
+                disabled={disabled || endSec - startSec <= minSpanSec}
+                onClick={() => applyStart(startSec + 0.1)}
+                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
+              >
+                +0.1s
+              </button>
+            </ActionTooltip>
+          </div>
+        ) : mode === 'playhead' && onSeek ? (
+          <div className="inline-flex items-center gap-1">
+            <ActionTooltip label="Step back 0.1s">
+              <button
+                type="button"
+                aria-label="Step back 0.1 seconds"
+                disabled={disabled || (currentTime ?? 0) <= 0}
+                onClick={() => onSeek(roundTenth(clamp((currentTime ?? 0) - 0.1, 0, safeDur)))}
+                className="min-h-[44px] min-w-[44px] px-2.5 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
+              >
+                -0.1s
+              </button>
+            </ActionTooltip>
+            <ActionTooltip label="Step forward 0.1s">
+              <button
+                type="button"
+                aria-label="Step forward 0.1 seconds"
+                disabled={disabled || (currentTime ?? 0) >= safeDur}
+                onClick={() => onSeek(roundTenth(clamp((currentTime ?? 0) + 0.1, 0, safeDur)))}
+                className="min-h-[44px] min-w-[44px] px-2.5 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
+              >
+                +0.1s
+              </button>
+            </ActionTooltip>
+          </div>
+        ) : (
+          <span>0:00.0</span>
+        )}
+
+        <span className="hidden sm:inline">
+          0:00.0 · {formatTimeSeconds(safeDur / 2)} · {formatTimeSeconds(safeDur)}
+        </span>
+
+        {mode === 'range' && onRangeChange ? (
+          <div className="inline-flex items-center gap-1 ml-auto">
+            <span className="text-[11px] mr-0.5">End</span>
+            <ActionTooltip label="Nudge end -0.1s">
+              <button
+                type="button"
+                aria-label="Nudge end backward 0.1 seconds"
+                disabled={disabled || endSec - startSec <= minSpanSec}
+                onClick={() => applyEnd(endSec - 0.1)}
+                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
+              >
+                -0.1s
+              </button>
+            </ActionTooltip>
+            <ActionTooltip label="Nudge end +0.1s">
+              <button
+                type="button"
+                aria-label="Nudge end forward 0.1 seconds"
+                disabled={disabled || endSec >= safeDur}
+                onClick={() => applyEnd(endSec + 0.1)}
+                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
+              >
+                +0.1s
+              </button>
+            </ActionTooltip>
+          </div>
+        ) : (
+          <span>{formatTimeSeconds(safeDur)}</span>
+        )}
       </div>
     </div>
   );

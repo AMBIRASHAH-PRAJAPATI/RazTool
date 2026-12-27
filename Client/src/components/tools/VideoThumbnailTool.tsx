@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { Camera, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
+import { useVideoMetadataTimeout } from '@/lib/useVideoMetadataGuard';
 import { validateVideoFile } from '@/lib/videoUtils';
 import FilmstripTimeline from './FilmstripTimeline';
 import {
@@ -110,6 +111,23 @@ const VideoThumbnailTool = () => {
     setDimensions({ w: 0, h: 0 });
   };
 
+  const failCorruptMetadata = useCallback(
+    (msg: string) => {
+      previewUrl.clear();
+      setSourceFile(null);
+      setDuration(0);
+      setDimensions({ w: 0, h: 0 });
+      job.setError(msg);
+    },
+    [job, previewUrl]
+  );
+
+  useVideoMetadataTimeout(
+    Boolean(sourceFile && previewUrl.url && duration === 0),
+    sourceFile?.name,
+    failCorruptMetadata
+  );
+
   return (
     <div className="space-y-5">
       {!sourceFile && (
@@ -144,6 +162,11 @@ const VideoThumbnailTool = () => {
               preload="auto"
               src={previewUrl.url}
               onLoadedMetadata={handleMetadata}
+              onError={() =>
+                failCorruptMetadata(
+                  `Could not decode "${sourceFile.name}". The file may be corrupted or use an unsupported codec.`
+                )
+              }
               onTimeUpdate={() => {
                 if (videoRef.current) setSeekSec(videoRef.current.currentTime);
               }}
@@ -170,7 +193,7 @@ const VideoThumbnailTool = () => {
                       setSeekSec(t);
                       if (videoRef.current) videoRef.current.currentTime = t;
                     }}
-                    className="min-w-[44px] min-h-[38px] px-2 rounded border border-border bg-background hover:border-foreground/40 text-foreground"
+                    className="min-w-[44px] min-h-[44px] px-2 rounded border border-border bg-background hover:border-foreground/40 text-foreground"
                   >
                     -0.1s
                   </button>
@@ -183,7 +206,7 @@ const VideoThumbnailTool = () => {
                       setSeekSec(t);
                       if (videoRef.current) videoRef.current.currentTime = t;
                     }}
-                    className="min-w-[44px] min-h-[38px] px-2 rounded border border-border bg-background hover:border-foreground/40 text-foreground"
+                    className="min-w-[44px] min-h-[44px] px-2 rounded border border-border bg-background hover:border-foreground/40 text-foreground"
                   >
                     +0.1s
                   </button>
