@@ -35,6 +35,7 @@ import { PdfOutputPreview, PdfPageNavigator, PdfPageScopeSelector } from './PdfP
 import {
   ImageFileHeader,
   MediaDropzone,
+  PrecisionControlsMenu,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
@@ -133,6 +134,7 @@ const WatermarkPdfTool = () => {
   const [boxPadY, setBoxPadY] = useState(2);
   const [rotatingActive, setRotatingActive] = useState(false);
   const [resizingActive, setResizingActive] = useState(false);
+  const [sizeDraft, setSizeDraft] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<
@@ -438,10 +440,12 @@ const WatermarkPdfTool = () => {
 
   const handleUndo = () => {
     if (history.length === 0 || job.processing) return;
+    setSizeDraft(null);
     setBoard((prev) => undoReorderStep(prev));
   };
 
   const handleResetSettings = () => {
+    setSizeDraft(null);
     commitConfig(() => INITIAL_CONFIG);
     setBoxPadX(6);
     setBoxPadY(2);
@@ -669,12 +673,158 @@ const WatermarkPdfTool = () => {
                   </ActionTooltip>
                 </div>
 
-                <PdfPageNavigator
-                  page={currentPage}
-                  pageCount={pageCount}
-                  loading={pageLoading}
-                  onChangePage={handlePageChange}
-                />
+                <div className="flex items-center gap-2 ml-auto">
+                  <PdfPageNavigator
+                    page={currentPage}
+                    pageCount={pageCount}
+                    loading={pageLoading}
+                    onChangePage={handlePageChange}
+                  />
+                  <PrecisionControlsMenu
+                    label="Controls"
+                    title="Placement & Angle"
+                    disabled={job.processing}
+                  >
+                    <div className="space-y-1.5 pb-2 border-b border-border/60">
+                      <span className="text-[11px] font-mono text-muted-foreground block">
+                        Placement presets
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {([
+                          { id: 'diagonal', label: 'Diagonal' },
+                          { id: 'tiled', label: 'Tiled Grid' },
+                          { id: 'center', label: 'Center' },
+                          { id: 'bottom-right', label: 'Bottom Right' },
+                          { id: 'top-right', label: 'Top Right' },
+                        ] as const).map((pos) => (
+                          <button
+                            key={pos.id}
+                            type="button"
+                            aria-pressed={cfg.placement === pos.id}
+                            onClick={() => selectPlacementPreset(pos.id)}
+                            className={`min-h-[36px] px-2.5 text-[11px] font-mono rounded border transition-colors ${
+                              cfg.placement === pos.id
+                                ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
+                                : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                            }`}
+                          >
+                            {pos.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Rotation</span>
+                        <strong className="text-foreground">{cfg.angleDeg}°</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={5}
+                        value={cfg.angleDeg}
+                        onChange={(e) =>
+                          setLiveConfig((prev) => ({
+                            ...prev,
+                            angleDeg: normalizeWatermarkAngle(parseInt(e.target.value, 10)),
+                          }))
+                        }
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    {cfg.placement !== 'tiled' && (
+                      <>
+                        <label className="block space-y-1 text-xs font-mono">
+                          <span className="flex justify-between text-muted-foreground">
+                            <span>Horizontal (X)</span>
+                            <strong className="text-foreground">{cfg.posXPct}%</strong>
+                          </span>
+                          <input
+                            type="range"
+                            min={8}
+                            max={92}
+                            value={cfg.posXPct}
+                            onChange={(e) =>
+                              setLiveConfig((prev) => ({
+                                ...prev,
+                                placement: 'custom',
+                                posXPct: clampWatermarkPct(parseInt(e.target.value, 10), 8, 92),
+                              }))
+                            }
+                            className="w-full accent-lime-600 cursor-pointer"
+                          />
+                        </label>
+                        <label className="block space-y-1 text-xs font-mono">
+                          <span className="flex justify-between text-muted-foreground">
+                            <span>Vertical (Y)</span>
+                            <strong className="text-foreground">{cfg.posYPct}%</strong>
+                          </span>
+                          <input
+                            type="range"
+                            min={8}
+                            max={92}
+                            value={cfg.posYPct}
+                            onChange={(e) =>
+                              setLiveConfig((prev) => ({
+                                ...prev,
+                                placement: 'custom',
+                                posYPct: clampWatermarkPct(parseInt(e.target.value, 10), 8, 92),
+                              }))
+                            }
+                            className="w-full accent-lime-600 cursor-pointer"
+                          />
+                        </label>
+                      </>
+                    )}
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Opacity</span>
+                        <strong className="text-foreground">{cfg.opacityPct}%</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={10}
+                        max={90}
+                        value={cfg.opacityPct}
+                        onChange={(e) =>
+                          setLiveConfig((prev) => ({
+                            ...prev,
+                            opacityPct: Math.max(10, Math.min(90, parseInt(e.target.value, 10) || 10)),
+                          }))
+                        }
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    {cfg.wmType === 'image' && (
+                      <label className="block space-y-1 text-xs font-mono">
+                        <span className="flex items-center justify-between text-muted-foreground">
+                          <span className="inline-flex items-center gap-1">
+                            Logo width
+                            <HelpTooltip
+                              label="Logo width limits"
+                              text="Supports 10% to 100% of page width. You can also drag the bottom-right corner handle on the preview box."
+                            />
+                          </span>
+                          <strong className="text-foreground">{cfg.logoScalePct}%</strong>
+                        </span>
+                        <input
+                          type="range"
+                          min={10}
+                          max={100}
+                          value={cfg.logoScalePct}
+                          onChange={(e) =>
+                            setLiveConfig((prev) => ({
+                              ...prev,
+                              logoScalePct: clampWatermarkPct(parseInt(e.target.value, 10), 10, 100),
+                            }))
+                          }
+                          className="w-full accent-lime-600 cursor-pointer"
+                        />
+                      </label>
+                    )}
+                  </PrecisionControlsMenu>
+                </div>
               </div>
 
               {!currentInRange && (
@@ -861,8 +1011,8 @@ const WatermarkPdfTool = () => {
             </div>
 
             {cfg.wmType === 'text' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                <div className="sm:col-span-2 space-y-1">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                <div className="sm:col-span-6 space-y-1">
                   <label htmlFor="pdf-wm-text" className="text-xs font-mono text-muted-foreground block">
                     Watermark text
                   </label>
@@ -876,7 +1026,49 @@ const WatermarkPdfTool = () => {
                     className="w-full h-11 px-3 text-sm font-mono bg-background border border-border rounded-md"
                   />
                 </div>
-                <div className="space-y-1">
+                <div className="sm:col-span-3 space-y-1">
+                  <div className="flex items-center gap-1">
+                    <label htmlFor="pdf-wm-size" className="text-xs font-mono text-muted-foreground">
+                      Size (pt)
+                    </label>
+                    <HelpTooltip
+                      label="Font size limits"
+                      text="Minimum 4 pt, maximum 500 pt. You can also drag the bottom-right corner handle on the preview box."
+                    />
+                  </div>
+                  <input
+                    id="pdf-wm-size"
+                    type="number"
+                    min={4}
+                    max={500}
+                    value={sizeDraft ?? cfg.fontSize}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setSizeDraft(raw);
+                      const parsed = parseInt(raw, 10);
+                      if (Number.isFinite(parsed) && parsed >= 1) {
+                        setLiveConfig((prev) => ({
+                          ...prev,
+                          fontSize: clampWatermarkFontPt(parsed, 1, 500),
+                        }));
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = parseInt(sizeDraft ?? '', 10);
+                      setSizeDraft(null);
+                      setLiveConfig((prev) => ({
+                        ...prev,
+                        fontSize: clampWatermarkFontPt(
+                          Number.isFinite(parsed) ? parsed : prev.fontSize,
+                          4,
+                          500
+                        ),
+                      }));
+                    }}
+                    className="w-full h-11 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
+                  />
+                </div>
+                <div className="sm:col-span-3 space-y-1">
                   <span className="text-xs font-mono text-muted-foreground block">Color</span>
                   <div className="flex items-center gap-1.5">
                     {COLOR_SWATCHES.map((hex) => (
@@ -924,137 +1116,13 @@ const WatermarkPdfTool = () => {
                   size="sm"
                   variant="outline"
                   onClick={() => logoInputRef.current?.click()}
-                  className="min-h-[44px]"
+                  className="min-h-[44px] shrink-0"
                 >
                   <ImagePlus className="w-3.5 h-3.5 mr-1.5" />
                   {logoFile ? 'Change Logo' : 'Choose Logo'}
                 </Button>
               </div>
             )}
-
-            <div className="space-y-1.5">
-              <span className="text-xs font-mono text-muted-foreground block">Placement preset</span>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                {([
-                  { id: 'diagonal', label: 'Diagonal' },
-                  { id: 'tiled', label: 'Tiled Grid' },
-                  { id: 'center', label: 'Center' },
-                  { id: 'bottom-right', label: 'Bottom Right' },
-                  { id: 'top-right', label: 'Top Right' },
-                ] as const).map((pos) => (
-                  <button
-                    key={pos.id}
-                    type="button"
-                    aria-pressed={cfg.placement === pos.id}
-                    onClick={() => selectPlacementPreset(pos.id)}
-                    className={`min-h-[40px] px-2.5 text-xs font-mono rounded border transition-colors ${
-                      cfg.placement === pos.id
-                        ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                        : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                    }`}
-                  >
-                    {pos.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {cfg.wmType === 'text' ? (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                    <span className="inline-flex items-center gap-1 text-muted-foreground">
-                      Font size
-                      <HelpTooltip
-                        label="Font size limits"
-                        text="Minimum 4 pt, maximum 500 pt. You can also drag the bottom-right corner handle on the preview box to stretch or shrink text directly."
-                      />
-                    </span>
-                    <span className="font-semibold">{cfg.fontSize} pt</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={4}
-                    max={500}
-                    value={cfg.fontSize}
-                    onChange={(e) =>
-                      setLiveConfig((prev) => ({
-                        ...prev,
-                        fontSize: clampWatermarkFontPt(parseInt(e.target.value, 10)),
-                      }))
-                    }
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-              ) : (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                    <span className="inline-flex items-center gap-1 text-muted-foreground">
-                      Logo width
-                      <HelpTooltip
-                        label="Logo width limits"
-                        text="Minimum 10%, maximum 100% of page width. You can also drag the bottom-right corner handle on the preview box."
-                      />
-                    </span>
-                    <span className="font-semibold">{cfg.logoScalePct}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={10}
-                    max={100}
-                    value={cfg.logoScalePct}
-                    onChange={(e) =>
-                      setLiveConfig((prev) => ({
-                        ...prev,
-                        logoScalePct: clampWatermarkPct(parseInt(e.target.value, 10), 10, 100),
-                      }))
-                    }
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Opacity</span>
-                  <span className="font-semibold">{cfg.opacityPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={10}
-                  max={90}
-                  value={cfg.opacityPct}
-                  onChange={(e) =>
-                    setLiveConfig((prev) => ({
-                      ...prev,
-                      opacityPct: Math.max(10, Math.min(90, parseInt(e.target.value, 10) || 10)),
-                    }))
-                  }
-                  className="w-full accent-lime-600 cursor-pointer"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Rotation slider</span>
-                  <span className="font-semibold">{cfg.angleDeg}°</span>
-                </div>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={5}
-                  value={cfg.angleDeg}
-                  onChange={(e) =>
-                    setLiveConfig((prev) => ({
-                      ...prev,
-                      angleDeg: normalizeWatermarkAngle(parseInt(e.target.value, 10)),
-                    }))
-                  }
-                  className="w-full accent-lime-600 cursor-pointer"
-                />
-              </div>
-            </div>
 
             <PdfPageScopeSelector
               pageCount={pageCount}

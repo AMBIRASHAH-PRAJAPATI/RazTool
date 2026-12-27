@@ -27,6 +27,7 @@ import { ItemPageNavigator } from './PdfPreviewBar';
 import {
   ImageFileHeader,
   MediaDropzone,
+  PrecisionControlsMenu,
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
@@ -565,7 +566,7 @@ const ImageWatermarkTool = () => {
                       : 'Drag to move · top handle rotates · corner handle resizes'}
                   </span>
                 </div>
-                <div className="flex items-center gap-3 ml-auto">
+                <div className="flex items-center gap-2 ml-auto">
                   <span>
                     X {cfg.posXPct}% · Y {cfg.posYPct}% · {cfg.rotation}°
                   </span>
@@ -578,6 +579,141 @@ const ImageWatermarkTool = () => {
                       onChange={(next) => setBatchPreviewIdx(next - 1)}
                     />
                   )}
+                  <PrecisionControlsMenu
+                    label="Controls"
+                    title="Placement & Angle"
+                    disabled={busy}
+                  >
+                    <div className="space-y-1.5 pb-2 border-b border-border/60">
+                      <span className="text-[11px] font-mono text-muted-foreground block">
+                        Position presets
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {POSITIONS.map(([id, preset]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            aria-pressed={cfg.position === id}
+                            onClick={() => handlePresetClick(id)}
+                            className={`min-h-[36px] px-2.5 text-[11px] font-mono rounded border transition-colors ${
+                              cfg.position === id
+                                ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
+                                : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Rotation</span>
+                        <strong className="text-foreground">{cfg.rotation}°</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={1}
+                        value={cfg.rotation}
+                        onChange={(e) =>
+                          setLiveConfig((prev) => ({
+                            ...prev,
+                            rotation: normalizeWatermarkAngle(parseInt(e.target.value, 10)),
+                          }))
+                        }
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Horizontal (X)</span>
+                        <strong className="text-foreground">{cfg.posXPct}%</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={4}
+                        max={96}
+                        value={cfg.posXPct}
+                        onChange={(e) =>
+                          setLiveConfig((prev) => ({
+                            ...prev,
+                            position: 'custom',
+                            posXPct: clampWatermarkPct(parseInt(e.target.value, 10), 4, 96),
+                          }))
+                        }
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Vertical (Y)</span>
+                        <strong className="text-foreground">{cfg.posYPct}%</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={4}
+                        max={96}
+                        value={cfg.posYPct}
+                        onChange={(e) =>
+                          setLiveConfig((prev) => ({
+                            ...prev,
+                            position: 'custom',
+                            posYPct: clampWatermarkPct(parseInt(e.target.value, 10), 4, 96),
+                          }))
+                        }
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Opacity</span>
+                        <strong className="text-foreground">{cfg.opacityPct}%</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={10}
+                        max={100}
+                        step={5}
+                        value={cfg.opacityPct}
+                        onChange={(e) =>
+                          setLiveConfig((prev) => ({
+                            ...prev,
+                            opacityPct: Math.max(10, Math.min(100, parseInt(e.target.value, 10) || 10)),
+                          }))
+                        }
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    {cfg.mode === 'image' && (
+                      <label className="block space-y-1 text-xs font-mono">
+                        <span className="flex items-center justify-between text-muted-foreground">
+                          <span className="inline-flex items-center gap-1">
+                            Logo width
+                            <HelpTooltip
+                              label="Logo width limits"
+                              text="Supports 5% to 100% of image width. You can also drag the bottom-right corner handle on the preview box."
+                            />
+                          </span>
+                          <strong className="text-foreground">{cfg.logoScale}%</strong>
+                        </span>
+                        <input
+                          type="range"
+                          min={5}
+                          max={100}
+                          value={cfg.logoScale}
+                          onChange={(e) =>
+                            setLiveConfig((prev) => ({
+                              ...prev,
+                              logoScale: clampWatermarkPct(parseInt(e.target.value, 10), 5, 100),
+                            }))
+                          }
+                          className="w-full accent-lime-600 cursor-pointer"
+                        />
+                      </label>
+                    )}
+                  </PrecisionControlsMenu>
                 </div>
               </div>
 
@@ -734,7 +870,7 @@ const ImageWatermarkTool = () => {
                 <div className="space-y-1">
                   <div className="flex items-center gap-1">
                     <label htmlFor="img-wm-size" className="text-xs font-mono text-muted-foreground">
-                      Size ({cfg.fontSize}px) &amp; Color
+                      Size (px) &amp; Color
                     </label>
                     <HelpTooltip
                       label="Font size limits"
@@ -784,118 +920,21 @@ const ImageWatermarkTool = () => {
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                <div className="space-y-1">
-                  <label className="text-xs font-mono text-muted-foreground block">
-                    Logo image (PNG recommended)
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      setLogoFile(e.target.files?.[0] ?? null);
-                      if (error) setError('');
-                    }}
-                    className="text-xs font-mono file:mr-3 file:px-3 file:py-2 file:rounded file:border file:border-border file:bg-background file:text-foreground cursor-pointer"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                    <span className="inline-flex items-center gap-1 text-muted-foreground">
-                      Logo width
-                      <HelpTooltip
-                        label="Logo width limits"
-                        text="Minimum 5%, maximum 100% of image width. You can also drag the bottom-right corner handle on the preview box."
-                      />
-                    </span>
-                    <span>{cfg.logoScale}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={5}
-                    max={100}
-                    value={cfg.logoScale}
-                    onChange={(e) =>
-                      setLiveConfig((prev) => ({
-                        ...prev,
-                        logoScale: clampWatermarkPct(parseInt(e.target.value, 10), 5, 100),
-                      }))
-                    }
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
+              <div className="space-y-1">
+                <label className="text-xs font-mono text-muted-foreground block">
+                  Logo image (PNG recommended)
+                </label>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    setLogoFile(e.target.files?.[0] ?? null);
+                    if (error) setError('');
+                  }}
+                  className="text-xs font-mono file:mr-3 file:px-3 file:py-2 file:rounded file:border file:border-border file:bg-background file:text-foreground cursor-pointer"
+                />
               </div>
             )}
-
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <span className="text-xs font-mono text-muted-foreground block">
-                  Position {cfg.position === 'custom' ? '(Custom drag)' : ''}
-                </span>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {POSITIONS.map(([id, preset]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={cfg.position === id}
-                      onClick={() => handlePresetClick(id)}
-                      className={`min-h-[44px] px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
-                        cfg.position === id
-                          ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                          : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">Opacity</span>
-                    <span className="font-semibold text-foreground">{cfg.opacityPct}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={10}
-                    max={100}
-                    step={5}
-                    value={cfg.opacityPct}
-                    onChange={(e) =>
-                      setLiveConfig((prev) => ({
-                        ...prev,
-                        opacityPct: Math.max(10, Math.min(100, parseInt(e.target.value, 10) || 10)),
-                      }))
-                    }
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                    <span className="text-muted-foreground">Rotation slider</span>
-                    <span className="font-semibold text-foreground">{cfg.rotation}°</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-180}
-                    max={180}
-                    step={1}
-                    value={cfg.rotation}
-                    aria-label="Watermark rotation angle in degrees"
-                    onChange={(e) =>
-                      setLiveConfig((prev) => ({
-                        ...prev,
-                        rotation: normalizeWatermarkAngle(parseInt(e.target.value, 10)),
-                      }))
-                    }
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-              </div>
-            </div>
           </div>
 
           {/* Unboxed Inline Summary */}

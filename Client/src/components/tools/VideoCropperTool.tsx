@@ -6,6 +6,7 @@ import { formatTimeSeconds } from '@/lib/audioUtils';
 import { clampVideoCropRect, getVideoCodecArgs, makeEven, type VideoCropRect } from '@/lib/videoUtils';
 import CropCanvasOverlay from './CropCanvas';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
+import { PrecisionControlsMenu } from './ToolWorkspaceShell';
 
 const ASPECT_PRESETS: { label: string; ratio: number | null }[] = [
   { label: 'Free', ratio: null },
@@ -138,9 +139,6 @@ const VideoCropperTool = () => {
     });
   };
 
-  const maxOffsetX = Math.max(0, srcWidth - crop.w);
-  const maxOffsetY = Math.max(0, srcHeight - crop.h);
-
   return (
     <SingleVideoWorkspace
       actionLabel={`Crop (${crop.w}×${crop.h})`}
@@ -161,6 +159,45 @@ const VideoCropperTool = () => {
         ...getVideoCodecArgs(outputFormat, smallerFile ? 28 : 23, 'superfast'),
         outputName,
       ]}
+      renderPreviewToolbar={(meta) => (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+          <span>
+            Selection: <strong className="text-foreground">{crop.w}×{crop.h} px</strong> at ({crop.x}, {crop.y})
+          </span>
+          <PrecisionControlsMenu
+            label="Controls"
+            title="Crop Region (px)"
+          >
+            {([
+              { key: 'w', label: 'Width', min: Math.min(32, meta.width || srcWidth), max: meta.width || srcWidth, resetPreset: true },
+              { key: 'h', label: 'Height', min: Math.min(32, meta.height || srcHeight), max: meta.height || srcHeight, resetPreset: true },
+              { key: 'x', label: 'X offset', min: 0, max: Math.max(0, (meta.width || srcWidth) - crop.w), resetPreset: false },
+              { key: 'y', label: 'Y offset', min: 0, max: Math.max(0, (meta.height || srcHeight) - crop.h), resetPreset: false },
+            ] as const).map((field) => (
+              <label key={field.key} className="block space-y-1 text-xs font-mono">
+                <span className="flex justify-between text-muted-foreground">
+                  <span>{field.label}</span>
+                  <strong className="text-foreground">{crop[field.key]} px</strong>
+                </span>
+                <input
+                  type="range"
+                  min={field.min}
+                  max={field.max}
+                  step={2}
+                  value={crop[field.key]}
+                  disabled={field.max <= field.min}
+                  onChange={(e) => {
+                    const nextVal = parseInt(e.target.value, 10);
+                    if (field.resetPreset) setActivePreset('Free');
+                    commitCrop({ ...crop, [field.key]: nextVal });
+                  }}
+                  className="w-full accent-lime-600 cursor-pointer"
+                />
+              </label>
+            ))}
+          </PrecisionControlsMenu>
+        </div>
+      )}
       renderPreviewOverlay={() => (
         <CropCanvasOverlay
           mediaWidth={srcWidth}
@@ -196,84 +233,6 @@ const VideoCropperTool = () => {
                 {preset.label}
               </button>
             ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono pt-1">
-            <label className="space-y-1">
-              <span className="flex justify-between text-muted-foreground">
-                <span>Crop width</span>
-                <strong className="text-foreground">{crop.w} px</strong>
-              </span>
-              <input
-                type="range"
-                min={Math.min(32, srcWidth)}
-                max={srcWidth}
-                step={2}
-                value={crop.w}
-                disabled={processing}
-                onChange={(e) => {
-                  const nextW = parseInt(e.target.value, 10);
-                  setActivePreset('Free');
-                  commitCrop({ ...crop, w: nextW });
-                }}
-                className="w-full accent-lime-600 cursor-pointer"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="flex justify-between text-muted-foreground">
-                <span>Crop height</span>
-                <strong className="text-foreground">{crop.h} px</strong>
-              </span>
-              <input
-                type="range"
-                min={Math.min(32, srcHeight)}
-                max={srcHeight}
-                step={2}
-                value={crop.h}
-                disabled={processing}
-                onChange={(e) => {
-                  const nextH = parseInt(e.target.value, 10);
-                  setActivePreset('Free');
-                  commitCrop({ ...crop, h: nextH });
-                }}
-                className="w-full accent-lime-600 cursor-pointer"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="flex justify-between text-muted-foreground">
-                <span>X offset</span>
-                <strong className="text-foreground">{crop.x} px</strong>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={maxOffsetX}
-                step={2}
-                value={crop.x}
-                disabled={processing || maxOffsetX === 0}
-                onChange={(e) => commitCrop({ ...crop, x: parseInt(e.target.value, 10) })}
-                className="w-full accent-lime-600 cursor-pointer"
-              />
-            </label>
-
-            <label className="space-y-1">
-              <span className="flex justify-between text-muted-foreground">
-                <span>Y offset</span>
-                <strong className="text-foreground">{crop.y} px</strong>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={maxOffsetY}
-                step={2}
-                value={crop.y}
-                disabled={processing || maxOffsetY === 0}
-                onChange={(e) => commitCrop({ ...crop, y: parseInt(e.target.value, 10) })}
-                className="w-full accent-lime-600 cursor-pointer"
-              />
-            </label>
           </div>
 
           <div className="space-y-2 pt-2 border-t border-border/70">

@@ -26,9 +26,9 @@ import {
   summarizePdfItemsByPage,
 } from './PdfPreviewBar';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
+  PrecisionControlsMenu,
   ProcessingStatusBar,
   StaleResultNotice,
   ToolErrorBanner,
@@ -879,12 +879,97 @@ const SignPdfTool = () => {
                     </Button>
                   </ActionTooltip>
                 </div>
-                <PdfPageNavigator
-                  page={targetPage}
-                  pageCount={pageCount}
-                  loading={pageLoading}
-                  onChangePage={handlePageChange}
-                />
+                <div className="flex items-center gap-2 ml-auto">
+                  <PdfPageNavigator
+                    page={targetPage}
+                    pageCount={pageCount}
+                    loading={pageLoading}
+                    onChangePage={handlePageChange}
+                  />
+                  <PrecisionControlsMenu
+                    label="Controls"
+                    title="Box Position & Size"
+                    disabled={!selectedSig || job.processing}
+                  >
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Width</span>
+                        <strong className="text-foreground">{widthPct}%</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={12}
+                        max={65}
+                        disabled={!selectedSig}
+                        value={widthPct}
+                        onChange={(e) => {
+                          const nextW = parseInt(e.target.value, 10);
+                          setWidthPct(nextW);
+                          updateSelectedGeometry({ widthPct: nextW });
+                        }}
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Rotation</span>
+                        <strong className="text-foreground">{angleDeg}°</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={5}
+                        disabled={!selectedSig}
+                        value={angleDeg}
+                        onChange={(e) => {
+                          const nextA = parseInt(e.target.value, 10);
+                          setAngleDeg(nextA);
+                          updateSelectedGeometry({ angleDeg: nextA });
+                        }}
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Horizontal</span>
+                        <strong className="text-foreground">{posXPct}%</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={10}
+                        max={90}
+                        disabled={!selectedSig}
+                        value={posXPct}
+                        onChange={(e) => {
+                          const nextX = parseInt(e.target.value, 10);
+                          setPosXPct(nextX);
+                          updateSelectedGeometry({ posXPct: nextX });
+                        }}
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs font-mono">
+                      <span className="flex justify-between text-muted-foreground">
+                        <span>Vertical</span>
+                        <strong className="text-foreground">{posYPct}%</strong>
+                      </span>
+                      <input
+                        type="range"
+                        min={8}
+                        max={92}
+                        disabled={!selectedSig}
+                        value={posYPct}
+                        onChange={(e) => {
+                          const nextY = parseInt(e.target.value, 10);
+                          setPosYPct(nextY);
+                          updateSelectedGeometry({ posYPct: nextY });
+                        }}
+                        className="w-full accent-lime-600 cursor-pointer"
+                      />
+                    </label>
+                  </PrecisionControlsMenu>
+                </div>
               </div>
 
               <div className="relative overflow-hidden flex justify-center bg-secondary/40 rounded-md p-6 sm:p-8">
@@ -1175,105 +1260,26 @@ const SignPdfTool = () => {
                     if (f) handleUploadSig(f);
                   }}
                 />
-                <Button type="button" size="sm" variant="outline" onClick={() => uploadInputRef.current?.click()} className="min-h-[38px]">
+                <Button type="button" size="sm" variant="outline" onClick={() => uploadInputRef.current?.click()} className="min-h-[44px]">
                   <ImagePlus className="w-3.5 h-3.5 mr-1.5" />
                   {uploadedSig ? 'Change Signature' : 'Choose Image'}
                 </Button>
               </div>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-border/60">
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Width</span>
-                  <span className="font-semibold">{widthPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={12}
-                  max={65}
-                  disabled={!selectedSig}
-                  value={widthPct}
-                  onChange={(e) => {
-                    const nextW = parseInt(e.target.value, 10);
-                    setWidthPct(nextW);
-                    updateSelectedGeometry({ widthPct: nextW });
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Rotation</span>
-                  <span className="font-semibold">{angleDeg}°</span>
-                </div>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={5}
-                  disabled={!selectedSig}
-                  value={angleDeg}
-                  onChange={(e) => {
-                    const nextA = parseInt(e.target.value, 10);
-                    setAngleDeg(nextA);
-                    updateSelectedGeometry({ angleDeg: nextA });
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Left → Right</span>
-                  <span className="font-semibold">{posXPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={10}
-                  max={90}
-                  disabled={!selectedSig}
-                  value={posXPct}
-                  onChange={(e) => {
-                    const nextX = parseInt(e.target.value, 10);
-                    setPosXPct(nextX);
-                    updateSelectedGeometry({ posXPct: nextX });
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-                />
-              </div>
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Top → Bottom</span>
-                  <span className="font-semibold">{posYPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={8}
-                  max={92}
-                  disabled={!selectedSig}
-                  value={posYPct}
-                  onChange={(e) => {
-                    const nextY = parseInt(e.target.value, 10);
-                    setPosYPct(nextY);
-                    updateSelectedGeometry({ posYPct: nextY });
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-                />
-              </div>
-            </div>
           </div>
 
-          <EstimatePanel
-            items={[
-              {
-                label: 'Signature boxes',
-                value: `${signatures.length} (${new Set(signatures.map((s) => s.pageNum)).size} page(s))`,
-              },
-              { label: 'Active tool', value: signMode.toUpperCase() },
-              { label: 'Width & angle', value: `${widthPct}% · ${angleDeg}°` },
-              { label: 'Output', value: 'Lossless PDF' },
-            ]}
-          />
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+            <span>
+              Boxes: <strong className="text-foreground">{signatures.length} ({new Set(signatures.map((s) => s.pageNum)).size} page(s))</strong>
+            </span>
+            <span>
+              Mode: <strong className="text-foreground">{signMode.toUpperCase()}</strong>
+            </span>
+            <span>
+              Box: <strong className="text-foreground">{widthPct}% · {angleDeg}°</strong>
+            </span>
+            <span>Lossless PDF</span>
+          </div>
 
           <div className="flex justify-end">
             <Button

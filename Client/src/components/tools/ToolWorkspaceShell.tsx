@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -8,10 +8,13 @@ import {
   FileText,
   FileVideo,
   RotateCcw,
+  SlidersHorizontal,
   Upload,
+  X,
   XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip } from '@/components/ui/tooltip';
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -365,6 +368,90 @@ export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({
           </Button>
         )}
       </div>
+    </div>
+  );
+};
+
+interface PrecisionControlsMenuProps {
+  label: string;
+  title?: string;
+  disabled?: boolean;
+  children: React.ReactNode;
+}
+
+/**
+ * Compact top-right icon button that opens a floating precision adjustment popover
+ * for tools where primary positioning/sizing already works interactively on preview.
+ */
+export const PrecisionControlsMenu: React.FC<PrecisionControlsMenuProps> = ({
+  label,
+  title,
+  disabled = false,
+  children,
+}) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: globalThis.PointerEvent) => {
+      if (rootRef.current && e.target instanceof Node && !rootRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative inline-flex shrink-0">
+      <ActionTooltip label={label}>
+        <Button
+          type="button"
+          size="icon"
+          variant={open ? 'secondary' : 'outline'}
+          aria-label={label}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          disabled={disabled}
+          onClick={() => setOpen((v) => !v)}
+          className="min-h-[44px] min-w-[44px]"
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+        </Button>
+      </ActionTooltip>
+
+      {open && !disabled && (
+        <div
+          role="dialog"
+          aria-label={title || label}
+          className="absolute right-0 top-full mt-2 z-40 w-[280px] sm:w-[320px] rounded-lg border border-border bg-card shadow-xl p-3.5 space-y-3 text-left"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/70">
+            <span className="text-xs font-mono font-semibold text-foreground">
+              {title || label}
+            </span>
+            <ActionTooltip label="Close">
+              <button
+                type="button"
+                aria-label="Close precision menu"
+                onClick={() => setOpen(false)}
+                className="min-h-[44px] min-w-[44px] -my-2 -mr-2 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </ActionTooltip>
+          </div>
+          <div className="space-y-3">{children}</div>
+        </div>
+      )}
     </div>
   );
 };

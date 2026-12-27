@@ -58,6 +58,7 @@ interface SingleVideoWorkspaceProps {
     setProgress: (pct: number | null) => void;
     isCancelled: () => boolean;
   }) => Promise<Blob>;
+  renderPreviewToolbar?: (meta: LoadedVideoMeta) => React.ReactNode;
   renderPreviewOverlay?: (meta: LoadedVideoMeta) => React.ReactNode;
   renderControls: (ctx: {
     meta: LoadedVideoMeta;
@@ -82,6 +83,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
   onResetSettings,
   buildFFmpegArgs,
   executeCustom,
+  renderPreviewToolbar,
   renderPreviewOverlay,
   renderControls,
 }) => {
@@ -223,6 +225,8 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
             accept="video/*,.mp4,.webm,.mov,.mkv"
             onFileSelected={handleFileSelected}
           />
+
+          {meta && renderPreviewToolbar?.(meta)}
 
           <div className={`flex justify-center bg-black rounded-md ${renderPreviewOverlay ? 'p-3' : 'overflow-hidden'}`}>
             <div className="relative inline-flex max-w-full">

@@ -2,6 +2,7 @@ import { useEffect, useState, type PointerEvent } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { Download, Hash } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
 import {
@@ -51,6 +52,7 @@ const PdfPageNumbersTool = () => {
   const [rangeEnd, setRangeEnd] = useState(1);
   const [startNum, setStartNum] = useState(1);
   const [fontSizePt, setFontSizePt] = useState(5);
+  const [fontDraft, setFontDraft] = useState<string | null>(null);
   const [marginPt, setMarginPt] = useState(0);
   const [colorHex, setColorHex] = useState('#141413');
 
@@ -277,7 +279,7 @@ const PdfPageNumbersTool = () => {
                     <span
                       style={{
                         color: activePageSkipped ? '#78716c' : colorHex,
-                        fontSize: `${Math.max(7, Math.round((fontSizePt / 11) * 11))}px`,
+                        fontSize: `${Math.max(4, fontSizePt)}px`,
                       }}
                       className={`font-mono font-semibold bg-white/90 px-1.5 py-0.5 rounded shadow-xs border ${
                         activePageSkipped ? 'border-dashed border-border italic' : 'border-primary/40'
@@ -437,7 +439,7 @@ const PdfPageNumbersTool = () => {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                 <div className="space-y-1">
                   <label className="text-xs font-mono text-muted-foreground block">Start number</label>
                   <input
@@ -446,18 +448,41 @@ const PdfPageNumbersTool = () => {
                     max={9999}
                     value={startNum}
                     onChange={(e) => setStartNum(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                    className="w-full h-10 px-2.5 text-sm font-mono bg-card border border-border rounded-md"
+                    className="w-full h-11 px-2.5 text-sm font-mono bg-card border border-border rounded-md"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs font-mono text-muted-foreground block">Font ({fontSizePt}pt)</label>
+                  <div className="flex items-center gap-1">
+                    <label htmlFor="pdf-page-num-font" className="text-xs font-mono text-muted-foreground">
+                      Font size (pt)
+                    </label>
+                    <HelpTooltip
+                      label="Font size limits"
+                      text="Supports 4 pt to 72 pt page numbers."
+                    />
+                  </div>
                   <input
-                    type="range"
-                    min={5}
-                    max={24}
-                    value={fontSizePt}
-                    onChange={(e) => setFontSizePt(parseInt(e.target.value, 10))}
-                    className="w-full accent-lime-600 cursor-pointer mt-2"
+                    id="pdf-page-num-font"
+                    type="number"
+                    min={4}
+                    max={72}
+                    value={fontDraft ?? fontSizePt}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setFontDraft(raw);
+                      const parsed = parseInt(raw, 10);
+                      if (Number.isFinite(parsed) && parsed >= 1) {
+                        setFontSizePt(Math.max(1, Math.min(72, parsed)));
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = parseInt(fontDraft ?? '', 10);
+                      setFontDraft(null);
+                      setFontSizePt(
+                        Math.max(4, Math.min(72, Number.isFinite(parsed) ? parsed : fontSizePt))
+                      );
+                    }}
+                    className="w-full h-11 px-2.5 text-sm font-mono bg-card border border-border rounded-md"
                   />
                 </div>
                 <div className="space-y-1">
@@ -469,7 +494,7 @@ const PdfPageNumbersTool = () => {
                     step={2}
                     value={marginPt}
                     onChange={(e) => setMarginPt(parseInt(e.target.value, 10))}
-                    className="w-full accent-lime-600 cursor-pointer mt-2"
+                    className="w-full accent-lime-600 cursor-pointer my-3"
                   />
                 </div>
               </div>

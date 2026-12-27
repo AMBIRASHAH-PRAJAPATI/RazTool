@@ -28,8 +28,6 @@ import {
   formatBytes,
 } from './ToolWorkspaceShell';
 
-const FONT_SIZES = [10, 11, 12] as const;
-
 const WordToPdfTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [parsedDoc, setParsedDoc] = useState<ParsedWordDocument | null>(null);
@@ -37,7 +35,8 @@ const WordToPdfTool = () => {
 
   const [paper, setPaper] = useState<WordPdfPaper>('a4');
   const [margin, setMargin] = useState<WordPdfMarginPreset>('normal');
-  const [baseFontSize, setBaseFontSize] = useState<10 | 11 | 12>(11);
+  const [baseFontSize, setBaseFontSize] = useState<number>(11);
+  const [fontDraft, setFontDraft] = useState<string | null>(null);
   const [includeImages, setIncludeImages] = useState(true);
   const [substitutedChars, setSubstitutedChars] = useState(0);
 
@@ -319,30 +318,38 @@ const WordToPdfTool = () => {
 
               <div className="space-y-1.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-medium text-foreground">Body font size</span>
+                  <label htmlFor="word-base-font-size" className="text-sm font-medium text-foreground">
+                    Body font size (pt)
+                  </label>
                   <HelpTooltip
                     label="About body font size"
-                    text="Headings scale automatically above this base size."
+                    text="Supports 6 pt to 36 pt. Headings scale automatically above this base size."
                   />
                 </div>
-                <div className="grid grid-cols-3 gap-1.5 rounded-md border border-border bg-background p-1">
-                  {FONT_SIZES.map((sz) => (
-                    <button
-                      key={sz}
-                      type="button"
-                      aria-pressed={baseFontSize === sz}
-                      disabled={job.processing}
-                      onClick={() => setBaseFontSize(sz)}
-                      className={`min-h-[44px] px-2 text-xs font-mono rounded-sm transition-colors ${
-                        baseFontSize === sz
-                          ? 'bg-accent text-accent-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {sz} pt
-                    </button>
-                  ))}
-                </div>
+                <input
+                  id="word-base-font-size"
+                  type="number"
+                  min={6}
+                  max={36}
+                  disabled={job.processing}
+                  value={fontDraft ?? baseFontSize}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setFontDraft(raw);
+                    const parsed = parseInt(raw, 10);
+                    if (Number.isFinite(parsed) && parsed >= 1) {
+                      setBaseFontSize(Math.max(1, Math.min(36, parsed)));
+                    }
+                  }}
+                  onBlur={() => {
+                    const parsed = parseInt(fontDraft ?? '', 10);
+                    setFontDraft(null);
+                    setBaseFontSize(
+                      Math.max(6, Math.min(36, Number.isFinite(parsed) ? parsed : baseFontSize))
+                    );
+                  }}
+                  className="w-full h-11 px-3 text-sm font-mono bg-background border border-border rounded-md"
+                />
               </div>
 
               {parsedDoc.imageCount > 0 && (
