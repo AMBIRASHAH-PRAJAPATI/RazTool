@@ -595,7 +595,7 @@ const ImageWatermarkTool = () => {
                             type="button"
                             aria-pressed={cfg.position === id}
                             onClick={() => handlePresetClick(id)}
-                            className={`min-h-[36px] px-2.5 text-[11px] font-mono rounded border transition-colors ${
+                            className={`min-h-[44px] px-2.5 text-[11px] font-mono rounded border transition-colors ${
                               cfg.position === id
                                 ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
                                 : 'bg-background text-muted-foreground border-border hover:text-foreground'

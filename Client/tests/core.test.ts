@@ -248,9 +248,18 @@ test('SEO and public branding assets exist in Client/public', () => {
   assert.ok(seoSource.includes('og-image.png'));
   assert.ok(seoSource.includes('summary_large_image'));
   assert.ok(seoSource.includes('withTrailingSlash'));
+  assert.ok(seoSource.includes('isLocalOrigin'), 'seo.ts must guard against localhost SITE_URL in production builds');
 
   const rrConfigSource = readFileSync(resolve(CLIENT_ROOT, 'react-router.config.ts'), 'utf8');
   assert.ok(rrConfigSource.includes("p.endsWith('/') ? p : `${p}/`"));
+  assert.ok(rrConfigSource.includes('isLocalOrigin'), 'sitemap generator must not emit localhost URLs');
+
+  const homePageSource = readFileSync(resolve(CLIENT_ROOT, 'src/page/home.tsx'), 'utf8');
+  const toolsPageSource = readFileSync(resolve(CLIENT_ROOT, 'src/page/tools.tsx'), 'utf8');
+  const homeDataRaw = readFileSync(resolve(CLIENT_ROOT, 'src/data/homeData.json'), 'utf8');
+  assert.ok(!homePageSource.includes('57'), 'home.tsx meta should derive tool count dynamically');
+  assert.ok(!toolsPageSource.includes('57'), 'tools.tsx meta should derive tool count dynamically');
+  assert.ok(homeDataRaw.includes(`All ${MEDIA_TOOLS.length}`), 'homeData.json should match current catalog count');
 
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/favicon.svg'), 'utf8').includes('<svg'));
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/manifest.webmanifest'), 'utf8').includes('RazTool'));

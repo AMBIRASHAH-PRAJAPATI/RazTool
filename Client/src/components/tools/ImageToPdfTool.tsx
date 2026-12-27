@@ -552,7 +552,7 @@ const ImageToPdfTool = () => {
                         setTargetKb(kb);
                         setTargetKbDraft(String(kb));
                       }}
-                      className={`min-h-[38px] text-xs font-mono rounded border transition-colors ${
+                      className={`min-h-[44px] text-xs font-mono rounded border transition-colors ${
                         targetKb === kb
                           ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
                           : 'bg-background text-muted-foreground border-border hover:text-foreground'
@@ -583,7 +583,7 @@ const ImageToPdfTool = () => {
                           commitTargetKb(e.currentTarget.value);
                         }
                       }}
-                      className="w-full h-10 px-3 text-xs font-mono bg-background border border-border rounded-md"
+                      className="w-full h-11 px-3 text-xs font-mono bg-background border border-border rounded-md"
                     />
                   </div>
                   <div className="flex items-center gap-2">
@@ -595,7 +595,7 @@ const ImageToPdfTool = () => {
                       value={maxImageSide}
                       disabled={job.processing}
                       onChange={(e) => setMaxImageSide(Number(e.target.value))}
-                      className="w-full h-10 px-2.5 text-xs font-mono bg-background border border-border rounded-md"
+                      className="w-full h-11 px-2.5 text-xs font-mono bg-background border border-border rounded-md"
                     >
                       <option value={1800}>1800 px (Crisp)</option>
                       <option value={1400}>1400 px (Balanced)</option>
@@ -623,7 +623,7 @@ const ImageToPdfTool = () => {
                     aria-pressed={pageSize === opt.id}
                     disabled={job.processing}
                     onClick={() => setPageSize(opt.id)}
-                    className={`min-h-[38px] px-2 text-xs font-mono rounded-sm transition-colors ${
+                    className={`min-h-[44px] px-2 text-xs font-mono rounded-sm transition-colors ${
                       pageSize === opt.id
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
@@ -651,7 +651,7 @@ const ImageToPdfTool = () => {
                     aria-pressed={pageSize !== 'fit' && marginPreset === m}
                     disabled={job.processing || pageSize === 'fit'}
                     onClick={() => setMarginPreset(m)}
-                    className={`min-h-[38px] px-2 text-xs font-mono rounded-sm transition-colors disabled:opacity-45 ${
+                    className={`min-h-[44px] px-2 text-xs font-mono rounded-sm transition-colors disabled:opacity-45 ${
                       (pageSize === 'fit' ? m === 'none' : marginPreset === m)
                         ? 'bg-accent text-accent-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'

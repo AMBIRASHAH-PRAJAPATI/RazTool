@@ -321,7 +321,7 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
                         setInspectDims(null);
                         setInspectView('original');
                       }}
-                      className={`px-2.5 min-h-[36px] rounded-sm ${
+                      className={`px-2.5 min-h-[44px] rounded-sm ${
                         inspectView === 'original'
                           ? 'bg-accent text-accent-foreground font-semibold'
                           : 'text-muted-foreground hover:text-foreground'
@@ -335,7 +335,7 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
                         setInspectDims(null);
                         setInspectView('processed');
                       }}
-                      className={`px-2.5 min-h-[36px] rounded-sm ${
+                      className={`px-2.5 min-h-[44px] rounded-sm ${
                         inspectView === 'processed'
                           ? 'bg-primary text-primary-foreground font-semibold'
                           : 'text-muted-foreground hover:text-foreground'

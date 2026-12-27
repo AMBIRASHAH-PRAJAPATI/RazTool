@@ -1,23 +1,30 @@
 import { buildRouteMeta, SITE_URL } from '@/lib/seo';
+import { getRegistrySummary } from '@/data/toolsCatalog';
 import homeData from '@/data/homeData.json';
 import HomeHero from '@/components/home/HomeHero';
 import HomeToolsOverview from '@/components/home/HomeToolsOverview';
 import HomeWorkflowAndFaq from '@/components/home/HomeWorkflowAndFaq';
 
 export function meta() {
+  const { localCount } = getRegistrySummary();
   return buildRouteMeta({
-    title: 'RazTool — Private Browser Tools for Photos, PDFs, Audio & Video',
-    description:
-      '57 local browser tools for photos, PDFs, audio, video, icons, and QR codes: PNG to JPG/WebP, PDF sign/compress/resize/flatten/extract, Passport Crop, Background Remover & Audio/Video editors.',
+    title: 'RazTool — Private Browser Tools for PDF, Office, Image, Audio & Video',
+    description: `${localCount} local browser tools for PDF sign/compress/redact/compare, Word & Excel converters, OCR, Background Remover, Passport Crop, App Icons, QR & Audio/Video editors.`,
     keywords: [
       'online media tools',
       'png to jpg',
       'jpg to png',
       'image to pdf',
-      'jpg to pdf',
+      'word to pdf',
+      'pdf to word',
+      'excel to csv',
+      'csv to json',
+      'ocr online',
       'pdf to image',
-      'pdf to jpg',
       'sign pdf',
+      'redact pdf',
+      'compare pdf',
+      'protect pdf',
       'compress pdf',
       'watermark pdf',
       'crop pdf',

@@ -698,7 +698,7 @@ const VideoMergerTool = () => {
                     aria-pressed={includeAudio === opt.id}
                     disabled={job.processing}
                     onClick={() => setIncludeAudio(opt.id)}
-                    className={`min-h-[38px] px-2 text-xs font-mono rounded-sm transition-colors ${
+                    className={`min-h-[44px] px-2 text-xs font-mono rounded-sm transition-colors ${
                       includeAudio === opt.id
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'

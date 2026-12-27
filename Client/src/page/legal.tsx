@@ -17,7 +17,7 @@ export function meta() {
 }
 
 const REPO_ISSUES_URL = 'https://github.com/AMBIRASHAH-PRAJAPATI/RazTool/issues';
-const LAST_UPDATED = '23 December 2026';
+const LAST_UPDATED = '27 December 2026';
 
 function LegalPage() {
   const { localCount, byCategory } = getRegistrySummary();
