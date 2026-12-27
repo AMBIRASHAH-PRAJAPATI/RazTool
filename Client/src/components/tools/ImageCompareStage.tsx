@@ -1,5 +1,6 @@
 import React, { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeftRight, ZoomIn, ZoomOut } from 'lucide-react';
+import { ActionTooltip } from '@/components/ui/tooltip';
 
 interface ImageCompareStageProps {
   beforeUrl: string;
@@ -9,6 +10,11 @@ interface ImageCompareStageProps {
   caption?: string;
   comparePct: number;
   onComparePctChange: (pct: number) => void;
+  /** Optional controls placed at the left of the compare header bar. */
+  toolbarLeft?: React.ReactNode;
+  /** When true, clicking the stage samples normalized coordinates instead of dragging the split. */
+  pickMode?: boolean;
+  onPickPoint?: (xRatio: number, yRatio: number) => void;
 }
 
 export const ImageCompareStage: React.FC<ImageCompareStageProps> = ({
@@ -19,21 +25,33 @@ export const ImageCompareStage: React.FC<ImageCompareStageProps> = ({
   caption = 'Drag divider to compare',
   comparePct,
   onComparePctChange,
+  toolbarLeft,
+  pickMode = false,
+  onPickPoint,
 }) => {
   const [dragging, setDragging] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
-  const updateFromPointer = (clientX: number) => {
+  const ratioFromPointer = (clientX: number, clientY: number) => {
     const stage = stageRef.current;
-    if (!stage) return;
+    if (!stage) return null;
     const rect = stage.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const next = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
-    onComparePctChange(next);
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
+    };
+  };
+
+  const updateFromPointer = (clientX: number) => {
+    const pos = ratioFromPointer(clientX, 0);
+    if (!pos) return;
+    onComparePctChange(pos.x * 100);
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (pickMode) return;
     const step = e.shiftKey ? 10 : 2;
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
@@ -45,13 +63,18 @@ export const ImageCompareStage: React.FC<ImageCompareStageProps> = ({
   };
 
   const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (pickMode && onPickPoint) {
+      const pos = ratioFromPointer(e.clientX, e.clientY);
+      if (pos) onPickPoint(pos.x, pos.y);
+      return;
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     setDragging(true);
     updateFromPointer(e.clientX);
   };
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
+    if (pickMode || !dragging) return;
     updateFromPointer(e.clientX);
   };
 
@@ -65,22 +88,29 @@ export const ImageCompareStage: React.FC<ImageCompareStageProps> = ({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-        <span>{caption}</span>
-        <div className="flex items-center gap-2">
-          <span>{Math.round(comparePct)}% {afterLabel.toLowerCase()}</span>
-          <button
-            type="button"
-            aria-pressed={zoomed}
-            onClick={() => setZoomed((z) => !z)}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-mono transition-colors min-h-[30px] ${
-              zoomed
-                ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                : 'bg-background text-foreground border-border hover:border-foreground/40'
-            }`}
-          >
-            {zoomed ? <ZoomOut className="w-3 h-3" /> : <ZoomIn className="w-3 h-3" />}
-            <span>{zoomed ? 'Fit' : '2× Inspect'}</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          {toolbarLeft}
+          <span>{caption}</span>
+        </div>
+        <div className="flex items-center gap-2 ml-auto shrink-0">
+          {!pickMode && (
+            <span>{Math.round(comparePct)}% {afterLabel.toLowerCase()}</span>
+          )}
+          <ActionTooltip label={zoomed ? 'Fit preview to panel' : 'Zoom in 2× to inspect edges'}>
+            <button
+              type="button"
+              aria-pressed={zoomed}
+              onClick={() => setZoomed((z) => !z)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-mono transition-colors min-h-[44px] ${
+                zoomed
+                  ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
+                  : 'bg-background text-foreground border-border hover:border-foreground/40'
+              }`}
+            >
+              {zoomed ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
+              <span>{zoomed ? 'Fit' : '2× Inspect'}</span>
+            </button>
+          </ActionTooltip>
         </div>
       </div>
       <div
@@ -90,19 +120,25 @@ export const ImageCompareStage: React.FC<ImageCompareStageProps> = ({
       >
         <div
           ref={stageRef}
-          role="slider"
+          role={pickMode ? 'button' : 'slider'}
           tabIndex={0}
-          aria-label={`Before and after ${afterLabel.toLowerCase()} comparison slider`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(comparePct)}
+          aria-label={
+            pickMode
+              ? 'Click a background pixel on the photo to sample its color'
+              : `Before and after ${afterLabel.toLowerCase()} comparison slider`
+          }
+          aria-valuemin={pickMode ? undefined : 0}
+          aria-valuemax={pickMode ? undefined : 100}
+          aria-valuenow={pickMode ? undefined : Math.round(comparePct)}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
           onKeyDown={handleKeyDown}
           style={zoomed ? { width: '180%', maxWidth: 'none' } : undefined}
-          className="relative inline-block leading-none overflow-hidden rounded border border-border select-none touch-none cursor-ew-resize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={`relative inline-block leading-none overflow-hidden rounded border select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            pickMode ? 'border-primary cursor-crosshair' : 'border-border cursor-ew-resize'
+          }`}
         >
           <img
             src={beforeUrl}
@@ -116,23 +152,34 @@ export const ImageCompareStage: React.FC<ImageCompareStageProps> = ({
             ref={canvasRef}
             aria-label={`${afterLabel} preview`}
             style={{ clipPath: `inset(0 ${100 - comparePct}% 0 0)` }}
-            className="absolute inset-0 w-full h-full block pointer-events-none"
+            className={`absolute inset-0 w-full h-full block pointer-events-none ${
+              pickMode ? 'opacity-0' : ''
+            }`}
           />
-          <div
-            aria-hidden="true"
-            style={{ left: `${comparePct}%` }}
-            className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.5)] pointer-events-none"
-          >
-            <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-primary border border-foreground text-primary-foreground text-[10px] font-mono font-bold flex items-center justify-center shadow">
-              ↔
+          {!pickMode && (
+            <>
+              <div
+                aria-hidden="true"
+                style={{ left: `${comparePct}%` }}
+                className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.5)] pointer-events-none"
+              >
+                <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-primary border border-foreground text-primary-foreground flex items-center justify-center shadow">
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                </span>
+              </div>
+              <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/65 text-white text-[10px] font-mono pointer-events-none">
+                {afterLabel}
+              </span>
+              <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/65 text-white text-[10px] font-mono pointer-events-none">
+                {beforeLabel}
+              </span>
+            </>
+          )}
+          {pickMode && (
+            <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-primary text-primary-foreground text-[10px] font-mono font-semibold pointer-events-none">
+              Click backdrop pixel
             </span>
-          </div>
-          <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/65 text-white text-[10px] font-mono pointer-events-none">
-            {afterLabel}
-          </span>
-          <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/65 text-white text-[10px] font-mono pointer-events-none">
-            {beforeLabel}
-          </span>
+          )}
         </div>
       </div>
     </div>

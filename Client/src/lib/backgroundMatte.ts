@@ -171,6 +171,42 @@ export function buildColorKeyAlphaMask(
 }
 
 /**
+ * Sample a pixel at normalized image coordinates (0..1) and return its #rrggbb hex.
+ * Returns null if bounds are invalid or the sampled pixel is already transparent.
+ */
+export function samplePixelHexAtRatio(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  xRatio: number,
+  yRatio: number
+): string | null {
+  if (width <= 0 || height <= 0 || rgba.length < width * height * 4) return null;
+  const cx = Math.min(width - 1, Math.max(0, Math.round(Math.min(1, Math.max(0, xRatio)) * (width - 1))));
+  const cy = Math.min(height - 1, Math.max(0, Math.round(Math.min(1, Math.max(0, yRatio)) * (height - 1))));
+  const idx = (cy * width + cx) * 4;
+  if (rgba[idx + 3] < 10) return null;
+  const toHex = (n: number) => n.toString(16).padStart(2, '0');
+  return `#${toHex(rgba[idx])}${toHex(rgba[idx + 1])}${toHex(rgba[idx + 2])}`;
+}
+
+/**
+ * Return the fraction (0..1) of pixels in an alpha mask whose opacity is at or below
+ * `transparentCutoff` (default 12 / 255, ~5% opacity).
+ */
+export function computeTransparentRatio(
+  alphaMask: Uint8Array,
+  transparentCutoff = 12
+): number {
+  if (alphaMask.length === 0) return 0;
+  let transparentCount = 0;
+  for (let i = 0; i < alphaMask.length; i++) {
+    if (alphaMask[i] <= transparentCutoff) transparentCount++;
+  }
+  return transparentCount / alphaMask.length;
+}
+
+/**
  * Refine a floating-point 0..1 foreground confidence mask (from MediaPipe)
  * into a crisp 0..255 alpha mask with controllable threshold & softness.
  */

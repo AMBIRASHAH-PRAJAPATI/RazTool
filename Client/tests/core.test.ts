@@ -79,9 +79,11 @@ import {
 } from '../src/lib/pdfRedactUtils.ts';
 import {
   buildColorKeyAlphaMask,
+  computeTransparentRatio,
   parseHexRgb,
   refineProbabilityMask,
   sampleCornerBackdropColor,
+  samplePixelHexAtRatio,
 } from '../src/lib/backgroundMatte.ts';
 import {
   convertCsvToJson,
@@ -350,6 +352,21 @@ test('backgroundMatte helpers remove edge-connected backdrops while preserving i
   assert.equal(probMask[0], 0);
   assert.equal(probMask[1], 128);
   assert.equal(probMask[2], 255);
+
+  // Eyedropper normalized sampling picks exact pixel hex and skips transparent void
+  const greenPx = new Uint8ClampedArray([
+    0, 0, 0, 0,       255, 0, 0, 255,
+    16, 185, 129, 255, 0, 0, 255, 255,
+  ]);
+  assert.equal(samplePixelHexAtRatio(greenPx, 2, 2, 0, 0), null);
+  assert.equal(samplePixelHexAtRatio(greenPx, 2, 2, 1, 0), '#ff0000');
+  assert.equal(samplePixelHexAtRatio(greenPx, 2, 2, 0, 1), '#10b981');
+
+  // Transparent coverage warning helper
+  const mostlyClear = new Uint8Array(100).fill(0);
+  mostlyClear[0] = 255;
+  assert.equal(computeTransparentRatio(mostlyClear), 0.99);
+  assert.equal(computeTransparentRatio(new Uint8Array(0)), 0);
 });
 
 test('high-intent conversion SEO keywords map to target catalog tools', () => {
