@@ -95,9 +95,12 @@ function renderWordSpans(
     if (s.color && (onDarkSurface || !isLightHexColor(s.color))) {
       style.color = s.color;
     }
+    if (s.highlight) {
+      style.backgroundColor = s.highlight;
+    }
     const cls = `${s.bold ? 'font-bold' : ''} ${s.italic ? 'italic' : ''} ${
       s.underline ? 'underline underline-offset-2' : ''
-    }`;
+    } ${s.strike ? 'line-through' : ''}`;
     if (s.linkUrl) {
       return (
         <a
@@ -147,6 +150,7 @@ function pdfImageObjToPngDataUrl(raw: unknown): string | null {
   const src = img.data;
   const pixels = w * h;
   const rgba = new Uint8ClampedArray(pixels * 4);
+  const packedBytes = Math.ceil(w / 8) * h;
   if (src.length === pixels * 4) {
     rgba.set(src);
   } else if (src.length === pixels * 3) {
@@ -163,6 +167,19 @@ function pdfImageObjToPngDataUrl(raw: unknown): string | null {
       rgba[p * 4 + 1] = g;
       rgba[p * 4 + 2] = g;
       rgba[p * 4 + 3] = 255;
+    }
+  } else if (src.length === packedBytes) {
+    const stride = Math.ceil(w / 8);
+    for (let row = 0; row < h; row++) {
+      for (let col = 0; col < w; col++) {
+        const bit = (src[row * stride + (col >> 3)] >> (7 - (col & 7))) & 1;
+        const idx = (row * w + col) * 4;
+        const v = bit ? 255 : 0;
+        rgba[idx] = v;
+        rgba[idx + 1] = v;
+        rgba[idx + 2] = v;
+        rgba[idx + 3] = bit ? 0 : 255;
+      }
     }
   } else {
     return null;
@@ -370,7 +387,7 @@ const PdfToWordTool = () => {
             if (
               ann.subtype === 'Link' &&
               href &&
-              /^https?:\/\//i.test(href) &&
+              /^(?:https?:|mailto:|tel:)/i.test(href) &&
               Array.isArray(ann.rect) &&
               ann.rect.length >= 4
             ) {
@@ -781,7 +798,13 @@ const PdfToWordTool = () => {
                                 key={idx}
                                 className={`text-neutral-900 ${
                                   hasHeadingWeight ? 'font-bold' : 'font-normal'
-                                } ${block.align === 'center' ? 'text-center' : ''} ${
+                                } ${
+                                  block.align === 'center'
+                                    ? 'text-center'
+                                    : block.align === 'right'
+                                      ? 'text-right'
+                                      : ''
+                                } ${
                                   detectHeadings
                                     ? block.level === 1
                                       ? wordFitPage
@@ -901,7 +924,12 @@ const PdfToWordTool = () => {
                               ? block.text.replace(/^[•●▪◦*-]\s+/, '')
                               : block.text;
                             return (
-                              <div key={idx} className="flex gap-1.5 pl-3 text-neutral-800">
+                              <div
+                                key={idx}
+                                className={`flex gap-1.5 text-neutral-800 ${
+                                  block.level === 1 ? 'pl-7' : 'pl-3'
+                                }`}
+                              >
                                 {block.bullet && <span className="shrink-0">•</span>}
                                 <span>
                                   {block.spans.length > 0
@@ -931,9 +959,13 @@ const PdfToWordTool = () => {
                                     }
                                   : undefined
                               }
-                              className={`text-neutral-800 ${block.align === 'center' ? 'text-center' : ''} ${
-                                block.callout ? 'px-2.5 py-1.5 rounded-sm my-1' : ''
-                              }`}
+                              className={`text-neutral-800 ${
+                                block.align === 'center'
+                                  ? 'text-center'
+                                  : block.align === 'right'
+                                    ? 'text-right'
+                                    : ''
+                              } ${block.callout ? 'px-2.5 py-1.5 rounded-sm my-1' : ''}`}
                             >
                               {renderWordSpans(block.spans, 'none', spanScale, onDarkCallout)}
                             </p>

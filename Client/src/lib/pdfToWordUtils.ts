@@ -34,7 +34,9 @@ export interface WordTextSpan {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  strike?: boolean;
   color?: string;
+  highlight?: string;
   linkUrl?: string;
   fontSize?: number;
   fontFamily?: WordFontKind;
@@ -135,17 +137,17 @@ export type PdfWordBlock =
       text: string;
       fontSize?: number;
       fontFamily?: WordFontKind;
-      align?: 'left' | 'center';
+      align?: 'left' | 'center' | 'right';
     }
   | {
       type: 'paragraph';
       spans: WordTextSpan[];
       text: string;
-      align?: 'left' | 'center';
+      align?: 'left' | 'center' | 'right';
       callout?: { fillColor?: string; borderColor?: string; borderSize?: number };
     }
   | { type: 'split-row'; left: WordTextSpan[]; right: WordTextSpan[]; text: string }
-  | { type: 'list-item'; bullet: boolean; numbered?: boolean; spans: WordTextSpan[]; text: string }
+  | { type: 'list-item'; bullet: boolean; numbered?: boolean; level?: 0 | 1; spans: WordTextSpan[]; text: string }
   | { type: 'table'; rows: string[][]; cells?: PdfTableCell[][] }
   | {
       type: 'divider';
@@ -159,7 +161,7 @@ export type PdfWordBlock =
       dataUrl: string;
       widthPt: number;
       heightPt: number;
-      align?: 'left' | 'center';
+      align?: 'left' | 'center' | 'right';
       text: string;
     };
 
@@ -188,7 +190,9 @@ interface TextToken {
   bold: boolean;
   italic: boolean;
   underline?: boolean;
+  strike?: boolean;
   color?: string;
+  highlight?: string;
   linkUrl?: string;
   fontKind: WordFontKind;
   isIconGlyph: boolean;
@@ -914,7 +918,9 @@ function mergeSpans(spans: WordTextSpan[]): WordTextSpan[] {
       Boolean(prev.bold) === Boolean(s.bold) &&
       Boolean(prev.italic) === Boolean(s.italic) &&
       Boolean(prev.underline) === Boolean(s.underline) &&
+      Boolean(prev.strike) === Boolean(s.strike) &&
       prev.color === s.color &&
+      prev.highlight === s.highlight &&
       prev.linkUrl === s.linkUrl &&
       prev.fontSize === s.fontSize &&
       prev.fontFamily === s.fontFamily
@@ -944,7 +950,8 @@ function tokensToSpans(tokens: TextToken[]): { text: string; spans: WordTextSpan
       }
     }
     const fontSz = Math.round(tk.size * 2) / 2;
-    const isolateSeparator = Boolean(prefix) && Boolean(tk.underline || tk.linkUrl || tk.color);
+    const isolateSeparator =
+      Boolean(prefix) && Boolean(tk.underline || tk.strike || tk.linkUrl || tk.color || tk.highlight);
     if (isolateSeparator) {
       rawSpans.push({
         text: prefix,
@@ -959,7 +966,9 @@ function tokensToSpans(tokens: TextToken[]): { text: string; spans: WordTextSpan
         bold: tk.bold,
         italic: tk.italic,
         underline: tk.underline,
+        strike: tk.strike,
         color: tk.color,
+        highlight: tk.highlight,
         linkUrl: tk.linkUrl,
         fontSize: fontSz,
         fontFamily: tk.fontKind,
@@ -973,7 +982,9 @@ function tokensToSpans(tokens: TextToken[]): { text: string; spans: WordTextSpan
         bold: tk.bold,
         italic: tk.italic,
         underline: tk.underline,
+        strike: tk.strike,
         color: tk.color,
+        highlight: tk.highlight,
         linkUrl: tk.linkUrl,
         fontSize: fontSz,
         fontFamily: tk.fontKind,
@@ -1139,17 +1150,24 @@ export function buildPdfWordBlocksFromItems(
     let linkUrl: string | undefined;
     if (extras?.links && extras.links.length > 0) {
       const tkEndX = width > 0 ? x + width : x + cleaned.length * size * 0.45;
+      const tkW = Math.max(1, tkEndX - x);
       const tkTopY = y + size * 0.85;
       const tkBotY = y - size * 0.2;
-      const hit = extras.links.find((lnk) => {
+      let bestOverlap = 0;
+      for (const lnk of extras.links) {
         const [rx1, ry1, rx2, ry2] = lnk.rect;
-        const ax1 = Math.min(rx1, rx2) - 3;
-        const ax2 = Math.max(rx1, rx2) + 3;
+        const ax1 = Math.min(rx1, rx2) - 1.5;
+        const ax2 = Math.max(rx1, rx2) + 1.5;
         const ay1 = Math.min(ry1, ry2) - 3;
         const ay2 = Math.max(ry1, ry2) + 3;
-        return tkEndX >= ax1 && x <= ax2 && tkTopY >= ay1 && tkBotY <= ay2;
-      });
-      if (hit?.url) linkUrl = hit.url;
+        if (tkTopY >= ay1 && tkBotY <= ay2) {
+          const overlapX = Math.min(tkEndX, ax2) - Math.max(x, ax1);
+          if (overlapX >= Math.min(tkW * 0.45, 8) && overlapX > bestOverlap) {
+            bestOverlap = overlapX;
+            linkUrl = lnk.url;
+          }
+        }
+      }
     }
 
     tokens.push({
@@ -1182,6 +1200,7 @@ export function buildPdfWordBlocksFromItems(
 
   tokens.sort((a, b) => (Math.abs(b.y - a.y) > 4.5 ? b.y - a.y : a.x - b.x));
 
+  const strikeUsedRules = new Set<PdfHorizontalRule>();
   if (mergedRules.length > 0) {
     const tkLeft = Math.min(...tokens.map((t) => t.x));
     const tkRight = Math.max(...tokens.map((t) => t.endX));
@@ -1197,6 +1216,47 @@ export function buildPdfWordBlocksFromItems(
           Math.min(tk.endX, r.x2) - Math.max(tk.x, r.x1) >= Math.max(4, tkW * 0.55)
       );
       if (hasUnderline) tk.underline = true;
+
+      const strikeMatch = inlineRules.find(
+        (r) =>
+          r.y >= tk.y + tk.size * 0.2 &&
+          r.y <= tk.y + tk.size * 0.56 &&
+          Math.min(tk.endX, r.x2) - Math.max(tk.x, r.x1) >= Math.max(4, tkW * 0.55)
+      );
+      if (strikeMatch) {
+        tk.strike = true;
+        strikeUsedRules.add(strikeMatch);
+      }
+    }
+  }
+
+  const rects = graphics?.rects ?? [];
+  const usedRects = new Set<PdfVectorRect>();
+  const tableYRanges: Array<{ top: number; bottom: number }> = [];
+
+  if (rects.length > 0) {
+    const tkLeft = Math.min(...tokens.map((t) => t.x));
+    const tkRight = Math.max(...tokens.map((t) => t.endX));
+    const tkSpanAll = Math.max(100, tkRight - tkLeft);
+    for (const tk of tokens) {
+      if (tk.endX <= tk.x) continue;
+      const midX = (tk.x + tk.endX) / 2;
+      const midY = tk.y + tk.size * 0.35;
+      const hiRect = rects.find(
+        (rc) =>
+          Boolean(rc.fillColor) &&
+          !isNearWhiteHex(rc.fillColor) &&
+          rc.y2 - rc.y1 <= tk.size * 2.1 &&
+          rc.x2 - rc.x1 < tkSpanAll * 0.65 &&
+          rc.x1 <= midX &&
+          rc.x2 >= midX &&
+          rc.y1 <= midY &&
+          rc.y2 >= midY
+      );
+      if (hiRect?.fillColor) {
+        tk.highlight = hiRect.fillColor;
+        usedRects.add(hiRect);
+      }
     }
   }
 
@@ -1277,7 +1337,7 @@ export function buildPdfWordBlocksFromItems(
   const pageSpan = Math.max(100, pageRight - pageLeft);
   const pageCenter = (pageLeft + pageRight) / 2;
 
-  const isLineCentered = (line: GroupedLine): 'left' | 'center' => {
+  const isLineCentered = (line: GroupedLine): 'left' | 'center' | 'right' => {
     const lineSpan = Math.max(1, line.maxX - line.minX);
     const lineCenter = (line.minX + line.maxX) / 2;
     if (
@@ -1286,6 +1346,13 @@ export function buildPdfWordBlocksFromItems(
       Math.abs(lineCenter - pageCenter) < 28
     ) {
       return 'center';
+    }
+    if (
+      lineSpan < pageSpan * 0.52 &&
+      line.minX > pageCenter + 12 &&
+      line.maxX >= pageRight - 28
+    ) {
+      return 'right';
     }
     return 'left';
   };
@@ -1304,10 +1371,6 @@ export function buildPdfWordBlocksFromItems(
     return false;
   };
 
-  const rects = graphics?.rects ?? [];
-  const usedRects = new Set<PdfVectorRect>();
-  const tableYRanges: Array<{ top: number; bottom: number }> = [];
-
   interface PositionedBlock {
     y: number;
     block: PdfWordBlock;
@@ -1316,7 +1379,8 @@ export function buildPdfWordBlocksFromItems(
 
   let paraText = '';
   let paraSpans: WordTextSpan[] = [];
-  let paraAlign: 'left' | 'center' = 'left';
+  let paraAlign: 'left' | 'center' | 'right' = 'left';
+  let baseListMinX: number | null = null;
   let paraYMin = Infinity;
   let paraYMax = -Infinity;
   let paraXMin = Infinity;
@@ -1820,6 +1884,10 @@ export function buildPdfWordBlocksFromItems(
     const isBullet = BULLET_RE.test(line.fullText);
     const isNumbered = NUMBER_LIST_RE.test(line.fullText);
 
+    if (!isBullet && !isNumbered && baseListMinX !== null && lines[i].minX <= baseListMinX + 4) {
+      baseListMinX = null;
+    }
+
     if (isLargeH1 || isLargeH2) {
       flushPara();
       positioned.push({
@@ -1880,12 +1948,19 @@ export function buildPdfWordBlocksFromItems(
         }
       }
 
+      const listLevel: 0 | 1 =
+        baseListMinX !== null && line.minX - baseListMinX >= 12 ? 1 : 0;
+      if (baseListMinX === null || line.minX < baseListMinX) {
+        baseListMinX = line.minX;
+      }
+
       positioned.push({
         y: line.y,
         block: {
           type: 'list-item',
           bullet: isBullet,
           numbered: isNumbered && !isBullet,
+          level: listLevel,
           spans: mergeSpans(bulletSpans),
           text: bulletText,
         },
@@ -1933,7 +2008,7 @@ export function buildPdfWordBlocksFromItems(
           Math.min(r.x2, rc.x2) - Math.max(r.x1, rc.x1) > 20
       );
       const nearDuplicate = emittedDividerYs.some((ey) => Math.abs(ey - r.y) < 6);
-      if (!overlapsTextLine && !insideTable && !isUsedRectEdge && !nearDuplicate) {
+      if (!overlapsTextLine && !insideTable && !isUsedRectEdge && !nearDuplicate && !strikeUsedRules.has(r)) {
         emittedDividerYs.push(r.y);
         positioned.push({
           y: r.y,
@@ -2046,21 +2121,39 @@ export async function buildDocxBlobFromPages(
   const wordFontName = (kind?: WordFontKind) =>
     kind === 'serif' ? 'Times New Roman' : kind === 'mono' ? 'Consolas' : 'Calibri';
 
-  const makeRun = (s: WordTextSpan, fallbackSizePt = 10, forceBold?: boolean) =>
-    new TextRun({
+  const makeRun = (
+    s: WordTextSpan,
+    fallbackSizePt = 10,
+    forceBold?: boolean,
+    onDarkSurface = false
+  ) => {
+    const cleanColor = s.color ? s.color.replace(/^#/, '') : undefined;
+    const safeColor =
+      cleanColor && !onDarkSurface && isNearWhiteHex(`#${cleanColor}`) ? '111827' : cleanColor;
+    return new TextRun({
       text: s.text.replace(/\u00A0/g, ' '),
       bold: forceBold ?? s.bold,
       italics: s.italic,
-      underline: s.underline ? { type: UnderlineType.SINGLE } : undefined,
-      color: s.color ? s.color.replace(/^#/, '') : undefined,
+      strike: s.strike,
+      underline: s.underline
+        ? { type: UnderlineType.SINGLE }
+        : s.linkUrl
+          ? { type: UnderlineType.NONE }
+          : undefined,
+      color: safeColor ?? (s.linkUrl ? '000000' : undefined),
+      shading: s.highlight
+        ? { fill: s.highlight.replace(/^#/, ''), type: ShadingType.CLEAR, color: 'auto' }
+        : undefined,
       size: Math.round((s.fontSize ?? fallbackSizePt) * 2),
       font: wordFontName(s.fontFamily),
     });
+  };
 
   const makeParagraphChildren = (
     spans: WordTextSpan[],
     fallbackSizePt = 10,
-    forceBold?: boolean
+    forceBold?: boolean,
+    onDarkSurface = false
   ): Array<InstanceType<typeof TextRun> | InstanceType<typeof ExternalHyperlink>> => {
     const out: Array<InstanceType<typeof TextRun> | InstanceType<typeof ExternalHyperlink>> = [];
     let activeLink: string | undefined;
@@ -2075,7 +2168,7 @@ export async function buildDocxBlobFromPages(
     };
 
     for (const s of spans) {
-      const run = makeRun(s, fallbackSizePt, forceBold);
+      const run = makeRun(s, fallbackSizePt, forceBold, onDarkSurface);
       if (s.linkUrl) {
         if (activeLink && activeLink !== s.linkUrl) flushLink();
         activeLink = s.linkUrl;
@@ -2096,6 +2189,20 @@ export async function buildDocxBlobFromPages(
     const bytes = new Uint8Array(bin.length);
     for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
     return { type: m[1].toLowerCase() === 'png' ? 'png' : 'jpg', bytes };
+  };
+
+  const toDocxAlignment = (align?: 'left' | 'center' | 'right') =>
+    align === 'center'
+      ? AlignmentType.CENTER
+      : align === 'right'
+        ? AlignmentType.RIGHT
+        : AlignmentType.LEFT;
+
+  const isDarkColorHex = (hex?: string): boolean => {
+    if (!hex) return false;
+    const c = hex.replace(/^#/, '');
+    if (c.length !== 6) return false;
+    return 0.299 * parseInt(c.slice(0, 2), 16) + 0.587 * parseInt(c.slice(2, 4), 16) + 0.114 * parseInt(c.slice(4, 6), 16) < 145;
   };
 
   let numberedListInstance = 0;
@@ -2141,7 +2248,7 @@ export async function buildDocxBlobFromPages(
         children.push(
           new Paragraph({
             heading: block.level === 1 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2,
-            alignment: block.align === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT,
+            alignment: toDocxAlignment(block.align),
             children: makeParagraphChildren(
               headingSpans,
               fallbackSz,
@@ -2158,7 +2265,7 @@ export async function buildDocxBlobFromPages(
             : [{ text: block.text, bold: true, fontSize: fallbackSz, fontFamily: block.fontFamily }];
         children.push(
           new Paragraph({
-            alignment: block.align === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT,
+            alignment: toDocxAlignment(block.align),
             children: makeParagraphChildren(headingSpans, fallbackSz),
             spacing: { after: 60 },
           })
@@ -2232,7 +2339,12 @@ export async function buildDocxBlobFromPages(
                   new Paragraph({
                     alignment: meta?.align === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT,
                     children: spanList
-                      ? makeParagraphChildren(spanList, 9, rIdx === 0 ? true : undefined)
+                      ? makeParagraphChildren(
+                          spanList,
+                          9,
+                          rIdx === 0 ? true : undefined,
+                          isDarkColorHex(meta?.fillColor)
+                        )
                       : [
                           new TextRun({
                             text: cellText,
@@ -2276,11 +2388,12 @@ export async function buildDocxBlobFromPages(
           : isNumberedItem
             ? block.text.replace(NUMBER_LIST_RE, '')
             : block.text;
+        const listLevel = block.level ?? 0;
         children.push(
           new Paragraph({
-            bullet: block.bullet ? { level: 0 } : undefined,
+            bullet: block.bullet ? { level: listLevel } : undefined,
             numbering: isNumberedItem
-              ? { reference: 'raztool-decimal-list', level: 0, instance: numberedListInstance }
+              ? { reference: 'raztool-decimal-list', level: listLevel, instance: numberedListInstance }
               : undefined,
             children:
               cleanSpans.length > 0
@@ -2340,9 +2453,10 @@ export async function buildDocxBlobFromPages(
               space: 6,
             }
           : undefined;
+        const onDarkCallout = isDarkColorHex(block.callout?.fillColor);
         children.push(
           new Paragraph({
-            alignment: block.align === 'center' ? AlignmentType.CENTER : AlignmentType.LEFT,
+            alignment: toDocxAlignment(block.align),
             shading: block.callout?.fillColor
               ? {
                   fill: block.callout.fillColor.replace(/^#/, ''),
@@ -2353,7 +2467,7 @@ export async function buildDocxBlobFromPages(
             border: calloutBorder
               ? { top: calloutBorder, bottom: calloutBorder, left: calloutBorder, right: calloutBorder }
               : undefined,
-            children: makeParagraphChildren(block.spans, 9.5),
+            children: makeParagraphChildren(block.spans, 9.5, undefined, onDarkCallout),
             spacing: { after: 55, line: 235 },
           })
         );
@@ -2389,6 +2503,17 @@ export async function buildDocxBlobFromPages(
               style: {
                 paragraph: {
                   indent: { left: 540, hanging: 240 },
+                },
+              },
+            },
+            {
+              level: 1,
+              format: LevelFormat.LOWER_LETTER,
+              text: '%2)',
+              alignment: AlignmentType.START,
+              style: {
+                paragraph: {
+                  indent: { left: 900, hanging: 240 },
                 },
               },
             },

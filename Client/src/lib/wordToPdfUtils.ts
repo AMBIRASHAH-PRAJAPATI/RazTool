@@ -21,6 +21,7 @@ export interface WordInlineRun {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  strike?: boolean;
   color?: string;
   highlight?: string;
 }
@@ -37,11 +38,22 @@ export interface WordTableCell {
 }
 
 export type WordBlock =
-  | { type: 'heading'; level: 1 | 2 | 3 | 4; text: string; runs?: WordInlineRun[] }
-  | { type: 'paragraph'; runs: WordInlineRun[]; blockquote?: boolean }
+  | {
+      type: 'heading';
+      level: 1 | 2 | 3 | 4;
+      text: string;
+      runs?: WordInlineRun[];
+      align?: 'left' | 'center' | 'right';
+    }
+  | {
+      type: 'paragraph';
+      runs: WordInlineRun[];
+      blockquote?: boolean;
+      align?: 'left' | 'center' | 'right';
+    }
   | { type: 'list-item'; marker: string; runs: WordInlineRun[] }
-  | { type: 'table'; rows: string[][]; cells?: WordTableCell[][] }
-  | { type: 'image'; dataUrl: string; alt: string }
+  | { type: 'table'; rows: string[][] ; cells?: WordTableCell[][] }
+  | { type: 'image'; dataUrl: string; alt: string; align?: 'left' | 'center' | 'right' }
   | { type: 'rule' };
 
 export interface ParsedWordDocument {
@@ -177,6 +189,7 @@ interface RunStyleCtx {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  strike?: boolean;
   color?: string;
   highlight?: string;
 }
@@ -192,6 +205,7 @@ function collectRuns(node: Node, ctx: RunStyleCtx = {}): WordInlineRun[] {
           bold: ctx.bold,
           italic: ctx.italic,
           underline: ctx.underline,
+          strike: ctx.strike,
           color: ctx.color,
           highlight: ctx.highlight,
         });
@@ -215,6 +229,7 @@ function collectRuns(node: Node, ctx: RunStyleCtx = {}): WordInlineRun[] {
       bold: ctx.bold || tag === 'strong' || tag === 'b' || tag === 'th' || /font-weight\s*:\s*(?:bold|[6-9]\d\d)/i.test(styleAttr),
       italic: ctx.italic || tag === 'em' || tag === 'i' || /font-style\s*:\s*italic/i.test(styleAttr),
       underline: ctx.underline || tag === 'u' || /text-decoration[^;]*underline/i.test(styleAttr),
+      strike: ctx.strike || tag === 's' || tag === 'del' || /text-decoration[^;]*line-through/i.test(styleAttr),
       color: parseCssHexColor(colorMatch?.[1]) ?? ctx.color,
       highlight:
         tag === 'mark'
@@ -236,6 +251,7 @@ function mergeAdjacentRuns(runs: WordInlineRun[]): WordInlineRun[] {
       Boolean(prev.bold) === Boolean(run.bold) &&
       Boolean(prev.italic) === Boolean(run.italic) &&
       Boolean(prev.underline) === Boolean(run.underline) &&
+      Boolean(prev.strike) === Boolean(run.strike) &&
       prev.color === run.color &&
       prev.highlight === run.highlight
     ) {
@@ -283,12 +299,23 @@ export function parseWordHtmlToBlocks(html: string): WordBlock[] {
       }
       if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
         const lvl = Math.min(4, parseInt(tag[1], 10)) as 1 | 2 | 3 | 4;
+        const styleAttr = (el as HTMLElement).getAttribute?.('style') || '';
+        const alignMatch = styleAttr.match(/text-align\s*:\s*(center|right)/i)?.[1]?.toLowerCase() as
+          | 'center'
+          | 'right'
+          | undefined;
+        const runs = collectRuns(el);
         const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (text) blocks.push({ type: 'heading', level: lvl, text });
+        if (text) blocks.push({ type: 'heading', level: lvl, text, runs, ...(alignMatch ? { align: alignMatch } : {}) });
         return;
       }
       if (tag === 'p' || tag === 'blockquote') {
         const imgs = Array.from(el.querySelectorAll('img'));
+        const styleAttr = (el as HTMLElement).getAttribute?.('style') || '';
+        const alignMatch = styleAttr.match(/text-align\s*:\s*(center|right)/i)?.[1]?.toLowerCase() as
+          | 'center'
+          | 'right'
+          | undefined;
         const runs = collectRuns(el).map((r) => ({ ...r, text: r.text }));
         const joined = runs.map((r) => r.text).join('').trim();
         if (joined) {
@@ -296,6 +323,7 @@ export function parseWordHtmlToBlocks(html: string): WordBlock[] {
             type: 'paragraph',
             runs,
             blockquote: tag === 'blockquote',
+            ...(alignMatch ? { align: alignMatch } : {}),
           });
         }
         for (const img of imgs) {
@@ -476,17 +504,97 @@ function extractXmlElements(xml: string, tagName: string): Array<{ attrs: string
   return out;
 }
 
-function parseWordXmlParagraphRuns(pXml: string): {
+interface WordDocxStyleDef {
+  bold?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+  color?: string;
+  headingLevel?: 1 | 2 | 3 | 4;
+}
+
+function parseWordStylesXml(stylesXml: string): Map<string, WordDocxStyleDef> {
+  const map = new Map<string, WordDocxStyleDef>();
+  for (const styleEl of extractXmlElements(stylesXml, 'w:style')) {
+    const styleId = readXmlAttr(styleEl.attrs, 'w:styleId');
+    if (!styleId) continue;
+    const pPr = extractXmlElements(styleEl.inner, 'w:pPr')[0]?.inner || '';
+    const rPr = extractXmlElements(styleEl.inner, 'w:rPr')[0]?.inner || '';
+    const outlineMatch = pPr.match(/<w:outlineLvl\b([^>]*)/)?.[1];
+    const outlineVal = outlineMatch ? parseInt(readXmlAttr(outlineMatch, 'w:val') || '', 10) : NaN;
+    const headingLevel =
+      Number.isFinite(outlineVal) && outlineVal >= 0 && outlineVal <= 3
+        ? ((outlineVal + 1) as 1 | 2 | 3 | 4)
+        : undefined;
+    const isFlagOn = (tag: string): boolean => {
+      const m = rPr.match(new RegExp(`<${tag}\\b([^>]*)`));
+      if (!m) return false;
+      const v = readXmlAttr(m[1], 'w:val')?.toLowerCase();
+      return v !== '0' && v !== 'false' && v !== 'none';
+    };
+    const colorAttrs = rPr.match(/<w:color\b([^>]*)/)?.[1] || '';
+    map.set(styleId, {
+      bold: isFlagOn('w:b') || undefined,
+      italic: isFlagOn('w:i') || undefined,
+      strike: isFlagOn('w:strike') || isFlagOn('w:dstrike') || undefined,
+      color: mapDocxColorToken(readXmlAttr(colorAttrs, 'w:val')),
+      headingLevel,
+    });
+  }
+  return map;
+}
+
+function parseWordNumberingXml(numberingXml: string): Map<string, boolean> {
+  // Maps w:numId -> true if bullet list, false if decimal/numbered list.
+  const abstractBulletMap = new Map<string, boolean>();
+  for (const abs of extractXmlElements(numberingXml, 'w:abstractNum')) {
+    const absId = readXmlAttr(abs.attrs, 'w:abstractNumId');
+    if (!absId) continue;
+    const lvl0 = extractXmlElements(abs.inner, 'w:lvl')[0]?.inner || abs.inner;
+    const numFmt = lvl0.match(/<w:numFmt\b([^>]*)/)?.[1];
+    const fmtVal = numFmt ? readXmlAttr(numFmt, 'w:val')?.toLowerCase() : '';
+    abstractBulletMap.set(absId, fmtVal === 'bullet');
+  }
+  const numBulletMap = new Map<string, boolean>();
+  for (const numEl of extractXmlElements(numberingXml, 'w:num')) {
+    const numId = readXmlAttr(numEl.attrs, 'w:numId');
+    const absRef = numEl.inner.match(/<w:abstractNumId\b([^>]*)/)?.[1];
+    const absId = absRef ? readXmlAttr(absRef, 'w:val') : undefined;
+    if (numId && absId && abstractBulletMap.has(absId)) {
+      numBulletMap.set(numId, Boolean(abstractBulletMap.get(absId)));
+    }
+  }
+  return numBulletMap;
+}
+
+function parseWordXmlParagraphRuns(
+  pXml: string,
+  stylesMap: Map<string, WordDocxStyleDef> = new Map()
+): {
   runs: WordInlineRun[];
   styleId?: string;
+  align?: 'left' | 'center' | 'right';
   isRule: boolean;
   isListItem: boolean;
+  numId?: string;
+  ilvl: number;
   imageEmbedIds: string[];
 } {
   const pPr = extractXmlElements(pXml, 'w:pPr')[0]?.inner || '';
   const styleVal = pPr.match(/<w:pStyle\b([^>]*)/)?.[1];
   const styleId = styleVal ? readXmlAttr(styleVal, 'w:val') : undefined;
-  const isListItem = /<w:numPr\b/.test(pPr);
+  const styleDef = styleId ? stylesMap.get(styleId) : undefined;
+  const jcMatch = pPr.match(/<w:jc\b([^>]*)/)?.[1];
+  const jcVal = jcMatch ? readXmlAttr(jcMatch, 'w:val')?.toLowerCase() : undefined;
+  const align: 'left' | 'center' | 'right' | undefined =
+    jcVal === 'center' ? 'center' : jcVal === 'right' || jcVal === 'end' ? 'right' : undefined;
+
+  const numPr = extractXmlElements(pPr, 'w:numPr')[0]?.inner || '';
+  const isListItem = Boolean(numPr);
+  const numIdAttr = numPr.match(/<w:numId\b([^>]*)/)?.[1];
+  const numId = numIdAttr ? readXmlAttr(numIdAttr, 'w:val') : undefined;
+  const ilvlAttr = numPr.match(/<w:ilvl\b([^>]*)/)?.[1];
+  const ilvl = Math.max(0, Math.min(4, parseInt((ilvlAttr ? readXmlAttr(ilvlAttr, 'w:val') : '0') || '0', 10) || 0));
+
   const pBdr = extractXmlElements(pPr, 'w:pBdr')[0]?.inner || '';
   const hasBottomRule = /<w:bottom\b/.test(pBdr);
 
@@ -501,19 +609,20 @@ function parseWordXmlParagraphRuns(pXml: string): {
   const runEls = extractXmlElements(pXml, 'w:r');
   for (const rEl of runEls) {
     const rPr = extractXmlElements(rEl.inner, 'w:rPr')[0]?.inner || '';
-    const isFlagOn = (tag: string): boolean => {
+    const isFlagOn = (tag: string, fallback = false): boolean => {
       const m = rPr.match(new RegExp(`<${tag}\\b([^>]*)`));
-      if (!m) return false;
+      if (!m) return fallback;
       const v = readXmlAttr(m[1], 'w:val')?.toLowerCase();
       return v !== '0' && v !== 'false' && v !== 'none';
     };
     const colorAttrs = rPr.match(/<w:color\b([^>]*)/)?.[1] || '';
     const highlightAttrs = rPr.match(/<w:highlight\b([^>]*)/)?.[1] || '';
     const shdAttrs = rPr.match(/<w:shd\b([^>]*)/)?.[1] || '';
-    const bold = isFlagOn('w:b');
-    const italic = isFlagOn('w:i');
+    const bold = isFlagOn('w:b', Boolean(styleDef?.bold));
+    const italic = isFlagOn('w:i', Boolean(styleDef?.italic));
     const underline = isFlagOn('w:u');
-    const color = mapDocxColorToken(readXmlAttr(colorAttrs, 'w:val'));
+    const strike = isFlagOn('w:strike') || isFlagOn('w:dstrike', Boolean(styleDef?.strike));
+    const color = mapDocxColorToken(readXmlAttr(colorAttrs, 'w:val')) ?? styleDef?.color;
     const highlight =
       mapDocxColorToken(readXmlAttr(highlightAttrs, 'w:val'), true) ??
       mapDocxColorToken(readXmlAttr(shdAttrs, 'w:fill'));
@@ -528,7 +637,7 @@ function parseWordXmlParagraphRuns(pXml: string): {
     }
     const piece = textTokens.join('');
     if (piece) {
-      runs.push({ text: piece, bold, italic, underline, color, highlight });
+      runs.push({ text: piece, bold, italic, underline, strike, color, highlight });
     }
   }
 
@@ -537,8 +646,11 @@ function parseWordXmlParagraphRuns(pXml: string): {
   return {
     runs: merged,
     styleId,
+    align,
     isRule: !plain && hasBottomRule,
     isListItem,
+    numId,
+    ilvl,
     imageEmbedIds,
   };
 }
@@ -559,14 +671,16 @@ function parseBorderSpec(xml: string): { color?: string; widthPt?: number } {
 
 export function parseWordXmlToBlocks(
   documentXml: string,
-  mediaByRelId: Map<string, string> = new Map()
+  mediaByRelId: Map<string, string> = new Map(),
+  stylesMap: Map<string, WordDocxStyleDef> = new Map(),
+  numBulletMap: Map<string, boolean> = new Map()
 ): WordBlock[] {
   const body = extractXmlElements(documentXml, 'w:body')[0]?.inner || documentXml;
   const blocks: WordBlock[] = [];
 
   // Walk top-level w:p and w:tbl elements in document order.
   const topRe = /<w:(p|tbl)(?:\s[^>]*)?(?:\/>|>)/g;
-  let listIdx = 1;
+  const numCounters = new Map<string, number>();
   let cursor = 0;
 
   while (cursor < body.length) {
@@ -604,35 +718,65 @@ export function parseWordXmlToBlocks(
     cursor = Math.max(startIdx + 1, closeEnd);
 
     if (kind === 'p') {
-      const p = parseWordXmlParagraphRuns(elementInner);
+      const p = parseWordXmlParagraphRuns(elementInner, stylesMap);
       if (p.isRule) {
         blocks.push({ type: 'rule' });
-        listIdx = 1;
+        numCounters.clear();
         continue;
       }
       const joined = p.runs.map((r) => r.text).join('').trim();
       if (joined) {
+        const styleDef = p.styleId ? stylesMap.get(p.styleId) : undefined;
         const headingMatch = p.styleId?.match(/^(?:Heading|Titre|Title)(\d?)$/i);
-        if (headingMatch) {
-          const lvlNum = headingMatch[1] ? parseInt(headingMatch[1], 10) : 1;
-          const level = Math.max(1, Math.min(4, lvlNum)) as 1 | 2 | 3 | 4;
-          blocks.push({ type: 'heading', level, text: joined, runs: p.runs });
-          listIdx = 1;
+        const headingLevel =
+          styleDef?.headingLevel ??
+          (headingMatch
+            ? (Math.max(1, Math.min(4, headingMatch[1] ? parseInt(headingMatch[1], 10) : 1)) as 1 | 2 | 3 | 4)
+            : undefined);
+        if (headingLevel) {
+          blocks.push({
+            type: 'heading',
+            level: headingLevel,
+            text: joined,
+            runs: p.runs,
+            ...(p.align ? { align: p.align } : {}),
+          });
+          numCounters.clear();
         } else if (p.isListItem) {
-          blocks.push({ type: 'list-item', marker: `${listIdx++}.`, runs: p.runs });
+          const isBulletList = p.numId ? Boolean(numBulletMap.get(p.numId)) : false;
+          const indentPrefix = p.ilvl > 0 ? '  '.repeat(p.ilvl) : '';
+          let marker: string;
+          if (isBulletList) {
+            marker = `${indentPrefix}*`;
+          } else {
+            const key = `${p.numId || 'default'}:${p.ilvl}`;
+            const nextNum = (numCounters.get(key) ?? 0) + 1;
+            numCounters.set(key, nextNum);
+            marker = `${indentPrefix}${nextNum}.`;
+          }
+          blocks.push({ type: 'list-item', marker, runs: p.runs });
         } else {
-          blocks.push({ type: 'paragraph', runs: p.runs });
-          listIdx = 1;
+          blocks.push({
+            type: 'paragraph',
+            runs: p.runs,
+            ...(p.align ? { align: p.align } : {}),
+          });
+          numCounters.clear();
         }
       }
       for (const relId of p.imageEmbedIds) {
         const dataUrl = mediaByRelId.get(relId);
         if (dataUrl && isSafeDataImageUrl(dataUrl)) {
-          blocks.push({ type: 'image', dataUrl, alt: '' });
+          blocks.push({
+            type: 'image',
+            dataUrl,
+            alt: '',
+            ...(p.align ? { align: p.align } : {}),
+          });
         }
       }
     } else if (kind === 'tbl') {
-      listIdx = 1;
+      numCounters.clear();
       const tblPr = extractXmlElements(elementInner, 'w:tblPr')[0]?.inner || '';
       const defaultBorder = parseBorderSpec(extractXmlElements(tblPr, 'w:tblBorders')[0]?.inner || '');
 
@@ -663,7 +807,7 @@ export function parseWordXmlToBlocks(
           const cellParas = extractXmlElements(tcEl.inner, 'w:p');
           const allRuns: WordInlineRun[] = [];
           cellParas.forEach((cp, cpIdx) => {
-            const parsed = parseWordXmlParagraphRuns(cp.inner);
+            const parsed = parseWordXmlParagraphRuns(cp.inner, stylesMap);
             if (cpIdx > 0 && parsed.runs.length > 0 && allRuns.length > 0) {
               allRuns.push({ text: '\n' });
             }
@@ -719,9 +863,11 @@ export function parseWordXmlToBlocks(
 }
 
 function uint8ToBase64(bytes: Uint8Array): string {
-  let bin = '';
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
+  }
+  return btoa(chunks.join(''));
 }
 
 export async function parseDocxFile(file: File): Promise<ParsedWordDocument> {
@@ -766,7 +912,13 @@ export async function parseDocxFile(file: File): Promise<ParsedWordDocument> {
       const zip = await loadAsync(arrayBuffer);
       const docXmlFile = zip.file('word/document.xml');
       if (docXmlFile) {
-        const docXml = (await docXmlFile.async('string')) as string;
+        const [docXml, stylesXml, numberingXml] = await Promise.all([
+          docXmlFile.async('string') as Promise<string>,
+          zip.file('word/styles.xml')?.async('string') as Promise<string> | undefined,
+          zip.file('word/numbering.xml')?.async('string') as Promise<string> | undefined,
+        ]);
+        const stylesMap = stylesXml ? parseWordStylesXml(stylesXml) : new Map<string, WordDocxStyleDef>();
+        const numBulletMap = numberingXml ? parseWordNumberingXml(numberingXml) : new Map<string, boolean>();
         const mediaMap = new Map<string, string>();
         const relsFile = zip.file('word/_rels/document.xml.rels');
         if (relsFile) {
@@ -797,7 +949,7 @@ export async function parseDocxFile(file: File): Promise<ParsedWordDocument> {
             }
           }
         }
-        xmlBlocks = parseWordXmlToBlocks(docXml, mediaMap);
+        xmlBlocks = parseWordXmlToBlocks(docXml, mediaMap, stylesMap, numBulletMap);
       }
     }
   } catch {
@@ -808,7 +960,7 @@ export async function parseDocxFile(file: File): Promise<ParsedWordDocument> {
   if (typeof DOMParser === 'undefined' || htmlBlocks.length === 0) {
     blocks = xmlBlocks.length > 0 ? xmlBlocks : htmlBlocks;
   } else if (xmlBlocks.length > 0) {
-    // Enrich Mammoth blocks with XML run colors/highlights/underlines and rich table cell metadata.
+    // Enrich Mammoth blocks with XML run colors/highlights/underlines/strike/align and rich table cell metadata.
     const xmlTextBlocks = xmlBlocks.filter((b) => b.type === 'heading' || b.type === 'paragraph' || b.type === 'list-item');
     const xmlTables = xmlBlocks.filter((b): b is Extract<WordBlock, { type: 'table' }> => b.type === 'table');
     let xmlTextCursor = 0;
@@ -828,15 +980,39 @@ export async function parseDocxFile(file: File): Promise<ParsedWordDocument> {
         const hbPlain = normalizeCmp(
           hb.type === 'heading' ? hb.text : hb.runs.map((r) => r.text).join('')
         );
-        for (let scan = xmlTextCursor; scan < Math.min(xmlTextBlocks.length, xmlTextCursor + 5); scan++) {
+        const matchLimit = Math.min(xmlTextBlocks.length, xmlTextCursor + 6);
+        let matchedIdx = -1;
+        for (let scan = xmlTextCursor; scan < matchLimit; scan++) {
           const xb = xmlTextBlocks[scan];
           const xbRuns = xb.type === 'heading' ? xb.runs || [{ text: xb.text, bold: true }] : xb.type === 'paragraph' || xb.type === 'list-item' ? xb.runs : [];
           const xbPlain = normalizeCmp(xbRuns.map((r) => r.text).join(''));
-          if (xbPlain && (xbPlain === hbPlain || xbPlain.includes(hbPlain) || hbPlain.includes(xbPlain))) {
-            xmlTextCursor = scan + 1;
-            if (hb.type === 'heading') return { ...hb, runs: xbRuns };
-            return { ...hb, runs: xbRuns };
+          if (xbPlain && xbPlain === hbPlain) {
+            matchedIdx = scan;
+            break;
           }
+        }
+        if (matchedIdx < 0 && hbPlain.length >= 6) {
+          for (let scan = xmlTextCursor; scan < matchLimit; scan++) {
+            const xb = xmlTextBlocks[scan];
+            const xbRuns = xb.type === 'heading' ? xb.runs || [{ text: xb.text, bold: true }] : xb.type === 'paragraph' || xb.type === 'list-item' ? xb.runs : [];
+            const xbPlain = normalizeCmp(xbRuns.map((r) => r.text).join(''));
+            if (xbPlain.length >= 6 && (xbPlain.includes(hbPlain) || hbPlain.includes(xbPlain))) {
+              matchedIdx = scan;
+              break;
+            }
+          }
+        }
+        if (matchedIdx >= 0) {
+          const xb = xmlTextBlocks[matchedIdx];
+          const xbRuns = xb.type === 'heading' ? xb.runs || [{ text: xb.text, bold: true }] : xb.type === 'paragraph' || xb.type === 'list-item' ? xb.runs : [];
+          xmlTextCursor = matchedIdx + 1;
+          if (hb.type === 'heading') {
+            return { ...hb, runs: xbRuns, ...(xb.type !== 'list-item' && xb.align ? { align: xb.align } : {}) };
+          }
+          if (hb.type === 'paragraph') {
+            return { ...hb, runs: xbRuns, ...(xb.type !== 'list-item' && xb.align ? { align: xb.align } : {}) };
+          }
+          return { ...hb, runs: xbRuns };
         }
       }
       return hb;
@@ -989,6 +1165,7 @@ interface StyledFragment {
   segments: PdfFontSegment[];
   width: number;
   underline?: boolean;
+  strike?: boolean;
   colorRgb: ReturnType<typeof rgb>;
   highlightRgb?: ReturnType<typeof rgb>;
   isSpace: boolean;
@@ -1043,6 +1220,7 @@ function wrapStyledRunsToLines(
           segments: segs,
           width,
           underline: run.underline,
+          strike: run.strike,
           colorRgb,
           highlightRgb,
           isSpace,
@@ -1155,6 +1333,14 @@ function drawStyledFragmentLine(
       page.drawLine({
         start: { x: cursorX, y: baselineY - Math.max(1.2, fontSize * 0.12) },
         end: { x: cursorX + frag.width, y: baselineY - Math.max(1.2, fontSize * 0.12) },
+        thickness: Math.max(0.6, fontSize * 0.065),
+        color: frag.colorRgb,
+      });
+    }
+    if (frag.strike && !frag.isSpace) {
+      page.drawLine({
+        start: { x: cursorX, y: baselineY + fontSize * 0.28 },
+        end: { x: cursorX + frag.width, y: baselineY + fontSize * 0.28 },
         thickness: Math.max(0.6, fontSize * 0.065),
         color: frag.colorRgb,
       });
@@ -1296,7 +1482,14 @@ export async function renderWordBlocksToPdf(
       cursorY -= block.level === 1 ? 8 : 6;
       for (const line of wrapped.lines) {
         ensureSpace(lineHeight);
-        drawStyledFragmentLine(page, line, marginPt, cursorY - size, size);
+        const lineW = line.reduce((s, f) => s + f.width, 0);
+        const lineX =
+          block.align === 'center'
+            ? marginPt + Math.max(0, (contentWidth - lineW) / 2)
+            : block.align === 'right'
+              ? marginPt + Math.max(0, contentWidth - lineW)
+              : marginPt;
+        drawStyledFragmentLine(page, line, lineX, cursorY - size, size);
         cursorY -= lineHeight;
       }
       cursorY -= 6;
@@ -1350,7 +1543,15 @@ export async function renderWordBlocksToPdf(
           });
         }
         if (wrapped.lines[li].length > 0) {
-          drawStyledFragmentLine(page, wrapped.lines[li], marginPt + indentX, cursorY - baseSize, baseSize);
+          const lineW = wrapped.lines[li].reduce((s, f) => s + f.width, 0);
+          const blockAlign = block.type === 'paragraph' ? block.align : undefined;
+          const lineX =
+            blockAlign === 'center'
+              ? marginPt + indentX + Math.max(0, (availWidth - lineW) / 2)
+              : blockAlign === 'right'
+                ? marginPt + indentX + Math.max(0, availWidth - lineW)
+                : marginPt + indentX;
+          drawStyledFragmentLine(page, wrapped.lines[li], lineX, cursorY - baseSize, baseSize);
         }
         cursorY -= lineHeight;
       }
@@ -1494,8 +1695,14 @@ export async function renderWordBlocksToPdf(
       const drawW = embedded.width * scale;
       const drawH = embedded.height * scale;
       ensureSpace(drawH + 8);
+      const imgX =
+        block.align === 'center'
+          ? marginPt + Math.max(0, (contentWidth - drawW) / 2)
+          : block.align === 'right'
+            ? marginPt + Math.max(0, contentWidth - drawW)
+            : marginPt;
       page.drawImage(embedded, {
-        x: marginPt,
+        x: imgX,
         y: cursorY - drawH,
         width: drawW,
         height: drawH,

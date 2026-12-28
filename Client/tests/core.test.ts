@@ -1099,6 +1099,18 @@ test('pdfToWord extracts colors, links, table merges/fills, dividers, images, an
   const linkedSpan = contactPara.spans.find((s) => s.linkUrl === 'mailto:rajp@example.com');
   assert.ok(linkedSpan && linkedSpan.text === 'rajp@example.com', 'Gap space before link must remain outside linked span');
 
+  // Verify black, non-underlined PDF links export explicit color="000000" and u="none" inside <w:hyperlink>
+  // so Word/Docs do not override them back to default blue underlined style.
+  const blackLinkBlob = await buildDocxBlobFromPages(
+    [{ pageNum: 1, blocks: [contactPara], rawText: contactPara.text, wordCount: 2 }],
+    { title: 'Black Link Export', detectHeadings: false, includePageBreaks: false }
+  );
+  const blackLinkZip = await JSZip.loadAsync(await blackLinkBlob.arrayBuffer());
+  const blackLinkXml = await blackLinkZip.file('word/document.xml')!.async('string');
+  assert.ok(blackLinkXml.includes('w:hyperlink'), 'Black link must keep w:hyperlink');
+  assert.ok(blackLinkXml.includes('w:color w:val="000000"'), 'Black link must emit explicit black color');
+  assert.ok(blackLinkXml.includes('w:u w:val="none"'), 'Non-underlined link must emit explicit w:u val="none"');
+
   const tightTable = denseBlocks.find((b) => b.type === 'table');
   assert.ok(tightTable && tightTable.type === 'table');
   assert.equal(tightTable.rows[0][0], 'Armenian (Eastern and Western)');
@@ -1170,26 +1182,126 @@ test('pdfToWord extracts colors, links, table merges/fills, dividers, images, an
   assert.equal(addOnsTbl.rows[0].length, 3, 'Must stay 3 columns without phantom column');
   assert.equal(addOnsTbl.cells[2][1].colspan, 2);
   assert.equal(addOnsTbl.cells[2][1].align, 'center');
+
+  // Verify strikethrough rules, inline highlights, side-by-side link precision (no '|' bleed),
+  // right-aligned signatures, and nested sub-bullets export cleanly to .docx.
+  const richEdgeGraphics = extractPdfOpListGraphics(
+    {
+      fnArray: [
+        opsTable.constructPath, // strikethrough line at y = y0 + 3.5 for 10pt text
+        opsTable.setFillRGBColor,
+        opsTable.constructPath, // compact yellow inline highlight behind 'Sale'
+      ],
+      argsArray: [
+        [20, [[0, 50, 743.5, 1, 88, 743.5]]],
+        ['#FEF08A'],
+        [22, [[0, 96, 738, 1, 96, 752, 1, 132, 752, 1, 132, 738, 4]]],
+      ],
+    },
+    opsTable
+  );
+  const richEdgeBlocks = buildPdfWordBlocksFromItems(
+    [
+      { str: '$100', transform: [10, 0, 0, 10, 50, 740], width: 38, fontName: 'g_reg' },
+      { str: 'Sale', transform: [10, 0, 0, 10, 100, 740], width: 28, fontName: 'g_bold' },
+      { str: 'Live', transform: [10, 0, 0, 10, 420, 710], width: 24, fontName: 'g_bold' },
+      { str: '|', transform: [10, 0, 0, 10, 446, 710], width: 4, fontName: 'g_reg' },
+      { str: 'GitHub', transform: [10, 0, 0, 10, 452, 710], width: 36, fontName: 'g_bold' },
+      { str: '• Main bullet item text', transform: [10, 0, 0, 10, 50, 680], width: 200, fontName: 'g_reg' },
+      { str: '• Nested sub-bullet detail', transform: [10, 0, 0, 10, 72, 664], width: 160, fontName: 'g_reg' },
+      { str: 'Signed by Owner', transform: [10, 0, 0, 10, 405, 620], width: 85, fontName: 'g_reg' },
+    ],
+    { g_bold: { fontFamily: 'Helvetica-Bold' }, g_reg: { fontFamily: 'Helvetica' } },
+    undefined,
+    {
+      graphics: richEdgeGraphics,
+      links: [
+        { url: 'https://live.example.com', rect: [418, 706, 446, 722] },
+        { url: 'https://github.com/org/repo', rect: [450, 706, 490, 722] },
+      ],
+    }
+  );
+  const strikePara = richEdgeBlocks.find((b) => b.type === 'paragraph' && b.text.includes('$100'));
+  assert.ok(strikePara && strikePara.type === 'paragraph');
+  assert.equal(strikePara.spans.find((s) => s.text.includes('$100'))?.strike, true);
+  assert.equal(strikePara.spans.find((s) => s.text.includes('Sale'))?.highlight, '#FEF08A');
+  assert.ok(!richEdgeBlocks.some((b) => b.type === 'divider'), 'Strikethrough must not leak as <hr>');
+
+  const multiLinkPara = richEdgeBlocks.find((b) => b.type === 'paragraph' && b.text.includes('GitHub'));
+  assert.ok(multiLinkPara && multiLinkPara.type === 'paragraph');
+  const pipeSpan = multiLinkPara.spans.find((s) => s.text.trim() === '|');
+  assert.ok(!pipeSpan?.linkUrl, 'Separator pipe between side-by-side links must stay unlinked');
+  assert.equal(multiLinkPara.spans.find((s) => s.text.includes('Live'))?.linkUrl, 'https://live.example.com');
+  assert.equal(multiLinkPara.spans.find((s) => s.text.includes('GitHub'))?.linkUrl, 'https://github.com/org/repo');
+
+  const listBlocks = richEdgeBlocks.filter((b) => b.type === 'list-item');
+  assert.equal(listBlocks.length, 2);
+  if (listBlocks[1].type === 'list-item') assert.equal(listBlocks[1].level, 1);
+
+  const rightSig = richEdgeBlocks.find((b) => b.type === 'paragraph' && b.text.includes('Signed by Owner'));
+  assert.ok(rightSig && rightSig.type === 'paragraph');
+  assert.equal(rightSig.align, 'right');
+
+  const richEdgeDocx = await buildDocxBlobFromPages(
+    [{ pageNum: 1, blocks: richEdgeBlocks, rawText: 'edge cases', wordCount: 15 }],
+    { title: 'Edge Cases', detectHeadings: true, includePageBreaks: false }
+  );
+  const richEdgeZip = await JSZip.loadAsync(await richEdgeDocx.arrayBuffer());
+  const richEdgeXml = await richEdgeZip.file('word/document.xml')!.async('string');
+  assert.ok(richEdgeXml.includes('<w:strike/>'), 'DOCX must emit <w:strike/>');
+  assert.ok(richEdgeXml.includes('FEF08A'), 'DOCX must emit inline highlight shading');
+  assert.ok(richEdgeXml.includes('w:val="right"'), 'DOCX must emit right alignment');
 });
 
 test('wordToPdf preserves colors, highlights, underlines, table merges/shading/borders, and native arrows', async () => {
   const docx = await import('docx');
-  const { BorderStyle, Document, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, UnderlineType, WidthType } = docx;
+  const {
+    AlignmentType,
+    BorderStyle,
+    Document,
+    Packer,
+    Paragraph,
+    ShadingType,
+    Table,
+    TableCell,
+    TableRow,
+    TextRun,
+    UnderlineType,
+    WidthType,
+  } = docx;
 
   const doc = new Document({
+    numbering: {
+      config: [
+        {
+          reference: 'num-test',
+          levels: [{ level: 0, format: docx.LevelFormat.DECIMAL, text: '%1.' }],
+        },
+      ],
+    },
     sections: [
       {
         children: [
           new Paragraph({
+            alignment: AlignmentType.RIGHT,
             children: [
               new TextRun({
                 text: 'Alert A → B',
                 color: 'DC2626',
                 highlight: 'yellow',
                 underline: { type: UnderlineType.SINGLE },
+                strike: true,
                 bold: true,
               }),
             ],
+          }),
+          new Paragraph({
+            bullet: { level: 0 },
+            children: [new TextRun('Bullet item one')],
+          }),
+          new Paragraph({
+            numbering: { reference: 'num-test', level: 0 },
+            children: [new TextRun('Numbered step one')],
           }),
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
@@ -1234,15 +1346,22 @@ test('wordToPdf preserves colors, highlights, underlines, table merges/shading/b
   const p0 = parsed.blocks[0];
   assert.equal(p0.type, 'paragraph');
   if (p0.type === 'paragraph') {
+    assert.equal(p0.align, 'right');
     assert.equal(p0.runs[0].color, '#DC2626');
     assert.equal(p0.runs[0].highlight, '#FEF08A');
     assert.equal(p0.runs[0].underline, true);
+    assert.equal(p0.runs[0].strike, true);
     assert.ok(p0.runs[0].text.includes('→'), 'Arrow glyph should stay intact');
   }
 
-  const tbl = parsed.blocks[1];
-  assert.equal(tbl.type, 'table');
-  if (tbl.type === 'table' && tbl.cells) {
+  const bulletItem = parsed.blocks.find((b) => b.type === 'list-item' && b.runs.some((r) => r.text.includes('Bullet')));
+  const numberedItem = parsed.blocks.find((b) => b.type === 'list-item' && b.runs.some((r) => r.text.includes('Numbered')));
+  assert.ok(bulletItem && bulletItem.type === 'list-item' && bulletItem.marker === '*');
+  assert.ok(numberedItem && numberedItem.type === 'list-item' && numberedItem.marker === '1.');
+
+  const tbl = parsed.blocks.find((b) => b.type === 'table');
+  assert.ok(tbl && tbl.type === 'table' && tbl.cells);
+  if (tbl && tbl.type === 'table' && tbl.cells) {
     assert.equal(tbl.cells[0][0].colspan, 2);
     assert.equal(tbl.cells[0][0].fillColor, '#E8F0FE');
     assert.equal(tbl.cells[0][0].borderColor, '#1D4ED8');
