@@ -1,10 +1,15 @@
 import { useState } from 'react';
-import { Repeat } from 'lucide-react';
+import { AlertTriangle, Repeat } from 'lucide-react';
 import { fetchFile } from '@ffmpeg/util';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { getFFmpeg } from '@/lib/ffmpegClient';
-import { getVideoCodecArgs, VIDEO_FORMAT_META, type VideoOutputFormat } from '@/lib/videoUtils';
+import {
+  buildBoomerangFilterComplex,
+  getVideoCodecArgs,
+  VIDEO_FORMAT_META,
+  type VideoOutputFormat,
+} from '@/lib/videoUtils';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
-import { EstimatePanel } from './ToolWorkspaceShell';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 
 type ClipEffectMode = 'loop' | 'boomerang' | 'reverse';
@@ -69,7 +74,7 @@ async function runReverseOrBoomerang({
   const tempFiles: string[] = [inputName, outputName, listName];
 
   const duration = Math.max(0.1, meta.duration || 1);
-  let audioEnabled = mode === 'reverse' && includeAudio;
+  let audioEnabled = includeAudio;
 
   try {
     setStatus('Loading clip into browser workspace...');
@@ -109,10 +114,11 @@ async function runReverseOrBoomerang({
               '-i',
               inputName,
               '-filter_complex',
-              `[0:v]${vfBase},split[v0][v1];[v1]reverse[vr];[v0][vr]concat=n=2:v=1:a=0[vout]`,
+              buildBoomerangFilterComplex(audioEnabled),
               '-map',
               '[vout]',
-              ...buildSafeEncodeArgs(outputFormat, false),
+              ...(audioEnabled ? ['-map', '[aout]'] : []),
+              ...buildSafeEncodeArgs(outputFormat, audioEnabled),
               ...(outputFormat === 'mp4' ? ['-movflags', '+faststart'] : []),
               outputName,
             ]
@@ -128,23 +134,38 @@ async function runReverseOrBoomerang({
             ];
 
       try {
-        await execChecked(args, 'Reverse encode');
+        await execChecked(args, mode === 'boomerang' ? 'Boomerang encode' : 'Reverse encode');
       } catch (err) {
         // Fallback cleanly without audio if clip has no audio stream or audio codec errors
-        if (mode === 'reverse' && audioEnabled) {
-          setStatus('Retrying reverse cleanly without audio track...');
-          await execChecked(
-            [
-              '-i',
-              inputName,
-              '-vf',
-              `${vfBase},reverse`,
-              ...buildSafeEncodeArgs(outputFormat, false),
-              ...(outputFormat === 'mp4' ? ['-movflags', '+faststart'] : []),
-              outputName,
-            ],
-            'Silent reverse encode'
+        if (audioEnabled) {
+          setStatus(
+            mode === 'boomerang'
+              ? 'Retrying boomerang cleanly without audio track...'
+              : 'Retrying reverse cleanly without audio track...'
           );
+          const fallbackArgs =
+            mode === 'boomerang'
+              ? [
+                  '-i',
+                  inputName,
+                  '-filter_complex',
+                  buildBoomerangFilterComplex(false),
+                  '-map',
+                  '[vout]',
+                  ...buildSafeEncodeArgs(outputFormat, false),
+                  ...(outputFormat === 'mp4' ? ['-movflags', '+faststart'] : []),
+                  outputName,
+                ]
+              : [
+                  '-i',
+                  inputName,
+                  '-vf',
+                  `${vfBase},reverse`,
+                  ...buildSafeEncodeArgs(outputFormat, false),
+                  ...(outputFormat === 'mp4' ? ['-movflags', '+faststart'] : []),
+                  outputName,
+                ];
+          await execChecked(fallbackArgs, 'Silent encode');
         } else {
           throw err;
         }
@@ -168,21 +189,34 @@ async function runReverseOrBoomerang({
           const segName = `vlr_fwd_${i}_${ts}.${outMeta.ext}`;
           tempFiles.push(segName);
           setStatus(`Encoding forward segment ${i + 1}/${ranges.length}...`);
-          await execChecked(
-            [
-              '-ss',
-              String(start),
-              '-t',
-              String(dur),
-              '-i',
-              inputName,
-              '-vf',
-              `${vfBase},setpts=PTS-STARTPTS`,
-              ...buildSafeEncodeArgs(outputFormat, false),
-              segName,
-            ],
-            `Forward segment ${i + 1}`
-          );
+          const runFwd = async (withAud: boolean) =>
+            execChecked(
+              [
+                '-ss',
+                String(start),
+                '-t',
+                String(dur),
+                '-i',
+                inputName,
+                '-vf',
+                `${vfBase},setpts=PTS-STARTPTS`,
+                ...(withAud ? ['-af', 'aresample=44100,asetpts=PTS-STARTPTS'] : []),
+                ...buildSafeEncodeArgs(outputFormat, withAud),
+                segName,
+              ],
+              `Forward segment ${i + 1}`
+            );
+
+          try {
+            await runFwd(audioEnabled);
+          } catch (err) {
+            if (audioEnabled && i === 0) {
+              audioEnabled = false;
+              await runFwd(false);
+            } else {
+              throw err;
+            }
+          }
           concatEntries.push(`file '${segName}'`);
           doneSteps += 1;
           setProgress(10 + Math.round((doneSteps / totalSteps) * 78));
@@ -317,7 +351,7 @@ const VideoLoopReverseTool = () => {
         const needsFrameBuffer = mode === 'reverse' || mode === 'boomerang';
 
         return (
-          <div className="space-y-4 p-4 rounded-md bg-background border border-border">
+          <div className="space-y-4 pt-3 border-t border-border">
             <div className="space-y-1.5">
               <span className="text-xs font-mono text-muted-foreground block">Effect mode</span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -335,7 +369,7 @@ const VideoLoopReverseTool = () => {
                     className={`min-h-[44px] text-left px-3 py-2 text-xs font-mono rounded border transition-colors ${
                       mode === opt.id
                         ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                        : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                        : 'bg-background text-muted-foreground border-border hover:text-foreground'
                     }`}
                   >
                     <span className="block font-semibold text-foreground">{opt.label}</span>
@@ -359,10 +393,10 @@ const VideoLoopReverseTool = () => {
                       disabled={processing}
                       aria-pressed={loopCount === n}
                       onClick={() => setLoopCount(n)}
-                      className={`min-h-[38px] text-xs font-mono rounded border transition-colors ${
+                      className={`min-h-[44px] text-xs font-mono rounded border transition-colors ${
                         loopCount === n
                           ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                          : 'bg-card text-muted-foreground border-border hover:text-foreground'
+                          : 'bg-background text-muted-foreground border-border hover:text-foreground'
                       }`}
                     >
                       {n}×
@@ -372,22 +406,47 @@ const VideoLoopReverseTool = () => {
               </div>
             )}
 
-            {mode !== 'boomerang' && (
-              <label className="inline-flex items-center gap-2 text-xs font-mono text-muted-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includeAudio}
-                  disabled={processing}
-                  onChange={(e) => setIncludeAudio(e.target.checked)}
-                  className="w-4 h-4 accent-lime-600"
-                />
-                <span>
-                  {mode === 'reverse'
-                    ? 'Reverse audio track too (uncheck if video has no audio)'
-                    : 'Keep audio track (uncheck for silent loop / missing audio)'}
-                </span>
-              </label>
-            )}
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-2 min-h-[44px] text-xs font-mono text-muted-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeAudio}
+                    disabled={processing}
+                    onChange={(e) => setIncludeAudio(e.target.checked)}
+                    className="w-4 h-4 accent-lime-600"
+                  />
+                  <span>
+                    {mode === 'boomerang'
+                      ? 'Include forward + reversed audio (uncheck for silent bounce)'
+                      : mode === 'reverse'
+                        ? 'Reverse audio track too (uncheck if video has no audio)'
+                        : 'Keep audio track (uncheck for silent loop / missing audio)'}
+                  </span>
+                </label>
+                {mode === 'boomerang' && (
+                  <HelpTooltip
+                    label="About Boomerang audio"
+                    text="Reversing audio doubles memory use during encoding. Uncheck if you want a lighter GIF-style silent bounce."
+                  />
+                )}
+              </div>
+
+              {mode === 'boomerang' && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-start gap-2 text-xs font-medium text-amber-700 dark:text-amber-300"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    {includeAudio
+                      ? 'Boomerang will encode both forward and reversed audio, falling back cleanly to silent video if the clip has no audio track.'
+                      : 'Audio will be removed so the Boomerang clip exports as a silent bounce.'}
+                  </span>
+                </p>
+              )}
+            </div>
 
             {needsFrameBuffer && meta.duration > 6 && (
               <p className="text-[11px] font-mono text-muted-foreground">
@@ -395,14 +454,26 @@ const VideoLoopReverseTool = () => {
               </p>
             )}
 
-            <EstimatePanel
-              items={[
-                { label: 'Mode', value: mode === 'loop' ? `Loop ${loopCount}×` : mode },
-                { label: 'Out duration', value: formatTimeSeconds(expectedDur) },
-                { label: 'Resolution', value: meta.width ? `${meta.width}×${meta.height}` : 'Source' },
-                { label: 'Format', value: outputFormat.toUpperCase() },
-              ]}
-            />
+            <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+              <div>
+                <span className="text-[11px] text-muted-foreground block">Mode</span>
+                <span className="font-semibold text-foreground">{mode === 'loop' ? `Loop ${loopCount}×` : mode}</span>
+              </div>
+              <div>
+                <span className="text-[11px] text-muted-foreground block">Out duration</span>
+                <span className="font-semibold text-foreground">{formatTimeSeconds(expectedDur)}</span>
+              </div>
+              <div>
+                <span className="text-[11px] text-muted-foreground block">Resolution</span>
+                <span className="font-semibold text-foreground">
+                  {meta.width ? `${meta.width}×${meta.height}` : 'Source'}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] text-muted-foreground block">Format</span>
+                <span className="font-semibold text-foreground">{outputFormat.toUpperCase()}</span>
+              </div>
+            </div>
           </div>
         );
       }}

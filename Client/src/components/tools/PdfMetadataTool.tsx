@@ -2,12 +2,17 @@ import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { Check, Copy, Download, Eraser, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
 import { validatePdfFile } from '@/lib/pdfJsLoader';
+import {
+  applyPdfMetadata,
+  EMPTY_PDF_TAGS,
+  type PdfTagsState,
+} from '@/lib/pdfMetadataUtils';
 import { useToolJob } from '@/lib/useToolJob';
 import { PdfOutputPreview } from './PdfPreviewBar';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
@@ -17,23 +22,7 @@ import {
   formatBytes,
 } from './ToolWorkspaceShell';
 
-interface PdfTagsState {
-  title: string;
-  author: string;
-  subject: string;
-  keywords: string;
-  creator: string;
-  producer: string;
-}
-
-const EMPTY_TAGS: PdfTagsState = {
-  title: '',
-  author: '',
-  subject: '',
-  keywords: '',
-  creator: '',
-  producer: '',
-};
+const EMPTY_TAGS = EMPTY_PDF_TAGS;
 
 const PdfMetadataTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
@@ -124,42 +113,24 @@ const PdfMetadataTool = () => {
       verifyKind: 'pdf',
       meta: { stripped: clearAll },
       execute: async ({ setStatus, setProgress }) => {
-        setStatus(clearAll ? 'Stripping PDF metadata...' : 'Writing PDF metadata...');
+        setStatus(clearAll ? 'Stripping PDF metadata & XMP...' : 'Writing PDF metadata & syncing XMP...');
         setProgress(25);
-        const { PDFDocument, PDFName } = await import('pdf-lib');
         const bytes = await sourceFile.arrayBuffer();
-        const doc = await PDFDocument.load(bytes, { updateMetadata: false });
-        const infoDict = (doc as unknown as { getInfoDict: () => any }).getInfoDict();
-
+        const res = await applyPdfMetadata(
+          bytes,
+          clearAll ? { mode: 'strip' } : { mode: 'update', tags }
+        );
         if (clearAll) {
-          for (const key of Array.from(infoDict.keys())) {
-            infoDict.delete(key);
-          }
-          doc.catalog.delete(PDFName.of('Metadata'));
           setTags(EMPTY_TAGS);
           setDates({});
         } else {
-          const setOrDelete = (key: string, val: string, setter: (v: string) => void) => {
-            const trimmed = val.trim();
-            if (trimmed) setter(trimmed);
-            else infoDict.delete(PDFName.of(key));
-          };
-          setOrDelete('Title', tags.title, (v) => doc.setTitle(v));
-          setOrDelete('Author', tags.author, (v) => doc.setAuthor(v));
-          setOrDelete('Subject', tags.subject, (v) => doc.setSubject(v));
-          const kw = tags.keywords.trim();
-          if (kw) doc.setKeywords([kw]);
-          else infoDict.delete(PDFName.of('Keywords'));
-          setOrDelete('Creator', tags.creator, (v) => doc.setCreator(v));
-          setOrDelete('Producer', tags.producer, (v) => doc.setProducer(v));
-          // Drop stale XMP XML stream so Info dictionary updates stay authoritative.
-          doc.catalog.delete(PDFName.of('Metadata'));
+          setDates({
+            created: res.createdIso,
+            modified: res.modifiedIso,
+          });
         }
-
-        setProgress(75);
-        const outBytes = await doc.save({ updateFieldAppearances: false });
         setProgress(100);
-        return new Blob([outBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
+        return new Blob([res.bytes.buffer as ArrayBuffer], { type: 'application/pdf' });
       },
     });
   };
@@ -225,7 +196,7 @@ const PdfMetadataTool = () => {
           </div>
 
           {(dates.created || dates.modified) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono text-muted-foreground p-3 rounded-md bg-background border border-border">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono text-muted-foreground pt-2 border-t border-border/60">
               <div className="truncate">
                 <span>Created: </span>
                 <strong className="text-foreground">{dates.created ? dates.created.slice(0, 19).replace('T', ' ') : '—'}</strong>
@@ -237,30 +208,46 @@ const PdfMetadataTool = () => {
             </div>
           )}
 
-          <EstimatePanel
-            items={[
-              { label: 'Pages', value: `${pageCount}` },
-              { label: 'Input size', value: formatBytes(sourceFile.size) },
-              { label: 'Title set', value: tags.title.trim() ? 'Yes' : 'Empty' },
-              { label: 'Mode', value: 'Lossless remux' },
-            ]}
-          />
+          <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Pages</span>
+              <span className="font-semibold text-foreground">{pageCount}</span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Input size</span>
+              <span className="font-semibold text-foreground">{formatBytes(sourceFile.size)}</span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Title set</span>
+              <span className="font-semibold text-foreground">{tags.title.trim() ? 'Yes' : 'Empty'}</span>
+            </div>
+            <div>
+              <span className="text-[11px] text-muted-foreground block">Mode</span>
+              <span className="font-semibold text-foreground">Lossless remux + XMP sync</span>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <Button type="button" variant="outline" onClick={handleCopyJson} className="min-h-[44px]">
               {copiedJson ? <Check className="w-4 h-4 mr-1.5 text-lime-600" /> : <Copy className="w-4 h-4 mr-1.5" />}
               {copiedJson ? 'Copied JSON' : 'Copy JSON Report'}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={job.processing}
-              onClick={() => savePdfWithMetadata(true)}
-              className="min-h-[44px]"
-            >
-              <Eraser className="w-4 h-4 mr-1.5" />
-              Strip All Metadata
-            </Button>
+            <div className="inline-flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={job.processing}
+                onClick={() => savePdfWithMetadata(true)}
+                className="flex-1 min-h-[44px]"
+              >
+                <Eraser className="w-4 h-4 mr-1.5" />
+                Strip All Metadata
+              </Button>
+              <HelpTooltip
+                label="About Strip All Metadata"
+                text="Deletes Title, Author, Subject, Keywords, Creator, Producer, Created/Modified timestamps, and the embedded XMP XML stream."
+              />
+            </div>
             <Button
               type="button"
               disabled={job.processing}

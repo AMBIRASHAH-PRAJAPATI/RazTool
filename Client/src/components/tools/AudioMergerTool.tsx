@@ -531,7 +531,7 @@ const AudioMergerTool = () => {
                     aria-pressed={outputFormat === fmt}
                     disabled={job.processing}
                     onClick={() => setOutputFormat(fmt)}
-                    className={`min-h-[38px] px-2 text-xs font-mono uppercase rounded-sm transition-colors ${
+                    className={`min-h-[44px] px-2 text-xs font-mono uppercase rounded-sm transition-colors ${
                       outputFormat === fmt
                         ? 'bg-primary text-primary-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'
@@ -559,7 +559,7 @@ const AudioMergerTool = () => {
                     aria-pressed={gapSec === sec}
                     disabled={job.processing}
                     onClick={() => setGapSec(sec)}
-                    className={`min-h-[38px] px-2 text-xs font-mono rounded-sm transition-colors ${
+                    className={`min-h-[44px] px-2 text-xs font-mono rounded-sm transition-colors ${
                       gapSec === sec
                         ? 'bg-accent text-accent-foreground font-semibold'
                         : 'text-muted-foreground hover:text-foreground'

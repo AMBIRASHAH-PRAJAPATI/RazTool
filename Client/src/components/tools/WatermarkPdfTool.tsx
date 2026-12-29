@@ -702,7 +702,7 @@ const WatermarkPdfTool = () => {
                             type="button"
                             aria-pressed={cfg.placement === pos.id}
                             onClick={() => selectPlacementPreset(pos.id)}
-                            className={`min-h-[36px] px-2.5 text-[11px] font-mono rounded border transition-colors ${
+                            className={`min-h-[44px] px-2.5 text-[11px] font-mono rounded border transition-colors ${
                               cfg.placement === pos.id
                                 ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
                                 : 'bg-background text-muted-foreground border-border hover:text-foreground'
@@ -1077,20 +1077,24 @@ const WatermarkPdfTool = () => {
                         type="button"
                         aria-label={`Color ${hex}`}
                         onClick={() => commitConfig((prev) => ({ ...prev, colorHex: hex }))}
-                        style={{ backgroundColor: hex }}
-                        className={`w-8 h-8 rounded-full border transition-transform ${
+                        className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border bg-background transition-colors ${
                           cfg.colorHex.toLowerCase() === hex
-                            ? 'border-primary ring-2 ring-primary/50 scale-105'
-                            : 'border-foreground/30'
+                            ? 'border-primary ring-2 ring-primary/40'
+                            : 'border-border hover:border-foreground/40'
                         }`}
-                      />
+                      >
+                        <span
+                          className="w-5 h-5 rounded-full border border-foreground/25"
+                          style={{ backgroundColor: hex }}
+                        />
+                      </button>
                     ))}
                     <input
                       type="color"
                       aria-label="Custom watermark color"
                       value={cfg.colorHex}
                       onChange={(e) => commitConfig((prev) => ({ ...prev, colorHex: e.target.value }))}
-                      className="h-10 w-10 p-0.5 bg-background border border-border rounded cursor-pointer"
+                      className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer"
                     />
                   </div>
                 </div>

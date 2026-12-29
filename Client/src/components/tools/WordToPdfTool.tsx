@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Download, FileText } from 'lucide-react';
+import { AlertTriangle, Download, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
@@ -24,7 +24,6 @@ import {
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -372,11 +371,13 @@ const WordToPdfTool = () => {
           </div>
 
           {parsedDoc.warnings.length > 0 && (
-            <WarningBanner
-              message={`Document notes: ${parsedDoc.warnings[0]}${
-                parsedDoc.warnings.length > 1 ? ` (+${parsedDoc.warnings.length - 1} more)` : ''
-              }`}
-            />
+            <div className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                Document notes: {parsedDoc.warnings[0]}
+                {parsedDoc.warnings.length > 1 ? ` (+${parsedDoc.warnings.length - 1} more)` : ''}
+              </span>
+            </div>
           )}
 
           {job.processing && (
@@ -413,9 +414,12 @@ const WordToPdfTool = () => {
             resetLabel="Convert another document"
           />
           {substitutedChars > 0 && (
-            <WarningBanner
-              message={`${substitutedChars} non-Latin characters or symbols could not fit built-in PDF fonts and were shown as ?.`}
-            />
+            <div className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                {substitutedChars} non-Latin characters or symbols could not fit built-in PDF fonts and were shown as ?.
+              </span>
+            </div>
           )}
           <PdfOutputPreview blob={job.snapshot.blob} label="Converted PDF preview" />
           <div className="flex justify-end">

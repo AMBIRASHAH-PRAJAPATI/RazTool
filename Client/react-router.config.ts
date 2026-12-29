@@ -17,12 +17,18 @@ export default {
     }
 
     const env = loadEnv(process.env.NODE_ENV || 'production', process.cwd(), 'VITE_');
-    const siteUrl = (process.env.VITE_SITE_URL || env.VITE_SITE_URL || 'https://raztool.pages.dev').replace(/\/$/, '');
+    const rawSiteUrl = (process.env.VITE_SITE_URL || env.VITE_SITE_URL || '').trim().replace(/\/$/, '');
+    const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawSiteUrl);
+    const siteUrl = rawSiteUrl && !isLocalOrigin ? rawSiteUrl : 'https://raztool.pages.dev';
+    const lastmod = new Date().toISOString().slice(0, 10);
     const allPaths = getSitemapPaths();
     const urlEntries = allPaths
       .map((p) => {
         const normalized = p.endsWith('/') ? p : `${p}/`;
-        return `  <url><loc>${siteUrl}${normalized}</loc></url>`;
+        const changefreq = normalized === '/' || normalized === '/tools/' ? 'weekly' : 'monthly';
+        const priority =
+          normalized === '/' ? '1.0' : normalized === '/tools/' ? '0.9' : normalized === '/legal/' ? '0.4' : '0.8';
+        return `  <url><loc>${siteUrl}${normalized}</loc><lastmod>${lastmod}</lastmod><changefreq>${changefreq}</changefreq><priority>${priority}</priority></url>`;
       })
       .join('\n');
 

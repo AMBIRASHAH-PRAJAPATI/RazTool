@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Download, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Download, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   downloadBlob,
@@ -9,6 +9,7 @@ import {
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
+  ImageFileHeader,
   MediaDropzone,
   StaleResultNotice,
   ToolErrorBanner,
@@ -34,6 +35,7 @@ function gcd(a: number, b: number): number {
 const ImageMetadataTool = () => {
   const {
     sourceFile,
+    previewUrl,
     error,
     setError,
     isProcessing,
@@ -121,51 +123,60 @@ const ImageMetadataTool = () => {
 
       {sourceFile && report && (
         <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <div className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_auto] items-start gap-3 pb-3 border-b border-border">
-            <div className="min-w-0">
-              <p className="text-sm font-mono font-semibold text-foreground line-clamp-2 break-all" title={report.fileName}>
-                {report.fileName}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {formatBytes(report.fileSizeBytes)} · {report.width}×{report.height} ({report.megapixels} MP)
-              </p>
-            </div>
-            <div className="grid grid-cols-2 sm:flex items-center gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={handleCopyJson} className="min-h-[44px] w-full sm:w-auto min-w-0">
-                {copied ? <Check className="w-3.5 h-3.5 mr-1.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 mr-1.5 shrink-0" />}
-                <span className="truncate">{copied ? 'Copied' : 'Copy JSON'}</span>
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={handleReset} className="min-h-[44px] w-full sm:w-auto min-w-0">
-                <RotateCcw className="w-3.5 h-3.5 mr-1.5 shrink-0" />
-                <span className="truncate">Change file</span>
-              </Button>
-            </div>
-          </div>
+          <ImageFileHeader
+            fileName={report.fileName}
+            metaText={`${formatBytes(report.fileSizeBytes)} · ${report.width}×${report.height} (${report.megapixels} MP)`}
+            onReset={handleReset}
+            accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+            onFileSelected={handleFileSelected}
+          />
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+          {previewUrl && (
+            <div className="flex justify-center bg-secondary/40 rounded-md p-3">
+              <img
+                src={previewUrl}
+                alt={report.fileName}
+                className="max-h-[240px] w-auto rounded border border-border object-contain"
+              />
+            </div>
+          )}
+
+          <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
             {[
               { label: 'Dimensions', value: `${report.width} × ${report.height}` },
               { label: 'Aspect Ratio', value: report.aspectRatio },
               { label: 'MIME Type', value: report.mimeType },
               { label: 'File Size', value: formatBytes(report.fileSizeBytes) },
             ].map((item) => (
-              <div key={item.label} className="p-3 rounded-md bg-background border border-border">
+              <div key={item.label}>
                 <span className="text-muted-foreground block text-[11px]">{item.label}</span>
-                <span className="font-semibold text-foreground mt-0.5 block">{item.value}</span>
+                <span className="font-semibold text-foreground mt-0.5 block truncate">{item.value}</span>
               </div>
             ))}
           </div>
 
-          <div className="p-4 rounded-md bg-background border border-border space-y-2">
-            <p className="text-xs font-mono font-semibold text-foreground">EXIF / Camera Metadata</p>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-mono font-semibold text-foreground">EXIF / Camera Metadata</p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleCopyJson}
+                className="min-h-[44px]"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 mr-1.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 mr-1.5 shrink-0" />}
+                <span>{copied ? 'Copied JSON' : 'Copy JSON'}</span>
+              </Button>
+            </div>
             {exifEntries.length === 0 ? (
               <p className="text-xs text-muted-foreground">
                 No EXIF camera or GPS tags found in this file header.
               </p>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs font-mono">
                 {exifEntries.map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-2 py-1 border-b border-border/60">
+                  <div key={k} className="flex justify-between gap-2 py-1.5 border-b border-border/60">
                     <span className="text-muted-foreground">{k}</span>
                     <span className="text-foreground font-semibold">{String(v)}</span>
                   </div>
@@ -174,7 +185,7 @@ const ImageMetadataTool = () => {
             )}
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border">
             <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
               {([
                 { id: 'image/jpeg', label: 'JPG' },
@@ -186,7 +197,7 @@ const ImageMetadataTool = () => {
                   type="button"
                   aria-pressed={outputMime === fmt.id}
                   onClick={() => setOutputMime(fmt.id)}
-                  className={`min-h-[40px] px-3 text-xs font-mono rounded-sm transition-colors ${
+                  className={`min-h-[44px] px-3 text-xs font-mono rounded-sm transition-colors ${
                     outputMime === fmt.id
                       ? 'bg-primary text-primary-foreground font-semibold'
                       : 'text-muted-foreground hover:text-foreground'

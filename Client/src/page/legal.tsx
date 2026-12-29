@@ -17,7 +17,8 @@ export function meta() {
 }
 
 const REPO_ISSUES_URL = 'https://github.com/AMBIRASHAH-PRAJAPATI/RazTool/issues';
-const LAST_UPDATED = '23 December 2026';
+const LINKEDIN_URL = 'https://www.linkedin.com/in/ambirashah-prajapati/';
+const LAST_UPDATED = '29 December 2026';
 
 function LegalPage() {
   const { localCount, byCategory } = getRegistrySummary();
@@ -46,7 +47,7 @@ function LegalPage() {
             <a
               key={item.href}
               href={item.href}
-              className="text-xs font-mono px-2.5 py-1.5 rounded border border-border bg-secondary text-foreground hover:bg-accent transition-colors min-h-[36px] inline-flex items-center"
+              className="text-xs font-mono px-2.5 py-1.5 rounded border border-border bg-secondary text-foreground hover:bg-accent transition-colors min-h-[44px] inline-flex items-center"
             >
               {item.label}
             </a>
@@ -58,6 +59,19 @@ function LegalPage() {
         <h2 className="font-display text-2xl font-bold text-foreground">About RazTool</h2>
         <p className="text-sm text-muted-foreground leading-relaxed">
           RazTool is a local-first media utility workspace with {localCount} browser-based tools running locally (via Web Audio API, HTML5 Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders). No account wall, watermarks, or tracking analytics are required.
+        </p>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          Built and maintained by{' '}
+          <a
+            href={LINKEDIN_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-foreground font-semibold underline underline-offset-4 hover:opacity-80 inline-flex items-center gap-1"
+          >
+            Ambirashah Prajapati (LinkedIn)
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+          </a>
+          .
         </p>
       </section>
 
@@ -126,7 +140,7 @@ function LegalPage() {
         <p className="text-sm text-muted-foreground leading-relaxed">
           For bug reports, privacy questions, or copyright inquiries, use one of the direct channels below:
         </p>
-        <div className="flex flex-col sm:flex-row gap-3">
+        <div className="flex flex-col sm:flex-row flex-wrap gap-3">
           <a
             href={REPO_ISSUES_URL}
             target="_blank"
@@ -144,6 +158,15 @@ function LegalPage() {
           >
             <ExternalLink className="w-4 h-4 shrink-0" />
             <span>Submit Copyright / Privacy Request</span>
+          </a>
+          <a
+            href={LINKEDIN_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-md border border-border bg-card text-foreground text-sm font-semibold hover:bg-secondary transition-colors"
+          >
+            <ExternalLink className="w-4 h-4 shrink-0" />
+            <span>Connect on LinkedIn</span>
           </a>
         </div>
       </section>

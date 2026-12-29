@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { triggerDownload } from '@/lib/utils';
-import { Download, FileText } from 'lucide-react';
+import { AlertTriangle, Download, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { HelpTooltip } from '@/components/ui/tooltip';
 import { stripExtension } from '@/lib/imageUtils';
@@ -14,13 +14,16 @@ import {
 import {
   buildDocxBlobFromPages,
   buildPdfWordBlocksFromItems,
-  extractHorizontalRulesFromOpList,
   extractPdfLibFontDescriptors,
+  extractPdfOpListGraphics,
   inspectSfntFontStyle,
   normalizePdfFontKey,
   stripBulletPrefixFromSpans,
+  stripNumberPrefixFromSpans,
   type ExtractedPdfWordPage,
-  type PdfHorizontalRule,
+  type PdfEmbeddedImageBlock,
+  type PdfLinkAnnotation,
+  type PdfOpListGraphics,
   type PdfTextStyleMap,
   type RawPdfTextItem,
   type WordFontKind,
@@ -36,7 +39,6 @@ import {
   StaleResultNotice,
   ToolErrorBanner,
   ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -49,8 +51,38 @@ function fontFamilyCss(kind?: WordFontKind): string | undefined {
   return undefined;
 }
 
-function renderWordSpans(spans: WordTextSpan[], stripLeadingBullet = false, fontScale = 1) {
-  const effectiveSpans = stripLeadingBullet ? stripBulletPrefixFromSpans(spans) : spans;
+function isDarkHexColor(hex?: string): boolean {
+  if (!hex) return false;
+  const clean = hex.replace(/^#/, '');
+  if (clean.length !== 6) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b < 145;
+}
+
+function isLightHexColor(hex?: string): boolean {
+  if (!hex) return false;
+  const clean = hex.replace(/^#/, '');
+  if (clean.length !== 6) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 230;
+}
+
+function renderWordSpans(
+  spans: WordTextSpan[],
+  prefixMode: 'none' | 'bullet' | 'numbered' = 'none',
+  fontScale = 1,
+  onDarkSurface = false
+) {
+  const effectiveSpans =
+    prefixMode === 'bullet'
+      ? stripBulletPrefixFromSpans(spans)
+      : prefixMode === 'numbered'
+        ? stripNumberPrefixFromSpans(spans)
+        : spans;
   return effectiveSpans.map((s, si) => {
     const style: React.CSSProperties = {};
     if (typeof s.fontSize === 'number') {
@@ -60,18 +92,105 @@ function renderWordSpans(spans: WordTextSpan[], stripLeadingBullet = false, font
     if (family) {
       style.fontFamily = family;
     }
+    if (s.color && (onDarkSurface || !isLightHexColor(s.color))) {
+      style.color = s.color;
+    }
+    if (s.highlight) {
+      style.backgroundColor = s.highlight;
+    }
+    const cls = `${s.bold ? 'font-bold' : ''} ${s.italic ? 'italic' : ''} ${
+      s.underline ? 'underline underline-offset-2' : ''
+    } ${s.strike ? 'line-through' : ''}`;
+    if (s.linkUrl) {
+      return (
+        <a
+          key={si}
+          href={s.linkUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={style}
+          className={`${cls} hover:underline underline-offset-2 ${s.bold && !style.color ? 'text-neutral-950' : ''}`}
+        >
+          {s.text}
+        </a>
+      );
+    }
     return (
       <span
         key={si}
         style={style}
-        className={`${s.bold ? 'font-bold text-neutral-950' : ''} ${s.italic ? 'italic' : ''} ${
-          s.underline ? 'underline decoration-neutral-800 underline-offset-2' : ''
-        }`}
+        className={`${cls} ${s.bold && !style.color ? 'text-neutral-950' : ''}`}
       >
         {s.text}
       </span>
     );
   });
+}
+
+function pdfImageObjToPngDataUrl(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || typeof document === 'undefined') return null;
+  const img = raw as {
+    width?: number;
+    height?: number;
+    bitmap?: ImageBitmap | null;
+    data?: Uint8ClampedArray | Uint8Array | null;
+  };
+  if (img.bitmap && img.bitmap.width > 0 && img.bitmap.height > 0) {
+    const canvas = document.createElement('canvas');
+    canvas.width = img.bitmap.width;
+    canvas.height = img.bitmap.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img.bitmap, 0, 0);
+    return canvas.toDataURL('image/png');
+  }
+  const w = Number(img.width);
+  const h = Number(img.height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 || !img.data) return null;
+  const src = img.data;
+  const pixels = w * h;
+  const rgba = new Uint8ClampedArray(pixels * 4);
+  const packedBytes = Math.ceil(w / 8) * h;
+  if (src.length === pixels * 4) {
+    rgba.set(src);
+  } else if (src.length === pixels * 3) {
+    for (let p = 0; p < pixels; p++) {
+      rgba[p * 4] = src[p * 3];
+      rgba[p * 4 + 1] = src[p * 3 + 1];
+      rgba[p * 4 + 2] = src[p * 3 + 2];
+      rgba[p * 4 + 3] = 255;
+    }
+  } else if (src.length === pixels) {
+    for (let p = 0; p < pixels; p++) {
+      const g = src[p];
+      rgba[p * 4] = g;
+      rgba[p * 4 + 1] = g;
+      rgba[p * 4 + 2] = g;
+      rgba[p * 4 + 3] = 255;
+    }
+  } else if (src.length === packedBytes) {
+    const stride = Math.ceil(w / 8);
+    for (let row = 0; row < h; row++) {
+      for (let col = 0; col < w; col++) {
+        const bit = (src[row * stride + (col >> 3)] >> (7 - (col & 7))) & 1;
+        const idx = (row * w + col) * 4;
+        const v = bit ? 255 : 0;
+        rgba[idx] = v;
+        rgba[idx + 1] = v;
+        rgba[idx + 2] = v;
+        rgba[idx + 3] = bit ? 0 : 255;
+      }
+    }
+  } else {
+    return null;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.putImageData(new ImageData(rgba, w, h), 0, 0);
+  return canvas.toDataURL('image/png');
 }
 
 const PdfToWordTool = () => {
@@ -202,6 +321,13 @@ const PdfToWordTool = () => {
         getPage: (n: number) => Promise<{
           getViewport: (params: { scale: number }) => { width: number; height: number };
           getOperatorList: () => Promise<unknown>;
+          getAnnotations?: () => Promise<
+            Array<{ subtype?: string; url?: string; unsafeUrl?: string; rect?: number[] }>
+          >;
+          objs?: {
+            has: (id: string) => boolean;
+            get: (id: string, cb?: (val: unknown) => void, errCb?: () => void) => unknown;
+          };
           commonObjs: {
             has: (id: string) => boolean;
             get: (id: string, cb?: (val: unknown) => void, errCb?: () => void) => unknown;
@@ -240,15 +366,74 @@ const PdfToWordTool = () => {
         const content = await page.getTextContent();
         const items = (content.items || []) as RawPdfTextItem[];
 
-        // Resolve PDF.js commonObjs + SFNT binary OS/2 + pdf-lib FontDescriptor metadata & vector underlines.
+        // Resolve PDF.js commonObjs + SFNT binary OS/2 + pdf-lib FontDescriptor metadata, colors, links, images & vectors.
         const resolvedStyles: PdfTextStyleMap = { ...(content.styles || {}) };
-        let horizontalRules: PdfHorizontalRule[] = [];
+        let opGraphics: PdfOpListGraphics | undefined;
+        const pageLinks: PdfLinkAnnotation[] = [];
+        const pageImages: PdfEmbeddedImageBlock[] = [];
         try {
-          const opList = (await page.getOperatorList()) as {
+          const [opListRaw, rawAnns] = await Promise.all([
+            page.getOperatorList(),
+            page.getAnnotations ? page.getAnnotations().catch(() => []) : Promise.resolve([]),
+          ]);
+          const opList = opListRaw as {
             fnArray?: number[] | ArrayLike<number>;
             argsArray?: unknown[];
           };
-          horizontalRules = extractHorizontalRulesFromOpList(opList, pdfjs.OPS);
+          opGraphics = extractPdfOpListGraphics(opList, pdfjs.OPS);
+
+          for (const ann of rawAnns || []) {
+            const href = ann.url || ann.unsafeUrl;
+            if (
+              ann.subtype === 'Link' &&
+              href &&
+              /^(?:https?:|mailto:|tel:)/i.test(href) &&
+              Array.isArray(ann.rect) &&
+              ann.rect.length >= 4
+            ) {
+              pageLinks.push({
+                url: href,
+                rect: [ann.rect[0], ann.rect[1], ann.rect[2], ann.rect[3]],
+              });
+            }
+          }
+
+          if (opGraphics.imagePlacements.length > 0) {
+            for (const placement of opGraphics.imagePlacements.slice(0, 12)) {
+              let imgObj: unknown = placement.inlineData ?? null;
+              if (!imgObj && placement.name && page.objs) {
+                imgObj = await new Promise<unknown>((resolve) => {
+                  if (page.objs?.has(placement.name!)) {
+                    resolve(page.objs.get(placement.name!));
+                    return;
+                  }
+                  const timer = window.setTimeout(() => resolve(null), 500);
+                  page.objs?.get(
+                    placement.name!,
+                    (val) => {
+                      window.clearTimeout(timer);
+                      resolve(val);
+                    },
+                    () => {
+                      window.clearTimeout(timer);
+                      resolve(null);
+                    }
+                  );
+                });
+              }
+              const dataUrl = pdfImageObjToPngDataUrl(imgObj);
+              if (dataUrl) {
+                pageImages.push({
+                  x: placement.x,
+                  y: placement.y,
+                  widthPt: placement.width,
+                  heightPt: placement.height,
+                  dataUrl,
+                });
+              }
+            }
+          }
+
           const uniqueFonts = Array.from(
             new Set(items.map((it) => it.fontName).filter((f): f is string => Boolean(f)))
           );
@@ -340,7 +525,11 @@ const PdfToWordTool = () => {
           // Best-effort font weight extraction; fallback to content.styles.
         }
 
-        const blocks = buildPdfWordBlocksFromItems(items, resolvedStyles, horizontalRules);
+        const blocks = buildPdfWordBlocksFromItems(items, resolvedStyles, undefined, {
+          graphics: opGraphics,
+          links: pageLinks,
+          images: pageImages,
+        });
         const fontCounts: Record<WordFontKind, number> = { serif: 0, sans: 0, mono: 0 };
         for (const b of blocks) {
           const blockSpans =
@@ -479,15 +668,15 @@ const PdfToWordTool = () => {
           />
 
           {hasZeroText && (
-            <div className="space-y-2">
-              <WarningBanner message="No selectable text was found in this PDF. It appears to be scanned images only." />
-              <p className="text-xs text-muted-foreground">
-                For scanned PDFs, use{' '}
-                <Link to="/tools/ocr" className="text-foreground font-semibold underline">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                No selectable text was found in this PDF (scanned images only). Try{' '}
+                <Link to="/tools/ocr" className="font-semibold underline">
                   OCR: Image &amp; Scanned PDF to Text
                 </Link>{' '}
                 first.
-              </p>
+              </span>
             </div>
           )}
 
@@ -506,7 +695,7 @@ const PdfToWordTool = () => {
                         type="button"
                         aria-pressed={previewTab === t.id}
                         onClick={() => setPreviewTab(t.id)}
-                        className={`min-h-[36px] px-2.5 text-xs font-mono rounded-sm transition-colors ${
+                        className={`min-h-[44px] px-3 text-xs font-mono rounded-sm transition-colors ${
                           previewTab === t.id
                             ? 'bg-primary text-primary-foreground font-semibold'
                             : 'text-muted-foreground hover:text-foreground'
@@ -521,7 +710,7 @@ const PdfToWordTool = () => {
                       type="button"
                       aria-pressed={!wordFitPage}
                       onClick={() => setWordFitPage((v) => !v)}
-                      className="min-h-[36px] px-2.5 text-xs font-mono rounded border border-border bg-card text-muted-foreground hover:text-foreground"
+                      className="min-h-[44px] px-3 text-xs font-mono rounded border border-border bg-card text-muted-foreground hover:text-foreground"
                     >
                       {wordFitPage ? 'Zoom in' : 'Fit page'}
                     </button>
@@ -601,25 +790,38 @@ const PdfToWordTool = () => {
                           if (block.type === 'heading') {
                             const hasHeadingWeight =
                               block.level === 2 || (block.spans?.some((s) => s.bold) ?? true);
+                            const nextBlock = activePreviewPage?.blocks[idx + 1];
+                            const nextIsHorizontalRule =
+                              nextBlock?.type === 'divider' && nextBlock.orientation === 'horizontal';
                             return (
                               <p
                                 key={idx}
                                 className={`text-neutral-900 ${
                                   hasHeadingWeight ? 'font-bold' : 'font-normal'
-                                } ${block.align === 'center' ? 'text-center' : ''} ${
+                                } ${
+                                  block.align === 'center'
+                                    ? 'text-center'
+                                    : block.align === 'right'
+                                      ? 'text-right'
+                                      : ''
+                                } ${
                                   detectHeadings
                                     ? block.level === 1
                                       ? wordFitPage
                                         ? 'pt-0 pb-0.5'
                                         : 'text-lg pt-1'
-                                      : wordFitPage
-                                        ? 'pt-1 border-b border-neutral-400 pb-0.5 mb-0.5'
-                                        : 'text-base pt-1 border-b border-neutral-300 pb-0.5'
+                                      : nextIsHorizontalRule
+                                        ? wordFitPage
+                                          ? 'pt-0.5 pb-0'
+                                          : 'text-base pt-1'
+                                        : wordFitPage
+                                          ? 'pt-0.5 border-b border-neutral-400 pb-[1px] mb-0.5'
+                                          : 'text-base pt-1 border-b border-neutral-300 pb-0.5'
                                     : ''
                                 }`}
                               >
                                 {block.spans && block.spans.length > 0
-                                  ? renderWordSpans(block.spans, false, spanScale)
+                                  ? renderWordSpans(block.spans, 'none', spanScale)
                                   : block.text}
                               </p>
                             );
@@ -631,26 +833,49 @@ const PdfToWordTool = () => {
                                 className="flex items-baseline justify-between gap-4 text-neutral-900"
                               >
                                 <span className="min-w-0">
-                                  {renderWordSpans(block.left, false, spanScale)}
+                                  {renderWordSpans(block.left, 'none', spanScale)}
                                 </span>
                                 <span className="text-neutral-800 shrink-0 text-right">
-                                  {renderWordSpans(block.right, false, spanScale)}
+                                  {renderWordSpans(block.right, 'none', spanScale)}
                                 </span>
                               </div>
                             );
                           }
                           if (block.type === 'table') {
+                            const richCells = block.cells;
                             return (
                               <div key={idx} className="overflow-x-auto py-0.5">
-                                <table className="w-full border-collapse border border-neutral-300 text-[9px]">
+                                <table className="w-full border-collapse text-[9px]">
                                   <tbody>
                                     {block.rows.map((row, ri) => (
-                                      <tr key={ri} className={ri === 0 ? 'bg-neutral-100 font-bold' : ''}>
-                                        {row.map((cell, ci) => (
-                                          <td key={ci} className="border border-neutral-300 px-2 py-1 align-top">
-                                            {cell}
-                                          </td>
-                                        ))}
+                                      <tr key={ri} className={ri === 0 ? 'font-bold' : ''}>
+                                        {row.map((cellText, ci) => {
+                                          const meta = richCells?.[ri]?.[ci];
+                                          if (meta?.mergedContinuation) return null;
+                                          const bgColor = meta?.fillColor || (ri === 0 ? '#F5F5F4' : undefined);
+                                          const onDark = isDarkHexColor(bgColor);
+                                          return (
+                                            <td
+                                              key={ci}
+                                              colSpan={meta?.colspan}
+                                              rowSpan={meta?.rowspan}
+                                              style={{
+                                                backgroundColor: bgColor,
+                                                borderColor: meta?.borderColor || '#D4D4D4',
+                                                borderWidth: `${Math.max(1, Math.round(meta?.borderSize ?? 1))}px`,
+                                                borderStyle: 'solid',
+                                                color: onDark ? '#FFFFFF' : undefined,
+                                              }}
+                                              className={`px-1.5 py-[1px] leading-[1.15] align-top whitespace-pre-line ${
+                                                meta?.align === 'center' ? 'text-center' : ''
+                                              }`}
+                                            >
+                                              {meta?.spans && meta.spans.length > 0
+                                                ? renderWordSpans(meta.spans, 'none', spanScale, onDark)
+                                                : cellText}
+                                            </td>
+                                          );
+                                        })}
                                       </tr>
                                     ))}
                                   </tbody>
@@ -658,27 +883,91 @@ const PdfToWordTool = () => {
                               </div>
                             );
                           }
+                          if (block.type === 'divider') {
+                            return block.orientation === 'vertical' ? (
+                              <div
+                                key={idx}
+                                className="pl-2 my-1 border-l-2"
+                                style={{ borderColor: block.color || '#A3A3A3' }}
+                              >
+                                <span className="sr-only">Vertical divider</span>
+                              </div>
+                            ) : (
+                              <hr
+                                key={idx}
+                                className="my-1 border-0 border-t"
+                                style={{
+                                  borderTopColor: block.color || '#A3A3A3',
+                                  borderTopWidth: `${Math.min(2, Math.max(1, Math.round(block.thickness ?? 1)))}px`,
+                                }}
+                              />
+                            );
+                          }
+                          if (block.type === 'image') {
+                            return (
+                              <div
+                                key={idx}
+                                className={`py-1 ${block.align === 'center' ? 'flex justify-center' : ''}`}
+                              >
+                                <img
+                                  src={block.dataUrl}
+                                  alt="Extracted PDF graphic"
+                                  style={{ maxWidth: `${block.widthPt}px`, maxHeight: `${block.heightPt}px` }}
+                                  className="h-auto w-auto object-contain"
+                                />
+                              </div>
+                            );
+                          }
                           if (block.type === 'list-item') {
+                            const isNumbered = block.numbered || (!block.bullet && /^\d+[.)]\s+/.test(block.text));
                             const cleanItem = block.bullet
                               ? block.text.replace(/^[•●▪◦*-]\s+/, '')
                               : block.text;
                             return (
-                              <div key={idx} className="flex gap-1.5 pl-3 text-neutral-800">
+                              <div
+                                key={idx}
+                                className={`flex gap-1.5 text-neutral-800 ${
+                                  block.level === 1 ? 'pl-7' : 'pl-3'
+                                }`}
+                              >
                                 {block.bullet && <span className="shrink-0">•</span>}
                                 <span>
                                   {block.spans.length > 0
-                                    ? renderWordSpans(block.spans, block.bullet, spanScale)
+                                    ? renderWordSpans(
+                                        block.spans,
+                                        block.bullet ? 'bullet' : 'none',
+                                        spanScale
+                                      )
                                     : cleanItem}
                                 </span>
+                                {isNumbered && <span className="sr-only">Numbered list item</span>}
                               </div>
                             );
                           }
+                          const onDarkCallout = isDarkHexColor(block.callout?.fillColor);
                           return (
                             <p
                               key={idx}
-                              className={`text-neutral-800 ${block.align === 'center' ? 'text-center' : ''}`}
+                              style={
+                                block.callout
+                                  ? {
+                                      backgroundColor: block.callout.fillColor,
+                                      borderColor: block.callout.borderColor || '#D4D4D4',
+                                      borderWidth: '1px',
+                                      borderStyle: block.callout.borderColor ? 'solid' : undefined,
+                                      color: onDarkCallout ? '#FFFFFF' : undefined,
+                                    }
+                                  : undefined
+                              }
+                              className={`text-neutral-800 ${
+                                block.align === 'center'
+                                  ? 'text-center'
+                                  : block.align === 'right'
+                                    ? 'text-right'
+                                    : ''
+                              } ${block.callout ? 'px-2.5 py-1.5 rounded-sm my-1' : ''}`}
                             >
-                              {renderWordSpans(block.spans, false, spanScale)}
+                              {renderWordSpans(block.spans, 'none', spanScale, onDarkCallout)}
                             </p>
                           );
                         })
@@ -699,11 +988,11 @@ const PdfToWordTool = () => {
 
             {/* Conversion settings */}
             <div className="lg:col-span-5 space-y-4">
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2 p-3 rounded-md border border-border bg-background">
+              <div className="divide-y divide-border border-y border-border">
+                <div className="flex items-center justify-between gap-2 py-1.5">
                   <label
                     htmlFor="pdf-word-headings"
-                    className="flex items-center gap-2.5 text-sm text-foreground cursor-pointer flex-1 min-w-0"
+                    className="flex items-center gap-2.5 min-h-[44px] text-sm text-foreground cursor-pointer flex-1 min-w-0"
                   >
                     <input
                       id="pdf-word-headings"
@@ -721,10 +1010,10 @@ const PdfToWordTool = () => {
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 p-3 rounded-md border border-border bg-background">
+                <div className="flex items-center justify-between gap-2 py-1.5">
                   <label
                     htmlFor="pdf-word-page-breaks"
-                    className="flex items-center gap-2.5 text-sm text-foreground cursor-pointer flex-1 min-w-0"
+                    className="flex items-center gap-2.5 min-h-[44px] text-sm text-foreground cursor-pointer flex-1 min-w-0"
                   >
                     <input
                       id="pdf-word-page-breaks"
@@ -743,7 +1032,7 @@ const PdfToWordTool = () => {
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-md border border-border bg-background">
+              <div className="pt-1">
                 <PdfPageScopeSelector
                   pageCount={pages.length}
                   scope={pageScope}

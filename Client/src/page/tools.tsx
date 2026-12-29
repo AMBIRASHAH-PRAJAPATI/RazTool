@@ -12,16 +12,23 @@ import {
 import { buildRouteMeta } from '@/lib/seo';
 
 export function meta() {
+  const { localCount } = getRegistrySummary();
   return buildRouteMeta({
-    title: 'All 57 Local Media Tools — Audio, Video, Image & PDF | RazTool',
-    description:
-      'Browse 57 local in-browser tools for PNG/JPG/WebP, PDF sign/compress/resize/flatten/extract, App Icons, QR, audio & video.',
+    title: `All ${localCount} Local Media Tools — PDF, Office, Image, Audio & Video | RazTool`,
+    description: `Browse ${localCount} local in-browser tools for PDF sign/compress/redact/compare, Word & Excel converters, OCR, CSV/JSON, PNG/JPG/WebP, App Icons, QR, audio & video.`,
     keywords: [
       'all media tools',
       'png to jpg',
       'jpg to pdf',
+      'word to pdf',
+      'pdf to word',
+      'excel to csv',
+      'csv to json',
+      'ocr tool',
       'pdf to image',
       'compress pdf',
+      'redact pdf',
+      'compare pdf',
       'background remover',
       'passport size photo cropper',
     ],

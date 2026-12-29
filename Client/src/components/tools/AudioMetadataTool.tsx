@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { fetchFile } from '@ffmpeg/util';
-import { Download, Tag } from 'lucide-react';
+import { Download, Eraser, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { formatTimeSeconds, getFileExtension, validateAudioFile } from '@/lib/audioUtils';
+import { HelpTooltip } from '@/components/ui/tooltip';
+import {
+  buildAudioMetadataArgs,
+  formatTimeSeconds,
+  getFileExtension,
+  validateAudioFile,
+} from '@/lib/audioUtils';
 import { getFFmpeg, resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useToolJob } from '@/lib/useToolJob';
 import {
@@ -55,12 +61,13 @@ const AudioMetadataTool = () => {
   const [tags, setTags] = useState<EditableTags>(EMPTY_TAGS);
   const [initialTags, setInitialTags] = useState<EditableTags>(EMPTY_TAGS);
   const [reading, setReading] = useState(false);
-  const job = useToolJob<{ ext: string }>();
+  const [stripMode, setStripMode] = useState(false);
+  const job = useToolJob<{ ext: string; stripped: boolean }>();
 
   const serializedTags = JSON.stringify(tags);
   const isDirty = serializedTags !== JSON.stringify(initialTags);
   const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${serializedTags}`
+    ? `${sourceFile.name}:${sourceFile.size}:${stripMode}:${serializedTags}`
     : '';
 
   useEffect(() => {
@@ -77,6 +84,7 @@ const AudioMetadataTool = () => {
     job.clearResult();
     job.setError('');
     setSourceFile(file);
+    setStripMode(false);
     setReading(true);
     try {
       const ffmpeg = await getFFmpeg();
@@ -104,33 +112,35 @@ const AudioMetadataTool = () => {
     }
   };
 
-  const handleSaveTags = async () => {
+  const saveAudioTags = async (stripAll: boolean) => {
     if (!sourceFile) return;
+    setStripMode(stripAll);
+    const activeTags = stripAll ? EMPTY_TAGS : tags;
+    if (stripAll) {
+      setTags({ ...EMPTY_TAGS });
+      setInitialTags({ ...EMPTY_TAGS });
+    }
     const ext = getFileExtension(sourceFile.name);
     const base = sourceFile.name.replace(/\.[^.]+$/, '');
     const ts = Date.now();
     const inputName = `meta_src_${ts}.${ext}`;
     const outputName = `meta_out_${ts}.${ext}`;
-
-    const metadataArgs = (Object.entries(tags) as [keyof EditableTags, string][]).flatMap(([k, v]) => [
-      '-metadata',
-      `${k}=${v}`,
-    ]);
+    const activeKey = `${sourceFile.name}:${sourceFile.size}:${stripAll}:${JSON.stringify(activeTags)}`;
 
     await job.runJob({
-      settingsKey,
+      settingsKey: activeKey,
       ext,
-      formatLabel: ext.toUpperCase(),
-      filename: `${base}_tagged.${ext}`,
+      formatLabel: stripAll ? `${ext.toUpperCase()} · Tags stripped` : ext.toUpperCase(),
+      filename: `${base}_${stripAll ? 'clean' : 'tagged'}.${ext}`,
       verifyKind: 'audio',
-      meta: { ext },
+      meta: { ext, stripped: stripAll },
       execute: ({ setStatus, setProgress }) =>
         runFFmpegJob({
           inputFile: sourceFile,
           inputName,
           outputName,
           outputMime: sourceFile.type || 'audio/mpeg',
-          args: ['-i', inputName, '-c', 'copy', ...metadataArgs, outputName],
+          args: buildAudioMetadataArgs(inputName, outputName, activeTags as unknown as Record<string, string>, stripAll),
           onProgress: setProgress,
           onStatus: setStatus,
         }),
@@ -146,6 +156,7 @@ const AudioMetadataTool = () => {
     job.clearResult();
     job.setError('');
     setSourceFile(null);
+    setStripMode(false);
     setTags({ ...EMPTY_TAGS });
     setInitialTags({ ...EMPTY_TAGS });
   };
@@ -204,19 +215,37 @@ const AudioMetadataTool = () => {
             ))}
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border">
             <span className="text-xs font-mono text-muted-foreground">
-              {isDirty ? 'Unsaved tag changes ready to write.' : 'Edit any field to enable saving.'}
+              {isDirty ? 'Unsaved tag changes ready to write.' : 'Edit any field or strip all existing tags.'}
             </span>
-            <Button
-              type="button"
-              onClick={handleSaveTags}
-              disabled={job.processing || !isDirty}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Tag className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Saving tags...' : 'Save Metadata & Export'}
-            </Button>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="inline-flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => saveAudioTags(true)}
+                  disabled={job.processing}
+                  className="w-full sm:w-auto min-h-[44px]"
+                >
+                  <Eraser className="w-4 h-4 mr-1.5" />
+                  Strip All Tags
+                </Button>
+                <HelpTooltip
+                  label="About Strip All Tags"
+                  text="Removes ID3/Vorbis/MP4 metadata tags and embedded cover art cleanly using stream copy."
+                />
+              </div>
+              <Button
+                type="button"
+                onClick={() => saveAudioTags(false)}
+                disabled={job.processing || !isDirty}
+                className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              >
+                <Tag className="w-4 h-4 mr-1.5" />
+                {job.processing ? 'Saving tags...' : 'Save Metadata & Export'}
+              </Button>
+            </div>
           </div>
         </div>
       )}

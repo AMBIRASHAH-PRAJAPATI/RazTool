@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Download } from 'lucide-react';
+import { Download, Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip } from '@/components/ui/tooltip';
 import {
   AUDIO_FORMAT_META,
   type AudioOutputFormat,
@@ -39,6 +40,8 @@ interface SingleAudioFilterWorkspaceProps {
   formats?: AudioOutputFormat[];
   /** Extra serialized settings from child tool so changing any control invalidates old results. */
   settingsKey?: string;
+  /** Live playback speed synced to the source preview player (default 1). */
+  previewPlaybackRate?: number;
   /** Optional predicted output duration override (used by speed/silence cut tools). */
   getExpectedDurationSec?: (meta: LoadedAudioMeta) => number;
   /** Return an error string to block processing before starting FFmpeg. */
@@ -66,6 +69,7 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
   outputSuffix,
   formats = DEFAULT_FORMATS,
   settingsKey: childSettingsKey = '',
+  previewPlaybackRate = 1,
   getExpectedDurationSec,
   validateBeforeProcess,
   onAudioLoaded,
@@ -77,6 +81,10 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
   const sourceUrl = useObjectUrl();
   const [outputFormat, setOutputFormat] = useState<AudioOutputFormat>(formats[0]);
   const [decoding, setDecoding] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [playheadSec, setPlayheadSec] = useState(0);
+  const sourceAudioRef = useRef<HTMLAudioElement | null>(null);
+  const waveformBarRef = useRef<HTMLDivElement | null>(null);
 
   const job = useToolJob<{ format: AudioOutputFormat }>();
 
@@ -87,6 +95,13 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
   useEffect(() => {
     job.syncSettingsKey(fullSettingsKey);
   }, [fullSettingsKey, job.syncSettingsKey]);
+
+  useEffect(() => {
+    const el = sourceAudioRef.current;
+    if (!el) return;
+    el.playbackRate = Math.max(0.25, Math.min(4, previewPlaybackRate));
+    el.preservesPitch = true;
+  }, [previewPlaybackRate, sourceUrl.url]);
 
   const handleFileSelected = async (file: File) => {
     const err = validateAudioFile(file);
@@ -109,6 +124,8 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
         peaks: computeWaveformPeaks(decoded),
       };
       job.clearResult();
+      setPlaying(false);
+      setPlayheadSec(0);
       setMeta(loaded);
       sourceUrl.setFromBlob(file);
       onAudioLoaded?.(loaded);
@@ -167,10 +184,37 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
   };
 
   const handleReset = () => {
+    sourceAudioRef.current?.pause();
+    setPlaying(false);
+    setPlayheadSec(0);
     job.clearResult();
     job.setError('');
     sourceUrl.clear();
     setMeta(null);
+  };
+
+  const toggleSourcePreview = () => {
+    const el = sourceAudioRef.current;
+    if (!el || !sourceUrl.url) return;
+    if (el.paused) {
+      el.playbackRate = Math.max(0.25, Math.min(4, previewPlaybackRate));
+      el.preservesPitch = true;
+      el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
+  };
+
+  const seekWaveform = (clientX: number) => {
+    const bar = waveformBarRef.current;
+    const el = sourceAudioRef.current;
+    if (!bar || !meta || meta.duration <= 0) return;
+    const rect = bar.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const nextSec = ratio * meta.duration;
+    setPlayheadSec(nextSec);
+    if (el) el.currentTime = nextSec;
   };
 
   return (
@@ -198,31 +242,108 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
             onFileSelected={handleFileSelected}
           />
 
-          {meta.peaks.length > 0 && (
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground">
-                <span>Waveform overview</span>
-                <span>{formatTimeSeconds(meta.duration)}</span>
-              </div>
-              <div className="relative h-14 rounded-md border border-border bg-secondary/40 px-1.5 flex items-center gap-[2px] overflow-hidden">
-                {meta.peaks.slice(0, 120).map((peak, i) => (
-                  <span
-                    key={i}
-                    className="flex-1 rounded-full bg-primary/75 min-w-[1px]"
-                    style={{ height: `${Math.max(10, Math.round(peak * 100))}%` }}
-                  />
-                ))}
-                {renderWaveformOverlay?.(meta)}
-              </div>
-            </div>
+          {sourceUrl.url && (
+            <audio
+              ref={sourceAudioRef}
+              src={sourceUrl.url}
+              preload="metadata"
+              onLoadedMetadata={(e) => {
+                e.currentTarget.playbackRate = Math.max(0.25, Math.min(4, previewPlaybackRate));
+                e.currentTarget.preservesPitch = true;
+              }}
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              onTimeUpdate={(e) => setPlayheadSec(e.currentTarget.currentTime)}
+              onEnded={() => {
+                setPlaying(false);
+                setPlayheadSec(0);
+              }}
+              className="hidden"
+            />
           )}
 
-          {sourceUrl.url && (
-            <div className="space-y-1">
-              <span className="text-[11px] font-mono text-muted-foreground">Source preview</span>
-              <audio controls src={sourceUrl.url} className="w-full" />
-            </div>
-          )}
+          {meta.peaks.length > 0 && (() => {
+            const pct = meta.duration > 0 ? Math.max(0, Math.min(100, (playheadSec / meta.duration) * 100)) : 0;
+            const visiblePeaks = meta.peaks.slice(0, 120);
+            return (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {sourceUrl.url && (
+                      <ActionTooltip label={playing ? 'Pause' : 'Play'}>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant={playing ? 'default' : 'outline'}
+                          aria-label={playing ? 'Pause preview' : 'Play preview'}
+                          onClick={toggleSourcePreview}
+                          className="min-h-[44px] min-w-[44px] shrink-0"
+                        >
+                          {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                        </Button>
+                      </ActionTooltip>
+                    )}
+                    <span>
+                      Waveform
+                      {Math.abs(previewPlaybackRate - 1) >= 0.01
+                        ? ` (${previewPlaybackRate.toFixed(2)}×)`
+                        : ''}
+                    </span>
+                  </div>
+                  <span>
+                    {formatTimeSeconds(playheadSec)} / {formatTimeSeconds(meta.duration)}
+                  </span>
+                </div>
+                <div
+                  ref={waveformBarRef}
+                  role="slider"
+                  tabIndex={0}
+                  aria-label="Audio preview waveform scrubber"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(meta.duration * 10) / 10}
+                  aria-valuenow={Math.round(playheadSec * 10) / 10}
+                  onPointerDown={(e) => seekWaveform(e.clientX)}
+                  onKeyDown={(e) => {
+                    const el = sourceAudioRef.current;
+                    if (!meta.duration) return;
+                    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                      e.preventDefault();
+                      const delta = e.key === 'ArrowRight' ? 1 : -1;
+                      const next = Math.max(0, Math.min(meta.duration, playheadSec + delta));
+                      setPlayheadSec(next);
+                      if (el) el.currentTime = next;
+                    } else if (e.key === ' ') {
+                      e.preventDefault();
+                      toggleSourcePreview();
+                    }
+                  }}
+                  className="relative h-14 rounded-md border border-border bg-secondary/40 px-1.5 flex items-center gap-[2px] overflow-hidden cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {visiblePeaks.map((peak, i) => {
+                    const barPct = ((i + 0.5) / visiblePeaks.length) * 100;
+                    const played = barPct <= pct;
+                    return (
+                      <span
+                        key={i}
+                        className={`flex-1 rounded-full min-w-[1px] pointer-events-none ${
+                          played ? 'bg-primary' : 'bg-primary/45'
+                        }`}
+                        style={{ height: `${Math.max(10, Math.round(peak * 100))}%` }}
+                      />
+                    );
+                  })}
+                  {pct > 0 && (
+                    <span
+                      aria-hidden="true"
+                      style={{ left: `${pct}%` }}
+                      className="pointer-events-none absolute inset-y-0 w-0.5 bg-foreground/80"
+                    />
+                  )}
+                  {renderWaveformOverlay?.(meta)}
+                </div>
+              </div>
+            );
+          })()}
 
           {renderControls({ meta, processing: job.processing })}
 

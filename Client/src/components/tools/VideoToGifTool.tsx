@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { AlertTriangle, Download, Film } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import { formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
+import { useVideoMetadataTimeout } from '@/lib/useVideoMetadataGuard';
 import { getVideoExtension, validateVideoFile } from '@/lib/videoUtils';
 import FilmstripTimeline from './FilmstripTimeline';
 import {
@@ -110,6 +111,23 @@ const VideoToGifTool = () => {
     setVideoDims({ w: 0, h: 0 });
   };
 
+  const failCorruptMetadata = useCallback(
+    (msg: string) => {
+      previewUrl.clear();
+      setSourceFile(null);
+      setDuration(0);
+      setVideoDims({ w: 0, h: 0 });
+      job.setError(msg);
+    },
+    [job, previewUrl]
+  );
+
+  useVideoMetadataTimeout(
+    Boolean(sourceFile && previewUrl.url && duration === 0),
+    sourceFile?.name,
+    failCorruptMetadata
+  );
+
   const estHeight = videoDims.w > 0 ? Math.max(1, Math.round((videoDims.h * width) / videoDims.w)) : 0;
   const estFrames = Math.round(Math.max(0.5, clipLength) * fps);
 
@@ -147,6 +165,11 @@ const VideoToGifTool = () => {
               preload="metadata"
               src={previewUrl.url}
               onLoadedMetadata={handleMetadata}
+              onError={() =>
+                failCorruptMetadata(
+                  `Could not decode "${sourceFile.name}". The file may be corrupted or use an unsupported codec.`
+                )
+              }
               className="w-auto max-w-full max-h-[300px]"
             />
           </div>

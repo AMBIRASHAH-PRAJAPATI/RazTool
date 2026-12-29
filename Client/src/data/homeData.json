@@ -2,11 +2,11 @@
   "faqs": [
     {
       "question": "Are my files uploaded to a server?",
-      "answer": "No. All 57 audio, video, image, PDF, QR, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, MediaPipe Vision, QR decoders, and FFmpeg.wasm. Nothing is uploaded to any server."
+      "answer": "No. All 66 audio, video, image, PDF, Word/Excel, CSV/JSON, OCR, QR, and metadata tools run locally inside your browser using Web Audio API, HTML5 Canvas, PDF.js, pdf-lib, Mammoth, SheetJS, Tesseract OCR, MediaPipe Vision, QR decoders, and FFmpeg.wasm. Nothing is uploaded to any server."
     },
     {
       "question": "Which audio, video, image, and PDF formats are supported?",
-      "answer": "Browser tools support MP3, WAV, AAC, M4A, OGG, FLAC for audio; MP4, WebM, MOV, MKV, GIF for video; PNG, JPG, WebP, SVG, BMP (plus favicon/PWA PNG+ZIP packs and PNG/SVG QR exports) for images; and PDF creation, compression, signing, resizing, grayscale/B&W, cropping, flattening, metadata editing, text/image extraction, merge, split, and reorder."
+      "answer": "Browser tools support MP3, WAV, AAC, M4A, OGG, FLAC for audio; MP4, WebM, MOV, MKV, GIF for video; PNG, JPG, WebP, SVG, BMP (plus favicon/PWA PNG+ZIP packs and PNG/SVG QR exports) for images; Word (.docx), Excel (.xlsx), CSV, JSON, and OCR text recognition; and PDF creation, compression, signing, protecting, redacting, comparing, resizing, grayscale/B&W, cropping, flattening, metadata editing, text/image extraction, merge, split, and reorder."
     },
     {
       "question": "Is there a file size limit?",
@@ -101,8 +101,8 @@
     },
     {
       "title": "PDF & Utilities",
-      "subtitle": "Sign, resize, grayscale, flatten, extract images/text, JPG/PNG to PDF, PDF to JPG/PNG, compress, merge, split, swap, watermark, page numbers, crop & unlock PDFs, plus QR codes.",
-      "formats": ["PDF", "PNG", "SVG", "ZIP"],
+      "subtitle": "Sign, redact, compare, protect, unlock, compress, merge, split, swap, crop, resize, convert Word/PDF & Excel/CSV/JSON, run OCR, and generate QR codes.",
+      "formats": ["PDF", "DOCX", "CSV", "JSON"],
       "icon": "fileText",
       "to": "/tools?category=pdf"
     }
