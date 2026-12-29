@@ -295,7 +295,7 @@ const PdfCompareSlot: React.FC<SlotCardProps> = ({
           <span className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground block">
             {label}
           </span>
-          <p className="text-sm font-mono font-semibold text-foreground truncate" title={slot.file.name}>
+          <p className="text-sm font-mono font-semibold text-foreground truncate ph-mask" title={slot.file.name}>
             {slot.file.name}
           </p>
           <p className="text-xs text-muted-foreground mt-0.5">
@@ -850,15 +850,19 @@ const ComparePdfTool: React.FC = () => {
                       <p className="p-4 text-xs font-mono text-muted-foreground">
                         Extracted text matches on this page.
                       </p>
-                    ) : viewLayout === 'unified' ? (
-                      <UnifiedSectionBody changes={activeSection.changes} granularity={granularity} />
                     ) : (
-                      <SideBySideSectionBody
-                        changes={activeSection.changes}
-                        granularity={granularity}
-                        hasPageA={activeSection.hasPageA}
-                        hasPageB={activeSection.hasPageB}
-                      />
+                      <div className="ph-no-capture">
+                        {viewLayout === 'unified' ? (
+                          <UnifiedSectionBody changes={activeSection.changes} granularity={granularity} />
+                        ) : (
+                          <SideBySideSectionBody
+                            changes={activeSection.changes}
+                            granularity={granularity}
+                            hasPageA={activeSection.hasPageA}
+                            hasPageB={activeSection.hasPageB}
+                          />
+                        )}
+                      </div>
                     )}
                   </>
                 );

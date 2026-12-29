@@ -14,6 +14,7 @@ import { ActionTooltip } from '@/components/ui/tooltip';
 import { useDragReorder } from '@/lib/useDragReorder';
 import type { BatchQueueItem, BatchResultItem } from '@/lib/useImageBatch';
 import { downloadBlob } from '@/lib/imageUtils';
+import { captureEvent } from '@/lib/posthog';
 import { formatBytes } from './ToolWorkspaceShell';
 
 interface BatchImagePanelProps {
@@ -113,7 +114,14 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
             aria-hidden="true"
             className="sr-only"
             onChange={(e) => {
-              if (e.target.files) onAddFiles(e.target.files);
+              if (e.target.files && e.target.files.length > 0) {
+                captureEvent('tool_file_selected', {
+                  method: 'picker',
+                  file_kind: 'image',
+                  file_count: e.target.files.length,
+                });
+                onAddFiles(e.target.files);
+              }
               e.target.value = '';
             }}
           />

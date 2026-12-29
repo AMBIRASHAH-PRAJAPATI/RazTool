@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { useObjectUrl } from './useObjectUrl';
+import { captureEvent, logToPosthog, sanitizeTelemetryError } from './posthog';
 
 export interface ToolOutputSnapshot<TMeta = Record<string, unknown>> {
   blob: Blob;
@@ -188,6 +189,7 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
     }: RunJobParams<TMeta>) => {
       const thisRun = ++runIdRef.current;
       const isCancelled = () => runIdRef.current !== thisRun;
+      const startedAt = performance.now();
 
       setError('');
       setProcessing(true);
@@ -227,9 +229,30 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
           meta,
         };
         setSnapshot(snap);
+        captureEvent('tool_processing_completed', {
+          output_format: ext,
+          output_size_bytes: blob.size,
+          output_duration_sec: verified.durationSec,
+          processing_time_ms: Math.round(performance.now() - startedAt),
+        });
+        logToPosthog('info', 'tool processing completed', {
+          output_format: ext,
+          output_size_bytes: blob.size,
+          processing_time_ms: Math.round(performance.now() - startedAt),
+        });
         return snap;
       } catch (err) {
         if (!isCancelled()) {
+          const safeError = sanitizeTelemetryError(formatFriendlyProcessingError(err));
+          captureEvent('tool_processing_failed', {
+            output_format: ext,
+            error_message: safeError,
+          });
+          logToPosthog('error', 'tool processing failed', {
+            output_format: ext,
+            error_message: safeError,
+            processing_time_ms: Math.round(performance.now() - startedAt),
+          });
           setError(formatFriendlyProcessingError(err));
         }
         return null;

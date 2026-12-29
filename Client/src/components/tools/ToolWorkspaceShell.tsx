@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { captureEvent } from '@/lib/posthog';
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -57,6 +58,9 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
     setDragActive(false);
     if (disabled) return;
     const dropped = Array.from(e.dataTransfer.files ?? []);
+    if (dropped.length > 0) {
+      captureEvent('tool_file_selected', { method: 'drop', file_kind: kind, file_count: dropped.length });
+    }
     if (dropped.length > 1 && onFilesSelected) {
       onFilesSelected(dropped);
       return;
@@ -121,6 +125,9 @@ export const MediaDropzone: React.FC<DropzoneProps> = ({
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => {
           const picked = Array.from(e.target.files ?? []);
+          if (picked.length > 0) {
+            captureEvent('tool_file_selected', { method: 'picker', file_kind: kind, file_count: picked.length });
+          }
           if (picked.length > 1 && onFilesSelected) {
             onFilesSelected(picked);
           } else if (picked[0]) {
@@ -318,7 +325,7 @@ export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({
       }
     >
       <div className="min-w-0">
-        <p className="text-sm font-mono font-semibold text-foreground line-clamp-2 break-all" title={fileName}>
+        <p className="text-sm font-mono font-semibold text-foreground line-clamp-2 break-all ph-mask" title={fileName}>
           {fileName}
         </p>
         <p className="text-xs text-muted-foreground mt-0.5">{metaText}</p>
@@ -346,7 +353,10 @@ export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({
               className="sr-only"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) onFileSelected(file);
+                if (file) {
+                  captureEvent('tool_file_selected', { method: 'replace', file_count: 1 });
+                  onFileSelected(file);
+                }
                 e.target.value = '';
               }}
             />

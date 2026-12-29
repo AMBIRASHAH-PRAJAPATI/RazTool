@@ -478,7 +478,13 @@ const QrCodeTool = () => {
 
               <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-md bg-background border border-border text-xs font-mono">
                 <span className="text-muted-foreground truncate">
-                  {logoFile ? `Center logo: ${logoFile.name}` : 'Optional center logo (PNG/JPG/WebP)'}
+                  {logoFile ? (
+                    <>
+                      Center logo: <span className="ph-mask">{logoFile.name}</span>
+                    </>
+                  ) : (
+                    'Optional center logo (PNG/JPG/WebP)'
+                  )}
                 </span>
                 <input
                   ref={logoInputRef}
@@ -568,7 +574,7 @@ const QrCodeTool = () => {
             <div className="border border-border rounded-lg bg-card p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
                 <div className="text-xs font-mono text-muted-foreground truncate">
-                  <strong className="text-foreground">{scanFile.name}</strong> · {formatBytes(scanFile.size)}
+                  <strong className="text-foreground ph-mask">{scanFile.name}</strong> · {formatBytes(scanFile.size)}
                 </div>
                 <Button
                   type="button"
@@ -594,7 +600,7 @@ const QrCodeTool = () => {
               {decodedText && (
                 <div className="space-y-3 p-4 rounded-md bg-background border border-border">
                   <span className="text-xs font-mono text-muted-foreground block">Decoded content</span>
-                  <pre className="text-xs font-mono whitespace-pre-wrap break-all text-foreground bg-card p-3 rounded border border-border">
+                  <pre className="text-xs font-mono whitespace-pre-wrap break-all text-foreground bg-card p-3 rounded border border-border ph-no-capture">
                     {decodedText}
                   </pre>
                   <div className="flex flex-wrap gap-2">

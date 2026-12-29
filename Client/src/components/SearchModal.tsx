@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Search, X } from 'lucide-react';
 import { MEDIA_TOOLS, getCategoryLabel, matchesToolQuery, type MediaToolItem } from '@/data/toolsCatalog';
+import { captureEvent } from '@/lib/posthog';
 
 interface SearchModalProps {
   open: boolean;
@@ -95,6 +96,12 @@ const SearchModal = ({ open, onClose }: SearchModalProps) => {
   if (!open) return null;
 
   const openEntry = (entry: SearchEntry) => {
+    captureEvent('search_result_selected', {
+      selected_tool_slug: entry.tool.slug,
+      selected_category: entry.tool.category,
+      query_length: query.trim().length,
+      result_count: results.length,
+    });
     navigate(entry.to);
     onClose();
   };
