@@ -174,7 +174,7 @@ const ImageMetadataTool = () => {
                 No EXIF camera or GPS tags found in this file header.
               </p>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs font-mono">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs font-mono ph-no-capture">
                 {exifEntries.map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-2 py-1.5 border-b border-border/60">
                     <span className="text-muted-foreground">{k}</span>

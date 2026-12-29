@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { useObjectUrl } from './useObjectUrl';
-import { captureEvent, logToPosthog } from './posthog';
+import { captureEvent, logToPosthog, sanitizeTelemetryError } from './posthog';
 
 export interface ToolOutputSnapshot<TMeta = Record<string, unknown>> {
   blob: Blob;
@@ -243,13 +243,14 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
         return snap;
       } catch (err) {
         if (!isCancelled()) {
+          const safeError = sanitizeTelemetryError(formatFriendlyProcessingError(err));
           captureEvent('tool_processing_failed', {
             output_format: ext,
-            error_message: formatFriendlyProcessingError(err).slice(0, 200),
+            error_message: safeError,
           });
           logToPosthog('error', 'tool processing failed', {
             output_format: ext,
-            error_message: formatFriendlyProcessingError(err).slice(0, 200),
+            error_message: safeError,
             processing_time_ms: Math.round(performance.now() - startedAt),
           });
           setError(formatFriendlyProcessingError(err));

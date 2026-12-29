@@ -473,7 +473,7 @@ export const CsvJsonTool = ({ direction }: CsvJsonToolProps) => {
           </div>
 
           {previewTab === 'table' ? (
-            <div className="overflow-x-auto border border-border rounded-md">
+            <div className="overflow-x-auto border border-border rounded-md ph-no-capture">
               <table className="w-full text-left border-collapse text-xs font-mono">
                 <thead className="bg-secondary border-b border-border">
                   <tr>
@@ -502,7 +502,7 @@ export const CsvJsonTool = ({ direction }: CsvJsonToolProps) => {
               </table>
             </div>
           ) : (
-            <pre className="p-4 rounded-md border border-border bg-background text-xs font-mono text-foreground overflow-x-auto max-h-[360px]">
+            <pre className="p-4 rounded-md border border-border bg-background text-xs font-mono text-foreground overflow-x-auto max-h-[360px] ph-no-capture">
               {rawPreviewText}
             </pre>
           )}

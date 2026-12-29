@@ -58,7 +58,7 @@ function LegalPage() {
       <section id="about" className="space-y-3 scroll-mt-24">
         <h2 className="font-display text-2xl font-bold text-foreground">About RazTool</h2>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          RazTool is a local-first media utility workspace with {localCount} browser-based tools running locally (via Web Audio API, HTML5 Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders). No account wall, watermarks, or tracking analytics are required.
+          RazTool is a local-first media utility workspace with {localCount} browser-based tools running locally (via Web Audio API, HTML5 Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders). No account wall or output watermarks are added.
         </p>
         <p className="text-sm text-muted-foreground leading-relaxed">
           Built and maintained by{' '}
@@ -85,7 +85,10 @@ function LegalPage() {
             <strong>Third-party engine &amp; font requests:</strong> FFmpeg.wasm tools download the WebAssembly engine core from public CDNs (jsDelivr with unpkg fallback, or a configured self-hosted base URL), Background Remover loads MediaPipe Vision WASM + the Selfie Segmenter model from jsDelivr / Google Cloud Storage on first use, and OCR downloads open-source Tesseract.js worker and language data from jsDelivr on first run. Your files themselves never leave your device. Web fonts may be requested from Google Fonts depending on your browser cache.
           </li>
           <li>
-            <strong>Cookies &amp; local storage:</strong> RazTool stores only UI preferences (theme mode, starred favourite tools, and recently used tools) in your browser&apos;s <code className="font-mono">localStorage</code>. No user accounts, advertising cookies, or tracking analytics are used.
+            <strong>Cookies &amp; local storage:</strong> RazTool stores UI preferences (theme mode, starred favourite tools, recently used tools) and a pseudonymous PostHog session identifier in your browser&apos;s <code className="font-mono">localStorage</code>. No user accounts or advertising cookies are used.
+          </li>
+          <li>
+            <strong>Privacy-first usage telemetry &amp; session replay:</strong> When enabled in production, RazTool uses PostHog to measure aggregate feature usage (tool counts, search selections, output formats, processing duration, client runtime errors) and record anonymized UI interaction replays to improve usability. Passwords, text inputs, file inputs, displayed filenames, local media/blob previews, canvas contents, and extracted text/table/metadata previews are masked or blocked from recording, no advertising cookies are used, and browser Do Not Track preferences are respected.
           </li>
         </ul>
       </section>

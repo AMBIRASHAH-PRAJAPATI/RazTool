@@ -10,6 +10,7 @@ import {
   type ToolCategory,
 } from '@/data/toolsCatalog';
 import { buildRouteMeta } from '@/lib/seo';
+import { captureEvent } from '@/lib/posthog';
 
 export function meta() {
   const { localCount } = getRegistrySummary();
@@ -112,8 +113,13 @@ function MediaToolsPage() {
 
   const toggleFavorite = (id: string) => {
     setFavorites((prev) => {
-      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      const adding = !prev.includes(id);
+      const next = adding ? [...prev, id] : prev.filter((item) => item !== id);
       localStorage.setItem('raztool-favorites', JSON.stringify(next));
+      captureEvent('tool_favorited', {
+        target_tool_slug: id,
+        action: adding ? 'add' : 'remove',
+      });
       return next;
     });
   };

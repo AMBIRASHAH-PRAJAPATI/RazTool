@@ -10,14 +10,24 @@ if (typeof window !== 'undefined') {
 
   if (missing) {
     if (import.meta.env.DEV) {
-      throw new Error(
-        `${missing} variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once ${missing} is configured`,
+      console.warn(
+        `${missing} variable required by PostHog is missing or un-configured; analytics events will not be sent until ${missing} is configured.`,
       );
     }
   } else {
     posthog.init(token as string, {
       api_host: host,
       defaults: '2026-08-30',
+      // Keep user files and inputs private while allowing UI session replay.
+      session_recording: {
+        maskAllInputs: true,
+        // File inputs are not covered by maskAllInputs, and blob:/data:/canvas/media hold local user files.
+        blockSelector: 'input[type="file"], img[src^="blob:"], img[src^="data:"], video, audio, canvas',
+        captureCanvas: { recordCanvas: false },
+      },
+      mask_all_text: true,
+      persistence: 'localStorage',
+      respect_dnt: true,
       // Autocapture uncaught exceptions and unhandled promise rejections.
       capture_exceptions: true,
       // Structured logs: only lines sent via `logToPosthog` are exported (console capture stays off).
@@ -44,6 +54,11 @@ export function captureEvent(event: string, properties?: Record<string, unknown>
   } catch {
     // Analytics must never break the app.
   }
+}
+
+/** Redact quoted substrings (such as filenames) and cap error text before sending telemetry. */
+export function sanitizeTelemetryError(message: string, maxLen = 200): string {
+  return message.replace(/"[^"]*"/g, '"[redacted]"').slice(0, maxLen);
 }
 
 /**

@@ -1,11 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
-import {
-  formatExtForMime,
-  loadImageElement,
-  renderImageToBlob,
-  validateImageFile,
-  type ImageOutputMime,
-} from './imageUtils';
+import { formatExtForMime, loadImageElement, renderImageToBlob, validateImageFile, type ImageOutputMime } from './imageUtils';
+import { captureEvent, logToPosthog, sanitizeTelemetryError } from './posthog';
 import { useObjectUrl } from './useObjectUrl';
 
 interface ImageLoadedInfo {
@@ -108,6 +103,8 @@ export function useImageWorkspace() {
       if (!sourceFile) return null;
       const thisRun = ++runIdRef.current;
       const resolvedKey = settingsKey ?? currentSettingsKey;
+      const ext = formatExtForMime(outputMime);
+      const startedAt = performance.now();
       setError('');
       setIsProcessing(true);
       result.clear();
@@ -145,15 +142,41 @@ export function useImageWorkspace() {
           blob,
           size: blob.size,
           mime: outputMime,
-          ext: formatExtForMime(outputMime),
+          ext,
           width: outDims.w,
           height: outDims.h,
           settingsKey: resolvedKey,
         });
+        const processingTimeMs = Math.round(performance.now() - startedAt);
+        captureEvent('tool_processing_completed', {
+          output_format: ext,
+          output_size_bytes: blob.size,
+          processing_time_ms: processingTimeMs,
+          mode: 'single',
+        });
+        logToPosthog('info', 'tool processing completed', {
+          output_format: ext,
+          output_size_bytes: blob.size,
+          processing_time_ms: processingTimeMs,
+          mode: 'single',
+        });
         return blob;
       } catch (e) {
         if (runIdRef.current === thisRun) {
-          setError(e instanceof Error ? e.message : fallbackError);
+          const message = e instanceof Error ? e.message : fallbackError;
+          const safeError = sanitizeTelemetryError(message);
+          captureEvent('tool_processing_failed', {
+            output_format: ext,
+            error_message: safeError,
+            mode: 'single',
+          });
+          logToPosthog('error', 'tool processing failed', {
+            output_format: ext,
+            error_message: safeError,
+            processing_time_ms: Math.round(performance.now() - startedAt),
+            mode: 'single',
+          });
+          setError(message);
         }
         return null;
       } finally {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_MEDIA_FILE_BYTES } from './audioUtils';
-import { renderImageToBlob, validateImageFile, type ImageOutputMime } from './imageUtils';
+import { formatExtForMime, renderImageToBlob, validateImageFile, type ImageOutputMime } from './imageUtils';
 import { moveArrayItem } from './pdfPageRanges';
+import { captureEvent, logToPosthog, sanitizeTelemetryError } from './posthog';
 import { buildZipBlob, dedupeFilenames } from './zipBuilder';
 
 export interface BatchQueueItem {
@@ -156,6 +157,8 @@ export function useImageBatch() {
       if (queue.length === 0) return;
 
       const myRunId = ++runIdRef.current;
+      const outputFormat = formatExtForMime(opts.outputMime);
+      const startedAt = performance.now();
       setProcessing(true);
       setError('');
       clearResults();
@@ -203,10 +206,40 @@ export function useImageBatch() {
         setZipBlob(archive);
         setZipFilename(opts.zipName);
         setCompletedKey(opts.settingsKey);
+        const processingTimeMs = Math.round(performance.now() - startedAt);
+        captureEvent('tool_processing_completed', {
+          output_format: outputFormat,
+          output_size_bytes: archive.size,
+          file_count: outItems.length,
+          processing_time_ms: processingTimeMs,
+          mode: 'batch',
+        });
+        logToPosthog('info', 'tool processing completed', {
+          output_format: outputFormat,
+          output_size_bytes: archive.size,
+          file_count: outItems.length,
+          processing_time_ms: processingTimeMs,
+          mode: 'batch',
+        });
       } catch (err) {
         revokeResults(outItems);
         if (runIdRef.current === myRunId) {
-          setError(err instanceof Error ? err.message : 'Batch processing failed.');
+          const message = err instanceof Error ? err.message : 'Batch processing failed.';
+          const safeError = sanitizeTelemetryError(message);
+          captureEvent('tool_processing_failed', {
+            output_format: outputFormat,
+            file_count: queue.length,
+            error_message: safeError,
+            mode: 'batch',
+          });
+          logToPosthog('error', 'tool processing failed', {
+            output_format: outputFormat,
+            file_count: queue.length,
+            error_message: safeError,
+            processing_time_ms: Math.round(performance.now() - startedAt),
+            mode: 'batch',
+          });
+          setError(message);
         }
       } finally {
         if (runIdRef.current === myRunId) {

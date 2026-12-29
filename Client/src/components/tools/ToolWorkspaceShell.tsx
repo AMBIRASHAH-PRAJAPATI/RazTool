@@ -325,7 +325,7 @@ export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({
       }
     >
       <div className="min-w-0">
-        <p className="text-sm font-mono font-semibold text-foreground line-clamp-2 break-all" title={fileName}>
+        <p className="text-sm font-mono font-semibold text-foreground line-clamp-2 break-all ph-mask" title={fileName}>
           {fileName}
         </p>
         <p className="text-xs text-muted-foreground mt-0.5">{metaText}</p>
@@ -353,7 +353,10 @@ export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({
               className="sr-only"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) onFileSelected(file);
+                if (file) {
+                  captureEvent('tool_file_selected', { method: 'replace', file_count: 1 });
+                  onFileSelected(file);
+                }
                 e.target.value = '';
               }}
             />

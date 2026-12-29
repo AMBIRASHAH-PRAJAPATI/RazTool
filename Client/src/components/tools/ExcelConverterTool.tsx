@@ -283,7 +283,7 @@ const ExcelConverterTool = () => {
                         : 'bg-background border-border text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    {s.name}{' '}
+                    <span className="ph-mask">{s.name}</span>{' '}
                     <span className="opacity-75">
                       ({s.rowCount}x{s.colCount})
                     </span>
@@ -535,7 +535,7 @@ const ExcelConverterTool = () => {
               </div>
 
               {previewTab === 'table' ? (
-                <div className="overflow-x-auto border border-border rounded-md">
+                <div className="overflow-x-auto border border-border rounded-md ph-no-capture">
                   <table className="w-full text-left border-collapse text-xs font-mono">
                     <thead className="bg-secondary border-b border-border">
                       <tr>
@@ -567,7 +567,7 @@ const ExcelConverterTool = () => {
                   </table>
                 </div>
               ) : (
-                <pre className="p-4 rounded-md border border-border bg-background text-xs font-mono text-foreground overflow-x-auto max-h-[360px]">
+                <pre className="p-4 rounded-md border border-border bg-background text-xs font-mono text-foreground overflow-x-auto max-h-[360px] ph-no-capture">
                   {rawPreviewText}
                 </pre>
               )}
