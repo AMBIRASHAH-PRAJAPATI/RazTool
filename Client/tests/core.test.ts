@@ -267,6 +267,14 @@ test('SEO and public branding assets exist in Client/public', () => {
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/favicon.svg'), 'utf8').includes('<svg'));
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/manifest.webmanifest'), 'utf8').includes('RazTool'));
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/og-image.png')).byteLength > 1024);
+
+  const headersFile = readFileSync(resolve(CLIENT_ROOT, 'public/_headers'), 'utf8');
+  assert.ok(headersFile.includes('X-Content-Type-Options: nosniff'));
+  assert.ok(headersFile.includes('X-Frame-Options: DENY'));
+  assert.ok(headersFile.includes('Referrer-Policy:'));
+
+  const viteCfg = readFileSync(resolve(CLIENT_ROOT, 'vite.config.ts'), 'utf8');
+  assert.ok(viteCfg.includes('sourcemap: false'), 'vite.config.ts must disable production source maps');
 });
 
 test('imageEnhance smooths skin-tone spots while leaving non-skin backgrounds and hard edges intact', () => {
