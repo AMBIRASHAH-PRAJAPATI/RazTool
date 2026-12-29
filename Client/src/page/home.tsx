@@ -1,5 +1,5 @@
 import { buildRouteMeta, SITE_URL } from '@/lib/seo';
-import { getRegistrySummary } from '@/data/toolsCatalog';
+import { getCatalogSeoKeywords, getRegistrySummary } from '@/data/toolsCatalog';
 import homeData from '@/data/homeData.json';
 import HomeHero from '@/components/home/HomeHero';
 import HomeToolsOverview from '@/components/home/HomeToolsOverview';
@@ -8,32 +8,22 @@ import HomeWorkflowAndFaq from '@/components/home/HomeWorkflowAndFaq';
 export function meta() {
   const { localCount } = getRegistrySummary();
   return buildRouteMeta({
-    title: 'RazTool — Private Browser Tools for PDF, Office, Image, Audio & Video',
-    description: `${localCount} local browser tools for PDF sign/compress/redact/compare, Word & Excel converters, OCR, Background Remover, Passport Crop, App Icons, QR & Audio/Video editors.`,
-    keywords: [
+    title: 'RazTool — Free Browser PDF Editor, Image, Audio & Video Tools',
+    description: `${localCount} local browser tools including a private PDF editor (sign, compress, merge, split, redact, compare), PDF to Word, Word & Excel converters, OCR, Background Remover, Passport Crop & Audio/Video editors.`,
+    keywords: getCatalogSeoKeywords([
       'online media tools',
-      'png to jpg',
-      'jpg to png',
-      'image to pdf',
-      'word to pdf',
-      'pdf to word',
-      'excel to csv',
-      'csv to json',
-      'ocr online',
-      'pdf to image',
-      'sign pdf',
-      'redact pdf',
-      'compare pdf',
-      'protect pdf',
-      'compress pdf',
-      'watermark pdf',
-      'crop pdf',
-      'background remover',
-      'passport size photo maker',
-      'qr code generator',
-      'mp3 cutter',
-      'video compressor',
-    ],
+      'pdf editor',
+      'free pdf editor',
+      'qr',
+      'qr code',
+      'pdf se word',
+      'word se pdf',
+      'image se pdf',
+      'pdf size kam',
+      'photo ka size kam',
+      'background hatao',
+      'video se mp3',
+    ]),
     path: '/',
   });
 }

@@ -34,6 +34,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#f7f6f2" media="(prefers-color-scheme: light)" />
         <meta name="theme-color" content="#111210" media="(prefers-color-scheme: dark)" />
+        <meta name="google-site-verification" content="Prsui21MORZ0lst0nh5zV6KAUta9db6j8tbZwI_2XwY" />
         <Meta />
         <Links />
       </head>

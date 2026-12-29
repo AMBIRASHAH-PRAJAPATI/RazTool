@@ -4,35 +4,34 @@ import { ArrowRight, AudioLines, ChevronDown, Clock, FileImage, FileText, Film, 
 import {
   CATEGORY_ORDER,
   MEDIA_TOOLS,
+  getCatalogSeoKeywords,
   getCategoryLabel,
   getRegistrySummary,
   matchesToolQuery,
   type ToolCategory,
 } from '@/data/toolsCatalog';
-import { buildRouteMeta } from '@/lib/seo';
+import { buildRouteMeta, SITE_URL, withTrailingSlash } from '@/lib/seo';
 import { captureEvent } from '@/lib/posthog';
 
 export function meta() {
   const { localCount } = getRegistrySummary();
   return buildRouteMeta({
-    title: `All ${localCount} Local Media Tools — PDF, Office, Image, Audio & Video | RazTool`,
-    description: `Browse ${localCount} local in-browser tools for PDF sign/compress/redact/compare, Word & Excel converters, OCR, CSV/JSON, PNG/JPG/WebP, App Icons, QR, audio & video.`,
-    keywords: [
+    title: `All ${localCount} Local Media Tools — PDF Editor, Office, Image, Audio & Video | RazTool`,
+    description: `Browse ${localCount} local in-browser tools including a private PDF editor (sign, compress, redact, merge, split, compare), Word & Excel converters, OCR, CSV/JSON, images, audio & video.`,
+    keywords: getCatalogSeoKeywords([
       'all media tools',
-      'png to jpg',
-      'jpg to pdf',
-      'word to pdf',
-      'pdf to word',
-      'excel to csv',
-      'csv to json',
-      'ocr tool',
-      'pdf to image',
-      'compress pdf',
-      'redact pdf',
-      'compare pdf',
-      'background remover',
-      'passport size photo cropper',
-    ],
+      'pdf editor',
+      'free pdf tools',
+      'qr',
+      'qr code',
+      'pdf se word',
+      'word se pdf',
+      'image se pdf',
+      'pdf size kam',
+      'photo ka size kam',
+      'background hatao',
+      'video se mp3',
+    ]),
     path: '/tools',
   });
 }
@@ -172,9 +171,32 @@ function MediaToolsPage() {
   const isDefaultBrowse =
     !onlyFavorites && category === 'all' && formatFilter === 'ALL' && search.trim() === '';
   const { localCount } = getRegistrySummary();
+  const structuredData = useMemo(
+    () => ({
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: `All ${localCount} Local Media Tools — RazTool`,
+      url: `${SITE_URL}/tools/`,
+      mainEntity: {
+        '@type': 'ItemList',
+        numberOfItems: MEDIA_TOOLS.length,
+        itemListElement: MEDIA_TOOLS.map((tool, index) => ({
+          '@type': 'ListItem',
+          position: index + 1,
+          name: tool.name,
+          url: `${SITE_URL}${withTrailingSlash(`/tools/${tool.slug}`)}`,
+        })),
+      },
+    }),
+    [localCount],
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10 space-y-12">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
       {/* Header */}
       <div className="space-y-3 border-b border-border pb-8 text-center sm:text-left">
         <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
