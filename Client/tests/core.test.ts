@@ -121,6 +121,7 @@ import {
 } from '../src/lib/protectPdfUtils.ts';
 import {
   MEDIA_TOOLS,
+  getCatalogSeoKeywords,
   getPrerenderPaths,
   getRegistrySummary,
   getRelatedTools,
@@ -429,6 +430,40 @@ test('high-intent conversion SEO keywords map to target catalog tools', () => {
   assert.ok(byId.get('video-loop-reverse')?.keywords?.includes('loop video'));
   assert.ok(byId.get('app-icon-generator')?.keywords?.includes('favicon generator'));
   assert.ok(byId.get('qr-code')?.keywords?.includes('qr code generator'));
+
+  // Every catalog tool should define dedicated SEO metadata for search snippets.
+  for (const tool of MEDIA_TOOLS) {
+    assert.ok(tool.seoTitle && tool.seoTitle.trim().length > 10, `Missing seoTitle for ${tool.slug}`);
+    assert.ok(tool.seoDescription && tool.seoDescription.trim().length > 20, `Missing seoDescription for ${tool.slug}`);
+  }
+
+  // Hub SEO keyword list includes every tool's primary keyword without duplicates.
+  const hubKeywords = new Set(getCatalogSeoKeywords(['pdf editor', 'qr']).map((k) => k.toLowerCase()));
+  assert.ok(hubKeywords.has('pdf editor'));
+  assert.ok(hubKeywords.has('qr'));
+  for (const tool of MEDIA_TOOLS) {
+    const primary = (tool.keywords?.[0] ?? tool.name).toLowerCase();
+    assert.ok(hubKeywords.has(primary), `Hub keywords missing "${primary}" for ${tool.slug}`);
+  }
+
+  // Single-word, multi-word, broad, and Hinglish queries resolve to matching tools.
+  const searchChecks: [string, string][] = [
+    ['qr', 'qr-code'],
+    ['qr scanner', 'qr-code'],
+    ['pdf remove password', 'unlock-pdf'],
+    ['excel json', 'excel-to-csv'],
+    ['jpg 50kb', 'image-compressor'],
+    ['pdf se word', 'pdf-to-word'],
+    ['word se pdf', 'word-to-pdf'],
+    ['pdf size kam', 'compress-pdf'],
+    ['photo ka size kam', 'image-compressor'],
+    ['background hatao', 'image-background'],
+    ['pdf editor', 'sign-pdf'],
+  ];
+  for (const [query, expectedId] of searchChecks) {
+    const tool = byId.get(expectedId);
+    assert.ok(tool && matchesToolQuery(tool, query), `Expected "${query}" to match ${expectedId}`);
+  }
 });
 
 test('pdfLibHelpers handle PDF bottom-left crop geometry, page numbering, RGB hex, and text join', () => {
