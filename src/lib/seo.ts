@@ -1,6 +1,6 @@
 import type { MetaDescriptor } from 'react-router';
 
-const DEFAULT_SITE_URL = 'https://raztool.pages.dev';
+const DEFAULT_SITE_URL = 'https://razwebtools.pages.dev';
 const rawSiteUrl = (import.meta.env.VITE_SITE_URL || '').trim().replace(/\/$/, '');
 const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawSiteUrl);
 
@@ -33,7 +33,7 @@ export function buildRouteMeta({
   path,
   keywords,
   noIndex = false,
-  imageAlt = 'RazTool — Private local browser tools for PDF, Office, Image, Audio & Video',
+  imageAlt = 'RazWebTools — Private local browser tools for PDF, Office, Image, Audio & Video',
 }: RouteMetaInput): MetaDescriptor[] {
   const normalizedPath = withTrailingSlash(path);
   const canonicalUrl = `${SITE_URL}${normalizedPath}`;
@@ -46,7 +46,7 @@ export function buildRouteMeta({
     { name: 'robots', content: noIndex ? 'noindex, nofollow' : 'index, follow' },
     { tagName: 'link', rel: 'canonical', href: canonicalUrl },
     { property: 'og:type', content: 'website' },
-    { property: 'og:site_name', content: 'RazTool' },
+    { property: 'og:site_name', content: 'RazWebTools' },
     { property: 'og:title', content: title },
     { property: 'og:description', content: description },
     { property: 'og:url', content: canonicalUrl },

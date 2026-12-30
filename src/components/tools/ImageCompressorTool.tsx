@@ -134,7 +134,7 @@ const ImageCompressorTool = () => {
         outputMime,
         quality,
         targetBytes: effectiveTargetBytes,
-        zipName: `raztool_compressed_${batch.items.length}.zip`,
+        zipName: `razwebtools_compressed_${batch.items.length}.zip`,
         filenameFor: (file) => `${stripExtension(file.name)}_compressed.${ext}`,
         draw: compressDraw,
       });

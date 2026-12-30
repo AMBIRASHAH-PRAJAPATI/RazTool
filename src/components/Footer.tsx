@@ -11,7 +11,7 @@ const Footer = () => {
         <div className="col-span-2 md:col-span-3 lg:col-span-2 space-y-3">
           <Link to="/" className="inline-flex items-center gap-2 font-display text-lg font-bold tracking-tight">
             <span className="w-2.5 h-2.5 bg-primary border border-foreground/30 inline-block" aria-hidden="true" />
-            <span>RazTool</span>
+            <span>RazWebTools</span>
           </Link>
           <p className="text-sm text-muted-foreground max-w-sm leading-relaxed">
             Practical, privacy-conscious audio, video, image, and PDF utilities processed directly in your browser.
@@ -58,7 +58,7 @@ const Footer = () => {
 
       <div className="border-t border-border">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left text-xs text-muted-foreground">
-          <p>© {new Date().getFullYear()} RazTool. Built for personal and authorized media workflows.</p>
+          <p>© {new Date().getFullYear()} RazWebTools. Built for personal and authorized media workflows.</p>
           <p>Zero accounts required · Local files never leave your browser.</p>
         </div>
       </div>

@@ -355,7 +355,7 @@ export async function buildRedactedPdf(params: {
         }
       }
     } else {
-      outDoc.setProducer('RazTool');
+      outDoc.setProducer('RazWebTools');
     }
 
     onProgress?.(95, 'Saving redacted PDF...');

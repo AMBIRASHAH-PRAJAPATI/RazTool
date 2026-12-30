@@ -15,7 +15,12 @@ import { useEffect } from 'react';
 import posthog from './lib/posthog';
 
 export const links: LinksFunction = () => [
+  { rel: 'icon', href: '/favicon.ico', sizes: '48x48' },
   { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
+  { rel: 'icon', type: 'image/png', sizes: '48x48', href: '/favicon-48x48.png' },
+  { rel: 'icon', type: 'image/png', sizes: '96x96', href: '/favicon-96x96.png' },
+  { rel: 'icon', type: 'image/png', sizes: '192x192', href: '/icon-192.png' },
+  { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
   { rel: 'manifest', href: '/manifest.webmanifest' },
   { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
   { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
@@ -74,7 +79,7 @@ export function ErrorBoundary({ error }: { error: unknown }) {
 
   if (isRouteErrorResponse(error) && error.status === 404) {
     heading = '404 — Page not found';
-    message = 'The page you requested does not exist on RazTool.';
+    message = 'The page you requested does not exist on RazWebTools.';
   }
 
   return (

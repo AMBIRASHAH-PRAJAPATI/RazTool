@@ -39,11 +39,44 @@ interface IconTarget {
 const ICON_TARGETS: IconTarget[] = [
   { filename: 'favicon-16x16.png', size: 16, label: 'Browser Tab 16px' },
   { filename: 'favicon-32x32.png', size: 32, label: 'Favicon 32px' },
+  { filename: 'favicon-48x48.png', size: 48, label: 'Google Search 48px' },
+  { filename: 'favicon-96x96.png', size: 96, label: 'High-DPI 96px' },
   { filename: 'apple-touch-icon.png', size: 180, label: 'Apple Touch 180px' },
   { filename: 'icon-192.png', size: 192, label: 'PWA 192px' },
   { filename: 'icon-512.png', size: 512, label: 'PWA 512px' },
   { filename: 'icon-maskable-512.png', size: 512, label: 'Maskable 512px', forceSquare: true },
 ];
+
+/** Builds a multi-size PNG-in-ICO file (16/32/48px) with zero external dependencies. */
+function buildIcoBlob(entries: { size: number; png: Uint8Array }[]): Blob {
+  const headerSize = 6 + entries.length * 16;
+  const totalSize = headerSize + entries.reduce((sum, e) => sum + e.png.byteLength, 0);
+  const buffer = new ArrayBuffer(totalSize);
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+
+  view.setUint16(0, 0, true); // Reserved
+  view.setUint16(2, 1, true); // Type: 1 = icon
+  view.setUint16(4, entries.length, true);
+
+  let offset = headerSize;
+  entries.forEach((entry, idx) => {
+    const dir = 6 + idx * 16;
+    const dim = entry.size >= 256 ? 0 : entry.size;
+    view.setUint8(dir, dim);
+    view.setUint8(dir + 1, dim);
+    view.setUint8(dir + 2, 0); // Color palette
+    view.setUint8(dir + 3, 0); // Reserved
+    view.setUint16(dir + 4, 1, true); // Color planes
+    view.setUint16(dir + 6, 32, true); // Bits per pixel
+    view.setUint32(dir + 8, entry.png.byteLength, true);
+    view.setUint32(dir + 12, offset, true);
+    bytes.set(entry.png, offset);
+    offset += entry.png.byteLength;
+  });
+
+  return new Blob([buffer], { type: 'image/x-icon' });
+}
 
 interface GeneratedIcon {
   filename: string;
@@ -191,6 +224,22 @@ const AppIconGeneratorTool = () => {
         URL.revokeObjectURL(url);
       }
 
+      const icoSizes = new Set([16, 32, 48]);
+      const icoInputs: { size: number; png: Uint8Array }[] = [];
+      for (const item of nextIcons) {
+        if (icoSizes.has(item.size)) {
+          icoInputs.push({ size: item.size, png: new Uint8Array(await item.blob.arrayBuffer()) });
+        }
+      }
+      const icoBlob = buildIcoBlob(icoInputs);
+      nextIcons.push({
+        filename: 'favicon.ico',
+        size: 48,
+        label: 'Multi-size ICO (16–48px)',
+        blob: icoBlob,
+        url: URL.createObjectURL(icoBlob),
+      });
+
       const manifestJson = JSON.stringify(
         {
           name: appName.trim() || stripExtension(sourceFile.name),
@@ -251,7 +300,7 @@ const AppIconGeneratorTool = () => {
           kind="image"
           accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
           title="Drop a logo or square graphic to build a full Favicon + PWA icon ZIP"
-          formatsLabel="PNG, SVG, JPG, WebP · Exports 16px to 512px PNGs + webmanifest"
+          formatsLabel="PNG, SVG, JPG, WebP · Exports 16px–512px PNGs, favicon.ico & webmanifest"
           maxSizeLabel="Recommended source: 512×512 px or SVG"
           onFileSelected={handleFileSelected}
         />
@@ -269,7 +318,10 @@ const AppIconGeneratorTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          {Math.min(dims.w, dims.h) > 0 && Math.min(dims.w, dims.h) < 256 && (
+          {Math.min(dims.w, dims.h) > 0 &&
+            Math.min(dims.w, dims.h) < 256 &&
+            sourceFile.type !== 'image/svg+xml' &&
+            !sourceFile.name.toLowerCase().endsWith('.svg') && (
             <p
               role="status"
               aria-live="polite"
@@ -506,11 +558,11 @@ const AppIconGeneratorTool = () => {
           <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
             <div>
               <span className="text-[11px] text-muted-foreground block">PNG sizes</span>
-              <span className="font-semibold text-foreground">16, 32, 180, 192, 512px</span>
+              <span className="font-semibold text-foreground">16, 32, 48, 96, 180, 192, 512px</span>
             </div>
             <div>
               <span className="text-[11px] text-muted-foreground block">Extras</span>
-              <span className="font-semibold text-foreground">Maskable + webmanifest</span>
+              <span className="font-semibold text-foreground">favicon.ico + Maskable + manifest</span>
             </div>
             <div>
               <span className="text-[11px] text-muted-foreground block">Background</span>
@@ -544,7 +596,7 @@ const AppIconGeneratorTool = () => {
         <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
             <span className="text-sm font-semibold text-foreground">
-              Ready: 6 PNG Icons + site.webmanifest
+              Ready: 8 PNG Icons + favicon.ico + site.webmanifest
             </span>
             <Button
               type="button"

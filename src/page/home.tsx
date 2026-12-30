@@ -8,7 +8,7 @@ import HomeWorkflowAndFaq from '@/components/home/HomeWorkflowAndFaq';
 export function meta() {
   const { localCount } = getRegistrySummary();
   return buildRouteMeta({
-    title: 'RazTool — Free Browser PDF Editor, Image, Audio & Video Tools',
+    title: 'RazWebTools — Free Browser PDF Editor, Image, Audio & Video Tools',
     description: `${localCount} local browser tools including a private PDF editor (sign, compress, merge, split, redact, compare), PDF to Word, Word & Excel converters, OCR, Background Remover, Passport Crop & Audio/Video editors.`,
     keywords: getCatalogSeoKeywords([
       'online media tools',
@@ -34,13 +34,14 @@ export default function HomePage() {
     '@graph': [
       {
         '@type': 'Organization',
-        name: 'RazTool',
+        name: 'RazWebTools',
         url: `${SITE_URL}/`,
-        logo: `${SITE_URL}/favicon.svg`,
+        logo: `${SITE_URL}/icon-512.png`,
       },
       {
         '@type': 'WebSite',
-        name: 'RazTool',
+        name: 'RazWebTools',
+        alternateName: ['Raz Web Tools', 'razwebtools.pages.dev'],
         url: `${SITE_URL}/`,
       },
       {

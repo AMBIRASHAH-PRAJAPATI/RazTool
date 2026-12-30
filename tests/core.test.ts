@@ -204,7 +204,7 @@ test('audio formatting and extension helpers handle edge cases', () => {
 });
 
 test('buildZipBlob outputs valid store-mode ZIP signatures and central directory', async () => {
-  const payloadA = new TextEncoder().encode('hello raztool');
+  const payloadA = new TextEncoder().encode('hello razwebtools');
   const payloadB = new TextEncoder().encode('tile two data 12345');
 
   const zipBlob = await buildZipBlob([
@@ -266,7 +266,11 @@ test('SEO and public branding assets exist in Client/public', () => {
   assert.ok(homeDataRaw.includes(`All ${MEDIA_TOOLS.length}`), 'homeData.json should match current catalog count');
 
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/favicon.svg'), 'utf8').includes('<svg'));
-  assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/manifest.webmanifest'), 'utf8').includes('RazTool'));
+  assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/favicon.ico')).byteLength > 22);
+  for (const icon of ['favicon-16x16.png', 'favicon-32x32.png', 'favicon-48x48.png', 'favicon-96x96.png', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {
+    assert.ok(readFileSync(resolve(CLIENT_ROOT, `public/${icon}`)).byteLength > 100, `Missing or empty public/${icon}`);
+  }
+  assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/manifest.webmanifest'), 'utf8').includes('RazWebTools'));
   assert.ok(readFileSync(resolve(CLIENT_ROOT, 'public/og-image.png')).byteLength > 1024);
 
   const headersFile = readFileSync(resolve(CLIENT_ROOT, 'public/_headers'), 'utf8');
@@ -734,7 +738,7 @@ test('OCR utilities validate magic signatures and enforce PDF page caps', async 
 test('protectPdfBytes encrypts PDFs losslessly and validates passwords and signatures', async () => {
   const { PDFDocument } = await import('pdf-lib');
   const doc = await PDFDocument.create();
-  doc.addPage([300, 300]).drawText('Confidential RazTool PDF');
+  doc.addPage([300, 300]).drawText('Confidential RazWebTools PDF');
   const plainBytes = await doc.save();
 
   const encrypted = await protectPdfBytes({
@@ -1837,7 +1841,7 @@ test('audio and PDF metadata helpers strip tags/dates cleanly and sync XMP', asy
       author: 'Bob',
       subject: 'Summary',
       keywords: 'pdf, clean',
-      creator: 'RazTool',
+      creator: 'RazWebTools',
       producer: 'pdf-lib',
     },
   });

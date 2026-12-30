@@ -15,14 +15,14 @@ export function meta({ params }: { params: { slug?: string } }) {
   const tool = getToolBySlug(params.slug);
   if (!tool) {
     return buildRouteMeta({
-      title: 'Tool Not Found — RazTool',
-      description: 'The requested media tool could not be found on RazTool.',
+      title: 'Tool Not Found — RazWebTools',
+      description: 'The requested media tool could not be found on RazWebTools.',
       path: `/tools/${params.slug ?? ''}`,
       noIndex: true,
     });
   }
   return buildRouteMeta({
-    title: tool.seoTitle || `${tool.name} — Free Online Tool | RazTool`,
+    title: tool.seoTitle || `${tool.name} — Free Online Tool | RazWebTools`,
     description: tool.seoDescription || tool.description,
     keywords: tool.keywords,
     path: `/tools/${tool.slug}`,
@@ -121,11 +121,11 @@ function ToolDetailPage() {
   useEffect(() => {
     if (!tool || tool.status !== 'available') return;
     try {
-      const raw = localStorage.getItem('raztool-recent-tools');
+      const raw = localStorage.getItem('razwebtools-recent-tools') ?? localStorage.getItem('raztool-recent-tools');
       const parsed = raw ? (JSON.parse(raw) as unknown) : [];
       const prev = Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
       const next = [tool.id, ...prev.filter((id) => id !== tool.id)].slice(0, 6);
-      localStorage.setItem('raztool-recent-tools', JSON.stringify(next));
+      localStorage.setItem('razwebtools-recent-tools', JSON.stringify(next));
     } catch {
       // Ignore storage quota / privacy mode errors.
     }

@@ -16,7 +16,7 @@ import { captureEvent } from '@/lib/posthog';
 export function meta() {
   const { localCount } = getRegistrySummary();
   return buildRouteMeta({
-    title: `All ${localCount} Local Media Tools — PDF Editor, Office, Image, Audio & Video | RazTool`,
+    title: `All ${localCount} Local Media Tools — PDF Editor, Office, Image, Audio & Video | RazWebTools`,
     description: `Browse ${localCount} local in-browser tools including a private PDF editor (sign, compress, redact, merge, split, compare), Word & Excel converters, OCR, CSV/JSON, images, audio & video.`,
     keywords: getCatalogSeoKeywords([
       'all media tools',
@@ -96,9 +96,9 @@ function MediaToolsPage() {
 
   useEffect(() => {
     try {
-      const rawFavs = localStorage.getItem('raztool-favorites');
+      const rawFavs = localStorage.getItem('razwebtools-favorites') ?? localStorage.getItem('raztool-favorites');
       if (rawFavs) setFavorites(JSON.parse(rawFavs));
-      const rawRecent = localStorage.getItem('raztool-recent-tools');
+      const rawRecent = localStorage.getItem('razwebtools-recent-tools') ?? localStorage.getItem('raztool-recent-tools');
       if (rawRecent) setRecentIds(JSON.parse(rawRecent));
     } catch {
       // Ignore invalid localStorage data.
@@ -114,7 +114,7 @@ function MediaToolsPage() {
     setFavorites((prev) => {
       const adding = !prev.includes(id);
       const next = adding ? [...prev, id] : prev.filter((item) => item !== id);
-      localStorage.setItem('raztool-favorites', JSON.stringify(next));
+      localStorage.setItem('razwebtools-favorites', JSON.stringify(next));
       captureEvent('tool_favorited', {
         target_tool_slug: id,
         action: adding ? 'add' : 'remove',
@@ -161,6 +161,7 @@ function MediaToolsPage() {
   const clearRecentTools = () => {
     setRecentIds([]);
     try {
+      localStorage.removeItem('razwebtools-recent-tools');
       localStorage.removeItem('raztool-recent-tools');
     } catch {
       // Ignore storage errors.
@@ -175,7 +176,7 @@ function MediaToolsPage() {
     () => ({
       '@context': 'https://schema.org',
       '@type': 'CollectionPage',
-      name: `All ${localCount} Local Media Tools — RazTool`,
+      name: `All ${localCount} Local Media Tools — RazWebTools`,
       url: `${SITE_URL}/tools/`,
       mainEntity: {
         '@type': 'ItemList',

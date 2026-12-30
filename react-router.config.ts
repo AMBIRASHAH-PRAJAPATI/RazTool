@@ -19,7 +19,7 @@ export default {
     const env = loadEnv(process.env.NODE_ENV || 'production', process.cwd(), 'VITE_');
     const rawSiteUrl = (process.env.VITE_SITE_URL || env.VITE_SITE_URL || '').trim().replace(/\/$/, '');
     const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(rawSiteUrl);
-    const siteUrl = rawSiteUrl && !isLocalOrigin ? rawSiteUrl : 'https://raztool.pages.dev';
+    const siteUrl = rawSiteUrl && !isLocalOrigin ? rawSiteUrl : 'https://razwebtools.pages.dev';
     const lastmod = new Date().toISOString().slice(0, 10);
     const allPaths = getSitemapPaths();
     const urlEntries = allPaths

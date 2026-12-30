@@ -24,7 +24,7 @@ const QrCodeTool = () => {
 
   // Create mode state
   const [kind, setKind] = useState<PayloadKind>('url');
-  const [urlText, setUrlText] = useState('https://raztool.pages.dev');
+  const [urlText, setUrlText] = useState('https://razwebtools.pages.dev');
   const [plainText, setPlainText] = useState('');
   const [wifiSsid, setWifiSsid] = useState('');
   const [wifiPass, setWifiPass] = useState('');

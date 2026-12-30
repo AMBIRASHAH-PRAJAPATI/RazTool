@@ -1,6 +1,6 @@
 {
-  "name": "RazTool — Browser Media Utilities",
-  "short_name": "RazTool",
+  "name": "RazWebTools — Browser Media Utilities",
+  "short_name": "RazWebTools",
   "description": "Local-first audio, video, image, and PDF tools that run directly in your browser.",
   "start_url": "/",
   "display": "standalone",
@@ -12,6 +12,22 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

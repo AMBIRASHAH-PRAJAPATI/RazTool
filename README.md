@@ -1,8 +1,8 @@
-# RazTool — In-Browser Media, Document & Data Studio
+# RazWebTools — In-Browser Media, Document & Data Studio
 
 A privacy-first web utility suite featuring **66 in-browser tools** for Audio, Video, PDF & Office Documents, Image Studio, and Data Utilities.
 
-**Live Site:** [https://raztool.pages.dev](https://raztool.pages.dev)
+**Live Site:** [https://razwebtools.pages.dev](https://razwebtools.pages.dev)
 
 Every tool runs locally in browser memory using the Web Audio API, HTML5 Canvas, WebAssembly, and client-side JavaScript engines. User files are never uploaded to a server.
 
@@ -33,7 +33,7 @@ Every tool runs locally in browser memory using the Web Audio API, HTML5 Canvas,
 ## Project Structure
 
 ```text
-RazTool/
+RazWebTools/
 ├── public/                        # Static assets, _headers, manifest.webmanifest, favicon, og-image
 ├── src/
 │   ├── components/
@@ -130,7 +130,7 @@ The development server runs at `http://localhost:5173`.
 Copy `.env.example` to `.env` if you want to override defaults (all variables are optional):
 
 ```env
-VITE_SITE_URL=https://raztool.pages.dev
+VITE_SITE_URL=https://razwebtools.pages.dev
 # Optional: self-hosted base URL containing ffmpeg-core.js & ffmpeg-core.wasm
 VITE_FFMPEG_BASE_URL=
 # Optional: PostHog public project token and ingestion host
@@ -138,7 +138,7 @@ VITE_PUBLIC_POSTHOG_PROJECT_TOKEN=
 VITE_PUBLIC_POSTHOG_HOST=https://us.i.posthog.com
 ```
 
-> **Note:** In `react-router.config.ts` and `src/lib/seo.ts`, `localhost` / `127.0.0.1` origins are automatically ignored during production builds so generated `sitemap.xml`, `robots.txt`, and canonical URLs always fall back to `https://raztool.pages.dev`.
+> **Note:** In `react-router.config.ts` and `src/lib/seo.ts`, `localhost` / `127.0.0.1` origins are automatically ignored during production builds so generated `sitemap.xml`, `robots.txt`, and canonical URLs always fall back to `https://razwebtools.pages.dev`.
 
 ### Scripts
 
@@ -260,7 +260,7 @@ At build end, `react-router.config.ts`:
 
 ## Deployment (Cloudflare Pages)
 
-Production is hosted on Cloudflare Pages at [https://raztool.pages.dev](https://raztool.pages.dev):
+Production is hosted on Cloudflare Pages at [https://razwebtools.pages.dev](https://razwebtools.pages.dev):
 
 | Setting | Value |
 | --- | --- |
