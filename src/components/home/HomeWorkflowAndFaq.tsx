@@ -16,7 +16,7 @@ export default function HomeWorkflowAndFaq() {
                 03 / Workflow
               </span>
               <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground mt-1.5 text-balance">
-                How RazTool Works
+                How RazWebTools Works
               </h2>
             </div>
 

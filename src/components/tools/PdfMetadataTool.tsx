@@ -176,7 +176,7 @@ const PdfMetadataTool = () => {
               { key: 'author', label: 'Author', placeholder: 'e.g. Jane Doe' },
               { key: 'subject', label: 'Subject', placeholder: 'Document summary' },
               { key: 'keywords', label: 'Keywords (comma-separated)', placeholder: 'report, finance, 2026' },
-              { key: 'creator', label: 'Creator App', placeholder: 'e.g. RazTool' },
+              { key: 'creator', label: 'Creator App', placeholder: 'e.g. RazWebTools' },
               { key: 'producer', label: 'Producer Engine', placeholder: 'e.g. pdf-lib' },
             ] as const).map((field) => (
               <div key={field.key} className="space-y-1">

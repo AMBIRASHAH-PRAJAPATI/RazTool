@@ -27,7 +27,7 @@ export function useImageBatch() {
   const [items, setItems] = useState<BatchQueueItem[]>([]);
   const [results, setResults] = useState<BatchResultItem[]>([]);
   const [zipBlob, setZipBlob] = useState<Blob | null>(null);
-  const [zipFilename, setZipFilename] = useState('raztool_batch.zip');
+  const [zipFilename, setZipFilename] = useState('razwebtools_batch.zip');
   const [error, setError] = useState('');
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });

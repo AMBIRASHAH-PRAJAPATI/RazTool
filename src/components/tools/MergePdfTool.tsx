@@ -211,7 +211,7 @@ const MergePdfTool = () => {
       settingsKey,
       ext: 'pdf',
       formatLabel: `PDF · ${totalSelectedPages} ${totalSelectedPages === 1 ? 'page' : 'pages'}`,
-      filename: `raztool_merged_${pdfs.length}files_${totalSelectedPages}p.pdf`,
+      filename: `razwebtools_merged_${pdfs.length}files_${totalSelectedPages}p.pdf`,
       verifyKind: 'pdf',
       meta: { pageCount: totalSelectedPages, totalInputBytes },
       execute: async ({ setStatus, setProgress }) => {

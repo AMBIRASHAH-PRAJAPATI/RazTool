@@ -43,7 +43,7 @@ const Navbar = () => {
   useEffect(() => {
     if (!themeInitialized.current) {
       themeInitialized.current = true;
-      const savedDark = localStorage.getItem('raztool-theme') === 'dark';
+      const savedDark = (localStorage.getItem('razwebtools-theme') ?? localStorage.getItem('raztool-theme')) === 'dark';
       if (savedDark) {
         setIsDark(true);
         document.documentElement.classList.add('dark');
@@ -51,7 +51,7 @@ const Navbar = () => {
       return;
     }
     document.documentElement.classList.toggle('dark', isDark);
-    localStorage.setItem('raztool-theme', isDark ? 'dark' : 'light');
+    localStorage.setItem('razwebtools-theme', isDark ? 'dark' : 'light');
   }, [isDark]);
 
   useEffect(() => {
@@ -89,7 +89,7 @@ const Navbar = () => {
             className="inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight text-foreground hover:opacity-85 transition-opacity shrink-0"
           >
             <span className="w-3 h-3 bg-primary border border-foreground/30 inline-block" aria-hidden="true" />
-            <span>RazTool</span>
+            <span>RazWebTools</span>
           </Link>
 
           <nav className="hidden lg:flex items-center gap-1" aria-label="Main navigation">

@@ -226,7 +226,7 @@ const ImageToPdfTool = () => {
       settingsKey,
       ext: 'pdf',
       formatLabel: `PDF · ${count} ${count === 1 ? 'page' : 'pages'}`,
-      filename: `raztool_images_${count}p.pdf`,
+      filename: `razwebtools_images_${count}p.pdf`,
       verifyKind: 'pdf',
       meta: { pageCount: count, totalInputBytes },
       execute: async ({ setStatus }) => {

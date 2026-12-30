@@ -32,7 +32,7 @@ if (typeof window !== 'undefined') {
       capture_exceptions: true,
       // Structured logs: only lines sent via `logToPosthog` are exported (console capture stays off).
       logs: {
-        serviceName: 'raztool-web',
+        serviceName: 'razwebtools-web',
         environment: import.meta.env.MODE,
       },
     });

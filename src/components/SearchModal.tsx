@@ -113,7 +113,7 @@ const SearchModal = ({ open, onClose }: SearchModalProps) => {
       className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-start justify-center pt-12 sm:pt-20 px-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Search RazTool utilities"
+      aria-label="Search RazWebTools utilities"
       onClick={onClose}
     >
       <div

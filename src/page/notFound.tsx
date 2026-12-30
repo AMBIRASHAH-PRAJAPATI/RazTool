@@ -4,8 +4,8 @@ import { buildRouteMeta } from '../lib/seo';
 
 export function meta() {
   return buildRouteMeta({
-    title: '404 — Page Not Found | RazTool',
-    description: 'The requested page could not be found on RazTool.',
+    title: '404 — Page Not Found | RazWebTools',
+    description: 'The requested page could not be found on RazWebTools.',
     path: '/404',
     noIndex: true,
   });

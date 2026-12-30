@@ -2393,7 +2393,7 @@ export async function buildDocxBlobFromPages(
           new Paragraph({
             bullet: block.bullet ? { level: listLevel } : undefined,
             numbering: isNumberedItem
-              ? { reference: 'raztool-decimal-list', level: listLevel, instance: numberedListInstance }
+              ? { reference: 'razwebtools-decimal-list', level: listLevel, instance: numberedListInstance }
               : undefined,
             children:
               cleanSpans.length > 0
@@ -2488,12 +2488,12 @@ export async function buildDocxBlobFromPages(
   const heightTwips = Math.round(Math.max(500, Math.min(1600, firstPage?.heightPt || 842)) * 20);
 
   const doc = new Document({
-    creator: 'RazTool',
+    creator: 'RazWebTools',
     title: options.title || 'Converted Document',
     numbering: {
       config: [
         {
-          reference: 'raztool-decimal-list',
+          reference: 'razwebtools-decimal-list',
           levels: [
             {
               level: 0,
