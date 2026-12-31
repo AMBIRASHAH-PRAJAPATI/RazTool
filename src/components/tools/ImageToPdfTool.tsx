@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
 import { MAX_MEDIA_FILE_BYTES } from '@/lib/audioUtils';
 import {
@@ -590,17 +591,20 @@ const ImageToPdfTool = () => {
                     <label htmlFor="pdf-max-side" className="text-xs font-mono text-muted-foreground shrink-0">
                       Page scale:
                     </label>
-                    <select
+                    <AppSelect
                       id="pdf-max-side"
-                      value={maxImageSide}
+                      ariaLabel="Page scale"
+                      value={String(maxImageSide)}
                       disabled={job.processing}
-                      onChange={(e) => setMaxImageSide(Number(e.target.value))}
-                      className="w-full h-11 px-2.5 text-xs font-mono bg-background border border-border rounded-md"
-                    >
-                      <option value={1800}>1800 px (Crisp)</option>
-                      <option value={1400}>1400 px (Balanced)</option>
-                      <option value={1000}>1000 px (Smallest)</option>
-                    </select>
+                      mono
+                      className="w-full"
+                      onValueChange={(v) => setMaxImageSide(Number(v))}
+                      options={[
+                        { value: '1800', label: '1800 px (Crisp)' },
+                        { value: '1400', label: '1400 px (Balanced)' },
+                        { value: '1000', label: '1000 px (Smallest)' },
+                      ]}
+                    />
                   </div>
                 </div>
               </div>

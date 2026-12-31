@@ -597,24 +597,24 @@ const AudioMergerTool = () => {
           <div className="flex justify-end pt-1">
             <Button
               type="button"
+              loading={job.processing}
               onClick={handleMerge}
               disabled={job.processing || tracks.length < 2}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <ListMusic className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Merging...' : `Merge ${tracks.length} ${trackLabel}`}
+              {!job.processing && <ListMusic className="w-4 h-4" />}
+              {job.processing ? 'Merging…' : `Merge ${tracks.length} ${trackLabel}`}
             </Button>
           </div>
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Merging audio locally…'}
+              progress={job.progress}
+              onCancel={() => job.cancel(resetFFmpeg)}
+            />
+          )}
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel(resetFFmpeg)}
-        />
       )}
 
       {tracks.length > 0 && job.snapshot && job.isStale && <StaleResultNotice />}

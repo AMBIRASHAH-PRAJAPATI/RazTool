@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
+import { AppSelect } from '@/components/ui/select';
 import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
 
 const AudioFadeTool = () => {
@@ -119,7 +120,7 @@ const AudioFadeTool = () => {
               value={fadeOut}
               disabled={processing}
               onChange={(e) => setFadeOut(parseFloat(e.target.value))}
-              className="w-full accent-lime-600"
+              className="w-full"
             />
           </div>
 
@@ -127,17 +128,20 @@ const AudioFadeTool = () => {
             <label htmlFor="fade-curve" className="text-xs font-mono text-muted-foreground block">
               Fade curve
             </label>
-            <select
+            <AppSelect
               id="fade-curve"
+              ariaLabel="Fade curve"
               value={curve}
               disabled={processing}
-              onChange={(e) => setCurve(e.target.value as 'tri' | 'qsin' | 'exp')}
-              className="w-full h-9 px-2.5 rounded-md border border-border bg-card text-xs font-mono"
-            >
-              <option value="qsin">Smooth (Quarter Sine)</option>
-              <option value="tri">Linear</option>
-              <option value="exp">Exponential</option>
-            </select>
+              mono
+              className="w-full"
+              onValueChange={(v) => setCurve(v as 'tri' | 'qsin' | 'exp')}
+              options={[
+                { value: 'qsin', label: 'Smooth (Quarter Sine)' },
+                { value: 'tri', label: 'Linear' },
+                { value: 'exp', label: 'Exponential' },
+              ]}
+            />
           </div>
         </div>
       )}

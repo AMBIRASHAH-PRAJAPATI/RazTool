@@ -59,7 +59,7 @@ function getStatusBadge(status: DiffSectionStatus, addedCount: number, removedCo
   if (status === 'added') {
     return {
       text: `Added (+${addedCount} ${unit})`,
-      cls: 'bg-lime-500/15 text-lime-900 dark:text-lime-200 border-lime-500/35',
+      cls: 'bg-success-soft text-success-ink border-success/35',
     };
   }
   if (status === 'removed') {
@@ -92,7 +92,7 @@ const UnifiedSectionBody: React.FC<{
             return (
               <ins
                 key={idx}
-                className="no-underline bg-lime-500/25 text-lime-950 dark:text-lime-100 rounded px-0.5 font-semibold"
+                className="no-underline bg-success/20 text-success-ink rounded px-0.5 font-semibold"
               >
                 {part.value}
               </ins>
@@ -120,12 +120,12 @@ const UnifiedSectionBody: React.FC<{
         const lines = splitDiffLines(part.value);
         const marker = part.added ? '+' : part.removed ? '-' : ' ';
         const rowCls = part.added
-          ? 'bg-lime-500/15 text-lime-950 dark:text-lime-100'
+          ? 'bg-success-soft text-success-ink'
           : part.removed
             ? 'bg-destructive/12 text-destructive'
             : 'text-foreground/85';
         const markerCls = part.added
-          ? 'text-lime-700 dark:text-lime-300 font-bold'
+          ? 'text-success-ink font-bold'
           : part.removed
             ? 'text-destructive font-bold'
             : 'text-muted-foreground';
@@ -184,7 +184,7 @@ const SideBySideSectionBody: React.FC<{
               return (
                 <ins
                   key={idx}
-                  className="no-underline bg-lime-500/25 text-lime-950 dark:text-lime-100 rounded px-0.5 font-semibold"
+                  className="no-underline bg-success/20 text-success-ink rounded px-0.5 font-semibold"
                 >
                   {part.value}
                 </ins>
@@ -205,7 +205,7 @@ const SideBySideSectionBody: React.FC<{
           const rowCls = highlighted
             ? side === 'a'
               ? 'bg-destructive/12 text-destructive'
-              : 'bg-lime-500/15 text-lime-950 dark:text-lime-100'
+              : 'bg-success-soft text-success-ink'
             : 'text-foreground/85';
           const marker = highlighted ? (side === 'a' ? '-' : '+') : ' ';
 
@@ -790,7 +790,7 @@ const ComparePdfTool: React.FC = () => {
                 </>
               )}
             </span>
-            <span className="text-lime-700 dark:text-lime-400 font-semibold">
+            <span className="text-success-ink font-semibold">
               +{summary.totalAdded} added {unitLabel}
             </span>
             <span className="text-destructive font-semibold">
@@ -803,7 +803,7 @@ const ComparePdfTool: React.FC = () => {
 
           {/* Identical Confirmation OR Single Paginated Difference Box */}
           {summary.identical ? (
-            <p className="inline-flex items-center gap-2 text-sm font-medium text-lime-800 dark:text-lime-300 py-1">
+            <p className="inline-flex items-center gap-2 text-sm font-medium text-success-ink py-1">
               <FileCheck2 className="w-4 h-4 shrink-0" />
               <span>
                 No text differences found across {summary.pagesACount}{' '}
@@ -883,7 +883,7 @@ const ComparePdfTool: React.FC = () => {
               className="min-h-[44px]"
             >
               {copied ? (
-                <Check className="w-4 h-4 mr-1.5 text-lime-600" />
+                <Check className="w-4 h-4 mr-1.5 text-success-ink" />
               ) : (
                 <Copy className="w-4 h-4 mr-1.5" />
               )}

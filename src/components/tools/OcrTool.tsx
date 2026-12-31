@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, Languages, ScanText, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { HelpTooltip } from '@/components/ui/tooltip';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview } from '@/lib/pdfJsLoader';
@@ -300,19 +301,18 @@ const OcrTool = () => {
                     text="Matches the main language in your document. First use downloads 4 to 15 MB of language data once, and works best on clear printed text rather than handwriting."
                   />
                 </div>
-                <select
+                <AppSelect
                   id="ocr-language"
+                  ariaLabel="Document language"
                   value={language}
                   disabled={processing}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-md border border-input bg-background text-sm text-foreground font-sans focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {OCR_LANGUAGES.map((lang) => (
-                    <option key={lang.code} value={lang.code}>
-                      {lang.label}
-                    </option>
-                  ))}
-                </select>
+                  className="w-full"
+                  onValueChange={setLanguage}
+                  options={OCR_LANGUAGES.map((lang) => ({
+                    value: lang.code,
+                    label: lang.label,
+                  }))}
+                />
               </div>
 
               {fileKind === 'pdf' && (

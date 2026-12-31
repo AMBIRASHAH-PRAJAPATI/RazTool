@@ -50,6 +50,7 @@ const MergePdfTool = () => {
   const history = board.past;
 
   const [loadingCount, setLoadingCount] = useState(false);
+  const [viewMode, setViewMode] = useState<'files' | 'pages'>('files');
   const inputRef = useRef<HTMLInputElement | null>(null);
   const thumbUrlsRef = useRef<string[]>([]);
   const mountedRef = useRef(true);
@@ -194,7 +195,6 @@ const MergePdfTool = () => {
     (acc, r) => acc + (r.resolved.error ? 0 : r.resolved.pages.length),
     0
   );
-  const totalSourcePages = pdfs.reduce((acc, p) => acc + p.pageCount, 0);
   const totalInputBytes = pdfs.reduce((acc, p) => acc + p.file.size, 0);
 
   const handleMerge = async () => {
@@ -251,84 +251,118 @@ const MergePdfTool = () => {
 
   return (
     <div className="space-y-5">
-      <div
-        role="button"
-        tabIndex={busy ? -1 : 0}
-        aria-disabled={busy}
-        onClick={() => !busy && inputRef.current?.click()}
-        onKeyDown={(e) => {
-          if (!busy && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            inputRef.current?.click();
-          }
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        tabIndex={-1}
+        aria-hidden="true"
+        accept="application/pdf,.pdf"
+        disabled={busy}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => {
+          handleAddFiles(e.target.files);
+          e.target.value = '';
         }}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e: React.DragEvent<HTMLDivElement>) => {
-          e.preventDefault();
-          if (!busy) handleAddFiles(e.dataTransfer.files);
-        }}
-        className={`flex flex-col items-center justify-center border-2 border-dashed border-border rounded-lg p-6 text-center bg-background hover:border-foreground/50 hover:bg-secondary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-          busy ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
-        }`}
-      >
-        <div className="w-10 h-10 rounded-md bg-accent text-accent-foreground border border-foreground/15 flex items-center justify-center mb-2">
-          <Plus className="w-5 h-5" />
-        </div>
-        <p className="text-sm font-semibold text-foreground">
-          {loadingCount
-            ? 'Inspecting PDF pages...'
-            : pdfs.length === 0
-              ? 'Add 2 or more PDF files to combine'
-              : 'Add more PDF files'}
-        </p>
-        <p className="text-xs text-muted-foreground mt-1">
-          Drag &amp; drop or choose multiple PDFs · Preserves vector text, fonts, and links locally
-        </p>
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          tabIndex={-1}
-          aria-hidden="true"
-          accept="application/pdf,.pdf"
-          disabled={busy}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => {
-            handleAddFiles(e.target.files);
-            e.target.value = '';
+        className="sr-only"
+      />
+
+      {pdfs.length === 0 && (
+        <div
+          role="button"
+          tabIndex={busy ? -1 : 0}
+          aria-disabled={busy}
+          onClick={() => !busy && inputRef.current?.click()}
+          onKeyDown={(e) => {
+            if (!busy && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              inputRef.current?.click();
+            }
           }}
-          className="sr-only"
-        />
-      </div>
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e: React.DragEvent<HTMLDivElement>) => {
+            e.preventDefault();
+            if (!busy) handleAddFiles(e.dataTransfer.files);
+          }}
+          className={`group flex flex-col items-center justify-center border-[1.5px] border-dashed border-border rounded-lg p-9 text-center bg-surface-subtle/55 hover:border-border-strong hover:bg-surface-subtle transition-colors focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 ${
+            busy ? 'opacity-55 cursor-not-allowed' : 'cursor-pointer'
+          }`}
+        >
+          <div className="w-11 h-11 rounded-lg bg-card border border-border-subtle text-cat-pdf flex items-center justify-center mb-3 transition-transform duration-200 group-hover:-translate-y-0.5">
+            <Plus className="w-5 h-5" />
+          </div>
+          <p className="text-sm font-semibold text-foreground">
+            {loadingCount ? 'Reading PDF pages…' : 'Add 2 or more PDF files'}
+          </p>
+          <p className="text-xs text-muted-foreground mt-1">
+            Drop files or click to browse · Processed locally
+          </p>
+        </div>
+      )}
 
       {pdfs.length === 0 && job.error && (
         <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />
       )}
 
       {pdfs.length > 0 && (
-        <div className="border border-border rounded-lg bg-card p-4 sm:p-5 space-y-4">
-          {/* Header Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-sm font-semibold text-foreground font-mono">
-                Merge order ({pdfs.length} {pdfs.length === 1 ? 'file' : 'files'})
+        <div className="border border-border rounded-lg bg-card p-4 sm:p-5 shadow-[var(--shadow-bench)] space-y-4">
+          {/* Sleek Header Toolbar with Files | Pages view toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-subtle">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                role="group"
+                aria-label="Merge view mode"
+                className="inline-flex rounded-md bg-surface-subtle p-0.5 shadow-[var(--shadow-recessed)]"
+              >
+                {([
+                  { id: 'files', label: 'Files' },
+                  { id: 'pages', label: 'Pages' },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={viewMode === tab.id}
+                    onClick={() => setViewMode(tab.id)}
+                    className={`min-h-[34px] px-3 text-xs font-mono rounded-[5px] transition-[background-color,color,box-shadow] ${
+                      viewMode === tab.id
+                        ? 'bg-card text-foreground font-semibold shadow-[var(--shadow-bench)]'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs font-mono text-muted-foreground tabular-nums hidden sm:inline">
+                {pdfs.length} {pdfs.length === 1 ? 'file' : 'files'} · {totalSelectedPages}p
               </span>
               <HelpTooltip
                 label="Reordering and page ranges"
-                text="Drag rows to reorder PDFs. Leave Pages blank to include the whole PDF, or enter a subset like 1-3, 5."
+                text="Drag rows to reorder PDFs. In Files view, leave Pages blank to include all pages or enter a range like 1-3, 5."
               />
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => inputRef.current?.click()}
+                className="min-h-[40px] text-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add</span>
+              </Button>
               <ActionTooltip label="Undo last change">
                 <Button
                   type="button"
                   size="icon"
-                  variant="outline"
+                  variant="ghost"
                   aria-label="Undo last change"
                   disabled={busy || history.length === 0}
                   onClick={handleUndo}
-                  className="min-h-[44px] min-w-[44px]"
+                  className="min-h-[40px] min-w-[40px]"
                 >
                   <Undo2 className="w-4 h-4" />
                 </Button>
@@ -337,11 +371,11 @@ const MergePdfTool = () => {
                 <Button
                   type="button"
                   size="icon"
-                  variant="outline"
+                  variant="ghost"
                   aria-label="Reverse PDF order"
                   disabled={busy || pdfs.length < 2}
                   onClick={handleReverseOrder}
-                  className="min-h-[44px] min-w-[44px]"
+                  className="min-h-[40px] min-w-[40px]"
                 >
                   <ArrowUpDown className="w-4 h-4" />
                 </Button>
@@ -354,7 +388,7 @@ const MergePdfTool = () => {
                   aria-label="Clear all PDFs"
                   disabled={busy}
                   onClick={handleReset}
-                  className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-destructive"
+                  className="min-h-[40px] min-w-[40px] text-muted-foreground hover:text-destructive-ink"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </Button>
@@ -362,8 +396,77 @@ const MergePdfTool = () => {
             </div>
           </div>
 
-          {/* Draggable PDF Rows with Page 1 Thumbnail & Page Range Filter */}
-          <ul className="space-y-3 pt-1 pr-2">
+          {viewMode === 'pages' ? (
+            /* Pages Overview Grid with dashed + Add files tile */
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+              {resolvedRows.map(({ item, resolved }, idx) => (
+                <div
+                  key={item.id}
+                  {...getItemDragProps(idx)}
+                  className={`group relative rounded-lg border bg-surface-sunken overflow-hidden transition-colors ${
+                    resolved.error
+                      ? 'border-destructive'
+                      : dragOverIdx === idx && dragIdx !== idx
+                        ? 'border-primary ring-2 ring-primary/35'
+                        : 'border-border hover:border-border-strong'
+                  } ${dragIdx === idx ? 'opacity-45' : ''}`}
+                >
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`Remove ${item.file.name}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeItem(item.id);
+                    }}
+                    className="absolute top-2 right-2 z-10 w-6 h-6 rounded-full bg-destructive text-destructive-foreground border-2 border-card shadow flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+
+                  <span className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] bg-surface-elevated/92 border border-border-subtle text-[11px] font-mono font-semibold text-foreground tabular-nums">
+                    <GripVertical className="w-3 h-3 text-muted-foreground cursor-grab" />
+                    {idx + 1}
+                  </span>
+
+                  <div className="aspect-[3/4] w-full p-2.5 flex items-center justify-center">
+                    {item.thumbUrl ? (
+                      <img
+                        src={item.thumbUrl}
+                        alt={`${item.file.name} preview`}
+                        draggable={false}
+                        className="w-full h-full object-contain rounded-[3px] bg-white shadow-[var(--shadow-bench)] pointer-events-none"
+                      />
+                    ) : (
+                      <FileText className="w-7 h-7 text-muted-foreground" />
+                    )}
+                  </div>
+
+                  <div className="px-2.5 py-2 border-t border-border-subtle bg-card flex items-center justify-between gap-2 text-[11px] font-mono">
+                    <span className="truncate text-foreground font-medium" title={item.file.name}>
+                      {item.file.name}
+                    </span>
+                    <span className="text-muted-foreground shrink-0 tabular-nums">
+                      {resolved.pages.length}p
+                    </span>
+                  </div>
+                </div>
+              ))}
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => inputRef.current?.click()}
+                className="aspect-[3/4] rounded-lg border-[1.5px] border-dashed border-border hover:border-border-strong hover:bg-surface-subtle transition-colors flex flex-col items-center justify-center gap-2 text-muted-foreground hover:text-foreground p-4"
+              >
+                <Plus className="w-5 h-5" />
+                <span className="text-xs font-semibold">Add PDFs</span>
+                <span className="text-[11px] font-mono">PDF</span>
+              </button>
+            </div>
+          ) : (
+            /* Draggable PDF Rows with Page 1 Thumbnail & Page Range Filter */
+            <ul className="space-y-3 pt-1 pr-2">
             {resolvedRows.map(({ item, resolved }, idx) => {
               const isDragSource = dragIdx === idx;
               const isDragTarget = dragOverIdx === idx && dragIdx !== idx;
@@ -495,46 +598,37 @@ const MergePdfTool = () => {
                 </li>
               );
             })}
-          </ul>
+            </ul>
+          )}
 
-          {/* Unboxed Inline Summary */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
-            <span>
-              <strong className="text-foreground">{pdfs.length}</strong> PDFs (
-              {formatBytes(totalInputBytes)})
+          {/* Action Bar + Inline Progress */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border-subtle">
+            <span className="text-xs font-mono text-muted-foreground tabular-nums">
+              {pdfs.length} {pdfs.length === 1 ? 'PDF' : 'PDFs'} · {totalSelectedPages} {totalSelectedPages === 1 ? 'page' : 'pages'} · {formatBytes(totalInputBytes)}
             </span>
-            <span>
-              Output pages:{' '}
-              <strong className="text-foreground">
-                {totalSelectedPages} of {totalSourcePages}
-              </strong>
-            </span>
-            <span>Lossless page copy</span>
-          </div>
 
-          <div className="flex justify-end pt-1">
             <Button
               type="button"
+              loading={job.processing}
               onClick={handleMerge}
               disabled={busy || pdfs.length < 2 || hasRangeError || totalSelectedPages === 0}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <Files className="w-4 h-4 mr-1.5" />
+              {!job.processing && <Files className="w-4 h-4" />}
               {job.processing
-                ? 'Merging PDFs...'
+                ? 'Merging…'
                 : `Merge ${pdfs.length} PDFs (${totalSelectedPages}p)`}
             </Button>
           </div>
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Merging PDFs locally…'}
+              progress={job.progress}
+              onCancel={() => job.cancel()}
+            />
+          )}
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel()}
-        />
       )}
 
       {pdfs.length > 0 && job.snapshot && job.isStale && (

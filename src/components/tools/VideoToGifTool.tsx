@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { AlertTriangle, Download, Film } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
 import { useObjectUrl } from '@/lib/useObjectUrl';
@@ -243,34 +244,40 @@ const VideoToGifTool = () => {
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
-            <label className="space-y-1">
+            <div className="space-y-1">
               <span className="text-muted-foreground block">Frame rate (FPS)</span>
-              <select
-                value={fps}
+              <AppSelect
+                ariaLabel="Frame rate"
+                value={String(fps)}
                 disabled={job.processing}
-                onChange={(e) => setFps(Number(e.target.value))}
-                className="w-full h-11 px-2.5 rounded-md border border-border bg-card text-xs font-mono"
-              >
-                <option value={8}>8 FPS (Smallest)</option>
-                <option value={10}>10 FPS</option>
-                <option value={12}>12 FPS (Balanced)</option>
-                <option value={15}>15 FPS (Smooth)</option>
-              </select>
-            </label>
+                mono
+                className="w-full"
+                onValueChange={(v) => setFps(Number(v))}
+                options={[
+                  { value: '8', label: '8 FPS (Smallest)' },
+                  { value: '10', label: '10 FPS' },
+                  { value: '12', label: '12 FPS (Balanced)' },
+                  { value: '15', label: '15 FPS (Smooth)' },
+                ]}
+              />
+            </div>
 
-            <label className="space-y-1">
+            <div className="space-y-1">
               <span className="text-muted-foreground block">Width</span>
-              <select
-                value={width}
+              <AppSelect
+                ariaLabel="GIF width"
+                value={String(width)}
                 disabled={job.processing}
-                onChange={(e) => setWidth(Number(e.target.value))}
-                className="w-full h-11 px-2.5 rounded-md border border-border bg-card text-xs font-mono"
-              >
-                <option value={320}>320 px</option>
-                <option value={480}>480 px (Recommended)</option>
-                <option value={640}>640 px</option>
-              </select>
-            </label>
+                mono
+                className="w-full"
+                onValueChange={(v) => setWidth(Number(v))}
+                options={[
+                  { value: '320', label: '320 px' },
+                  { value: '480', label: '480 px (Recommended)' },
+                  { value: '640', label: '640 px' },
+                ]}
+              />
+            </div>
           </div>
 
           <EstimatePanel
@@ -289,23 +296,23 @@ const VideoToGifTool = () => {
           <div className="flex justify-end">
             <Button
               type="button"
+              loading={job.processing}
               onClick={handleConvert}
               disabled={job.processing}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <Film className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Generating GIF...' : 'Convert to GIF'}
+              {!job.processing && <Film className="w-4 h-4" />}
+              {job.processing ? 'Generating GIF…' : 'Convert to GIF'}
             </Button>
           </div>
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Generating GIF locally…'}
+              progress={job.progress}
+              onCancel={() => job.cancel(resetFFmpeg)}
+            />
+          )}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel(resetFFmpeg)}
-        />
       )}
 
       {job.snapshot && job.isStale && <StaleResultNotice />}

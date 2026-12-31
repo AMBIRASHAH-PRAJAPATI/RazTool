@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Images, PackageCheck } from 'lucide-react';
+import { Download, Images, PackageCheck, ZoomIn, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppDialog } from '@/components/ui/dialog';
+import { ActionTooltip } from '@/components/ui/tooltip';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import { loadPdfJs, MAX_PDF_PAGES, validatePdfFile } from '@/lib/pdfJsLoader';
 import { buildZipBlob } from '@/lib/zipBuilder';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
@@ -218,6 +219,7 @@ const ExtractPdfImagesTool = () => {
   const [completedFormat, setCompletedFormat] = useState<'png' | 'jpeg' | null>(null);
   const [items, setItems] = useState<ExtractedImageItem[]>([]);
   const [zipBlob, setZipBlob] = useState<Blob | null>(null);
+  const [inspectItem, setInspectItem] = useState<ExtractedImageItem | null>(null);
   const [processing, setProcessing] = useState(false);
   const [statusText, setStatusText] = useState('');
   const [progress, setProgress] = useState<number | null>(null);
@@ -439,7 +441,7 @@ const ExtractPdfImagesTool = () => {
       {!sourceFile && error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
 
       {sourceFile && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
+        <div className="border border-border rounded-lg bg-card p-5 space-y-4">
           <ImageFileHeader
             fileName={sourceFile.name}
             metaText={`${formatBytes(sourceFile.size)}${pageCount ? ` · ${pageCount} pages` : ''}`}
@@ -448,20 +450,11 @@ const ExtractPdfImagesTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          <EstimatePanel
-            items={[
-              { label: 'Input size', value: formatBytes(sourceFile.size) },
-              { label: 'Output format', value: format === 'png' ? 'PNG (Lossless)' : 'JPG (Compact)' },
-              { label: 'Extracted', value: items.length > 0 ? `${items.length} images` : 'Pending' },
-              { label: 'Archive', value: 'Individual + ZIP' },
-            ]}
-          />
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="grid grid-cols-2 sm:inline-flex gap-0.5 rounded-md bg-surface-subtle p-1 shadow-[var(--shadow-recessed)]">
               {([
-                { id: 'png', label: 'PNG (Lossless)' },
-                { id: 'jpeg', label: 'JPG (Compact)' },
+                { id: 'png', label: 'PNG' },
+                { id: 'jpeg', label: 'JPG' },
               ] as const).map((opt) => (
                 <button
                   key={opt.id}
@@ -469,9 +462,9 @@ const ExtractPdfImagesTool = () => {
                   disabled={processing}
                   aria-pressed={format === opt.id}
                   onClick={() => setFormat(opt.id)}
-                  className={`min-h-[40px] px-3.5 text-xs font-mono rounded-sm transition-colors ${
+                  className={`min-h-[38px] px-4 text-xs font-mono rounded-[5px] transition-[background-color,color,box-shadow] ${
                     format === opt.id
-                      ? 'bg-primary text-primary-foreground font-semibold'
+                      ? 'bg-card text-foreground font-semibold shadow-[var(--shadow-bench)]'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -482,84 +475,152 @@ const ExtractPdfImagesTool = () => {
 
             <Button
               type="button"
+              loading={processing}
               disabled={processing}
               onClick={handleExtract}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <Images className="w-4 h-4 mr-1.5" />
-              {processing ? 'Extracting...' : 'Extract Embedded Images'}
+              {!processing && <Images className="w-4 h-4" />}
+              {processing ? 'Extracting…' : 'Extract images'}
             </Button>
           </div>
+
+          {processing && (
+            <ProcessingStatusBar
+              status={statusText || 'Scanning PDF pages…'}
+              progress={progress}
+              onCancel={() => {
+                cancelledRef.current = true;
+                setProcessing(false);
+              }}
+            />
+          )}
           {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
       )}
 
-      {processing && (
-        <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            cancelledRef.current = true;
-            setProcessing(false);
-          }}
-        />
-      )}
-
       {isStale && !processing && (
-        <StaleResultNotice message="Output format changed. Extract again to generate matching files." />
+        <StaleResultNotice message="Output format changed. Extract again to update files." />
       )}
 
       {sourceFile && !processing && pageCount > 0 && items.length === 0 && !error && (
-        <WarningBanner message="No standalone embedded raster images (>= 12×12 px) were found in this PDF. Vector-only pages can be exported with PDF to Image instead." />
+        <WarningBanner message="No embedded raster images found in this PDF. For vector pages, use PDF to Image." />
       )}
 
       {items.length > 0 && !isStale && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
-            <span className="text-sm font-semibold text-foreground">
-              Extracted {items.length} embedded {items.length === 1 ? 'image' : 'images'}
+        <div className="p-5 rounded-lg border border-border bg-card shadow-[var(--shadow-bench)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
+            <span className="text-sm font-semibold text-foreground tabular-nums">
+              {items.length} {items.length === 1 ? 'image' : 'images'}
             </span>
             {zipBlob && sourceFile && (
               <Button
                 type="button"
                 onClick={() => downloadBlob(zipBlob, `${stripExtension(sourceFile.name)}_images.zip`)}
-                className="min-h-[42px] bg-foreground text-background hover:opacity-90"
+                className="min-h-[40px] bg-foreground text-background hover:opacity-90"
               >
-                <PackageCheck className="w-4 h-4 mr-1.5" />
-                Download All ZIP ({formatBytes(zipBlob.size)})
+                <PackageCheck className="w-4 h-4" />
+                Download ZIP ({formatBytes(zipBlob.size)})
               </Button>
             )}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {items.map((item) => (
-              <div
+              <figure
                 key={item.id}
-                className="border border-border rounded-md bg-background p-2.5 flex flex-col justify-between gap-2"
+                className="group rounded-lg border border-border hover:border-border-strong bg-card overflow-hidden transition-colors flex flex-col"
               >
-                <div className="aspect-square bg-secondary/40 rounded overflow-hidden flex items-center justify-center p-1">
-                  <img src={item.url} alt={item.filename} className="max-w-full max-h-full object-contain" />
-                </div>
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-mono text-muted-foreground truncate">
-                    p.{item.pageNum} · {item.width}×{item.height} · {formatBytes(item.blob.size)}
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => downloadBlob(item.blob, item.filename)}
-                    className="w-full min-h-[34px] text-xs font-mono"
+                <button
+                  type="button"
+                  onClick={() => setInspectItem(item)}
+                  aria-label={`Preview ${item.filename}`}
+                  className="relative aspect-[4/3] w-full checkerboard-stage overflow-hidden flex items-center justify-center"
+                >
+                  <img
+                    src={item.url}
+                    alt={item.filename}
+                    className="w-full h-full object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="opacity-0 group-hover:opacity-100 transition-opacity absolute inset-0 bg-black/25 flex items-center justify-center"
                   >
-                    <Download className="w-3 h-3 mr-1" />
-                    Save
-                  </Button>
-                </div>
-              </div>
+                    <span className="w-9 h-9 rounded-full bg-surface-elevated/95 text-foreground shadow-[var(--shadow-floating)] inline-flex items-center justify-center">
+                      <ZoomIn className="w-4 h-4" />
+                    </span>
+                  </span>
+                </button>
+                <figcaption className="px-3 py-2.5 flex items-center justify-between gap-2 border-t border-border-subtle">
+                  <div className="min-w-0">
+                    <p className="text-xs font-mono font-semibold text-foreground truncate">{item.filename}</p>
+                    <p className="text-[11px] font-mono text-muted-foreground tabular-nums">
+                      p.{item.pageNum} · {item.width}×{item.height} · {formatBytes(item.blob.size)}
+                    </p>
+                  </div>
+                  <ActionTooltip label="Download image">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`Download ${item.filename}`}
+                      onClick={() => downloadBlob(item.blob, item.filename)}
+                      className="min-w-[40px] min-h-[40px] shrink-0"
+                    >
+                      <Download className="w-4 h-4" />
+                    </Button>
+                  </ActionTooltip>
+                </figcaption>
+              </figure>
             ))}
           </div>
         </div>
       )}
+
+      <AppDialog
+        open={Boolean(inspectItem)}
+        onClose={() => setInspectItem(null)}
+        ariaLabel={inspectItem ? `Preview ${inspectItem.filename}` : 'Preview image'}
+        maxWidthClassName="max-w-4xl"
+      >
+        {inspectItem && (
+          <>
+            <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-mono font-semibold text-foreground truncate">{inspectItem.filename}</p>
+                <p className="text-xs font-mono text-muted-foreground tabular-nums">
+                  Page {inspectItem.pageNum} · {inspectItem.width}×{inspectItem.height} px · {formatBytes(inspectItem.blob.size)}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => downloadBlob(inspectItem.blob, inspectItem.filename)}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Save
+                </Button>
+                <button
+                  type="button"
+                  aria-label="Close preview"
+                  onClick={() => setInspectItem(null)}
+                  className="w-10 h-10 inline-flex items-center justify-center rounded-md hover:bg-surface-subtle text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 checkerboard-stage flex-1 overflow-auto flex items-center justify-center">
+              <img
+                src={inspectItem.url}
+                alt={inspectItem.filename}
+                className="max-w-full max-h-[70dvh] w-auto h-auto rounded-md object-contain"
+              />
+            </div>
+          </>
+        )}
+      </AppDialog>
     </div>
   );
 };

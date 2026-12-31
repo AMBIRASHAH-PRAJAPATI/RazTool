@@ -510,31 +510,31 @@ const SplitPdfTool = () => {
           <div className="flex justify-end">
             <Button
               type="button"
+              loading={processing}
               disabled={processing || inspecting || selectedPages.length === 0}
               onClick={handleExport}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <Scissors className="w-4 h-4 mr-1.5" />
+              {!processing && <Scissors className="w-4 h-4" />}
               {processing
-                ? 'Processing PDF...'
+                ? 'Processing…'
                 : exportMode === 'single'
-                  ? `Export ${selectedPages.length} ${selectedPages.length === 1 ? 'Page' : 'Pages'} PDF`
-                  : `Split ${selectedPages.length} ${selectedPages.length === 1 ? 'Page' : 'Pages'} (ZIP)`}
+                  ? `Export ${selectedPages.length} ${selectedPages.length === 1 ? 'page' : 'pages'} PDF`
+                  : `Split ${selectedPages.length} ${selectedPages.length === 1 ? 'page' : 'pages'} (ZIP)`}
             </Button>
           </div>
+          {processing && (
+            <ProcessingStatusBar
+              status={statusText || 'Splitting PDF locally…'}
+              progress={progress}
+              onCancel={() => {
+                cancelledRef.current = true;
+                setProcessing(false);
+              }}
+            />
+          )}
           {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
-      )}
-
-      {processing && (
-        <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            cancelledRef.current = true;
-            setProcessing(false);
-          }}
-        />
       )}
 
       {isStale && <StaleResultNotice message="Page selection or rotation changed. Export again to update." />}

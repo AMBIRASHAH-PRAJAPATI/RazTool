@@ -252,7 +252,7 @@ const PdfTextExtractorTool = () => {
               onClick={handleCopy}
               className="min-h-[44px]"
             >
-              {copied ? <Check className="w-4 h-4 mr-1.5 text-lime-600" /> : <Copy className="w-4 h-4 mr-1.5" />}
+              {copied ? <Check className="w-4 h-4 mr-1.5 text-success-ink" /> : <Copy className="w-4 h-4 mr-1.5" />}
               {copied
                 ? 'Copied Text'
                 : filteredPages.length < pages.length

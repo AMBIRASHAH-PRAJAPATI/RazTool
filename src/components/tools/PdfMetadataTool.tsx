@@ -229,7 +229,7 @@ const PdfMetadataTool = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <Button type="button" variant="outline" onClick={handleCopyJson} className="min-h-[44px]">
-              {copiedJson ? <Check className="w-4 h-4 mr-1.5 text-lime-600" /> : <Copy className="w-4 h-4 mr-1.5" />}
+              {copiedJson ? <Check className="w-4 h-4 mr-1.5 text-success-ink" /> : <Copy className="w-4 h-4 mr-1.5" />}
               {copiedJson ? 'Copied JSON' : 'Copy JSON Report'}
             </Button>
             <div className="inline-flex items-center gap-1.5">

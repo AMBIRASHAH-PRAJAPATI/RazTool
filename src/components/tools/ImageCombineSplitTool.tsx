@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
 import { computeCombinedImageLayout } from '@/lib/imageEnhance';
 import {
@@ -699,19 +700,21 @@ const ImageCombineSplitTool = () => {
                     }}
                     className="h-11 w-11 border border-border rounded cursor-pointer"
                   />
-                  <select
-                    aria-label="Output format"
+                  <AppSelect
+                    ariaLabel="Output format"
                     value={outputMime}
-                    onChange={(e) => {
+                    mono
+                    className="w-[96px]"
+                    onValueChange={(val) => {
                       clearCombineResult();
-                      setOutputMime(e.target.value as ImageOutputMime);
+                      setOutputMime(val as ImageOutputMime);
                     }}
-                    className="h-11 px-2.5 text-xs font-mono bg-background border border-border rounded-md cursor-pointer"
-                  >
-                    <option value="image/jpeg">JPG</option>
-                    <option value="image/png">PNG</option>
-                    <option value="image/webp">WEBP</option>
-                  </select>
+                    options={[
+                      { value: 'image/jpeg', label: 'JPG' },
+                      { value: 'image/png', label: 'PNG' },
+                      { value: 'image/webp', label: 'WEBP' },
+                    ]}
+                  />
                   <Button
                     type="button"
                     disabled={isProcessing || items.length < 2}

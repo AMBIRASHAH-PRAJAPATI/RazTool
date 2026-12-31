@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppDialog } from '@/components/ui/dialog';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { useDragReorder } from '@/lib/useDragReorder';
 import type { BatchQueueItem, BatchResultItem } from '@/lib/useImageBatch';
@@ -227,7 +228,7 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
         <div className="pt-3 border-t border-border space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-              <CheckCircle2 className="w-4 h-4 text-lime-700 dark:text-lime-400 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-success-ink shrink-0" />
               <span className="font-semibold text-foreground">
                 {results.length} files ready · {formatBytes(totalInputBytes)} →{' '}
                 {formatBytes(totalOutputBytes)}
@@ -292,27 +293,23 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
         </div>
       )}
 
-      {/* Click-to-Inspect Lightbox Modal */}
-      {inspectItem && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Inspect ${inspectItem.file.name}`}
-          onClick={() => setInspectId(null)}
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl bg-card border border-border rounded-lg shadow-xl overflow-hidden flex flex-col max-h-[88dvh]"
-          >
-            <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-3">
+      {/* Click-to-Inspect Lightbox Modal (shared AppDialog + checkerboard stage) */}
+      <AppDialog
+        open={Boolean(inspectItem)}
+        onClose={() => setInspectId(null)}
+        ariaLabel={inspectItem ? `Inspect ${inspectItem.file.name}` : 'Inspect image'}
+        maxWidthClassName="max-w-3xl"
+      >
+        {inspectItem && (
+          <>
+            <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-mono font-semibold text-foreground truncate">
                   {inspectView === 'processed' && inspectResult
                     ? inspectResult.name
                     : inspectItem.file.name}
                 </p>
-                <p className="text-xs font-mono text-muted-foreground">
+                <p className="text-xs font-mono text-muted-foreground tabular-nums">
                   {inspectView === 'processed' && inspectResult
                     ? `${formatBytes(inspectResult.size)} (was ${formatBytes(inspectResult.origSize)})`
                     : formatBytes(inspectItem.file.size)}
@@ -322,16 +319,16 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
 
               <div className="flex items-center gap-2 shrink-0">
                 {inspectResult && (
-                  <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-xs font-mono">
+                  <div className="inline-flex rounded-md bg-surface-subtle p-0.5 text-xs font-mono shadow-[var(--shadow-recessed)]">
                     <button
                       type="button"
                       onClick={() => {
                         setInspectDims(null);
                         setInspectView('original');
                       }}
-                      className={`px-2.5 min-h-[44px] rounded-sm ${
+                      className={`px-2.5 min-h-[38px] rounded-[5px] transition-colors ${
                         inspectView === 'original'
-                          ? 'bg-accent text-accent-foreground font-semibold'
+                          ? 'bg-card text-foreground font-semibold shadow-[var(--shadow-bench)]'
                           : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
@@ -343,9 +340,9 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
                         setInspectDims(null);
                         setInspectView('processed');
                       }}
-                      className={`px-2.5 min-h-[44px] rounded-sm ${
+                      className={`px-2.5 min-h-[38px] rounded-[5px] transition-colors ${
                         inspectView === 'processed'
-                          ? 'bg-primary text-primary-foreground font-semibold'
+                          ? 'bg-card text-foreground font-semibold shadow-[var(--shadow-bench)]'
                           : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
@@ -357,14 +354,14 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
                   type="button"
                   aria-label="Close inspect modal"
                   onClick={() => setInspectId(null)}
-                  className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground"
+                  className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-md hover:bg-surface-subtle text-muted-foreground hover:text-foreground transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="p-4 bg-secondary/30 flex-1 overflow-auto flex items-center justify-center">
+            <div className="p-4 checkerboard-stage flex-1 overflow-auto flex items-center justify-center">
               <img
                 src={
                   inspectView === 'processed' && inspectResult
@@ -378,12 +375,12 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
                     setInspectDims({ w: el.naturalWidth, h: el.naturalHeight });
                   }
                 }}
-                className="max-w-full max-h-[65dvh] w-auto h-auto rounded border border-border object-contain bg-white"
+                className="max-w-full max-h-[65dvh] w-auto h-auto rounded-md border border-border object-contain"
               />
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AppDialog>
     </div>
   );
 };

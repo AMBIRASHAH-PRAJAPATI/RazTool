@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { Download, Pause, Play, Scissors } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import {
   AUDIO_FORMAT_META,
@@ -267,35 +268,41 @@ const AudioCutterTool = () => {
               </div>
             </label>
 
-            <label className="text-xs space-y-1">
-              <span className="font-mono text-muted-foreground block">Fade in (sec)</span>
-              <select
-                value={fadeInSec}
+            <div className="text-xs space-y-1">
+              <span className="font-mono text-muted-foreground block">Fade in</span>
+              <AppSelect
+                ariaLabel="Fade in duration"
+                value={String(fadeInSec)}
                 disabled={job.processing}
-                onChange={(e) => setFadeInSec(Number(e.target.value))}
-                className="w-full h-11 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
-              >
-                <option value={0}>None (0s)</option>
-                <option value={0.5}>0.5s</option>
-                <option value={1}>1.0s</option>
-                <option value={2}>2.0s</option>
-              </select>
-            </label>
+                mono
+                className="w-full"
+                onValueChange={(v) => setFadeInSec(Number(v))}
+                options={[
+                  { value: '0', label: 'None (0s)' },
+                  { value: '0.5', label: '0.5s' },
+                  { value: '1', label: '1.0s' },
+                  { value: '2', label: '2.0s' },
+                ]}
+              />
+            </div>
 
-            <label className="text-xs space-y-1">
-              <span className="font-mono text-muted-foreground block">Fade out (sec)</span>
-              <select
-                value={fadeOutSec}
+            <div className="text-xs space-y-1">
+              <span className="font-mono text-muted-foreground block">Fade out</span>
+              <AppSelect
+                ariaLabel="Fade out duration"
+                value={String(fadeOutSec)}
                 disabled={job.processing}
-                onChange={(e) => setFadeOutSec(Number(e.target.value))}
-                className="w-full h-11 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
-              >
-                <option value={0}>None (0s)</option>
-                <option value={0.5}>0.5s</option>
-                <option value={1}>1.0s</option>
-                <option value={2}>2.0s</option>
-              </select>
-            </label>
+                mono
+                className="w-full"
+                onValueChange={(v) => setFadeOutSec(Number(v))}
+                options={[
+                  { value: '0', label: 'None (0s)' },
+                  { value: '0.5', label: '0.5s' },
+                  { value: '1', label: '1.0s' },
+                  { value: '2', label: '2.0s' },
+                ]}
+              />
+            </div>
           </div>
 
           {(() => {
@@ -331,23 +338,23 @@ const AudioCutterTool = () => {
           <div className="flex justify-end">
             <Button
               type="button"
+              loading={job.processing}
               onClick={handleExport}
               disabled={job.processing}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <Scissors className="w-4 h-4 mr-1.5 shrink-0" />
-              <span>{job.processing ? 'Exporting...' : `Export ${outputFormat.toUpperCase()}`}</span>
+              {!job.processing && <Scissors className="w-4 h-4 shrink-0" />}
+              <span>{job.processing ? 'Exporting…' : `Export ${outputFormat.toUpperCase()}`}</span>
             </Button>
           </div>
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Exporting audio locally…'}
+              progress={job.progress}
+              onCancel={() => job.cancel(resetFFmpeg)}
+            />
+          )}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel(resetFFmpeg)}
-        />
       )}
 
       {job.snapshot && job.isStale && <StaleResultNotice />}

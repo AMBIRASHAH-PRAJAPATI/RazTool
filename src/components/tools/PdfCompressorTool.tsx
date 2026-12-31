@@ -431,31 +431,31 @@ const PdfCompressorTool = () => {
           <div className="flex justify-end">
             <Button
               type="button"
+              loading={job.processing}
               disabled={job.processing || inspecting}
               onClick={handleCompress}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <Minimize2 className="w-4 h-4 mr-1.5" />
+              {!job.processing && <Minimize2 className="w-4 h-4" />}
               {job.processing
-                ? 'Compressing PDF...'
+                ? 'Compressing…'
                 : compressMode === 'target'
                   ? `Compress PDF ≤ ${targetKb} KB`
                   : 'Compress PDF'}
             </Button>
           </div>
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Compressing PDF locally…'}
+              progress={job.progress}
+              onCancel={() => {
+                cancelledRef.current = true;
+                job.cancel();
+              }}
+            />
+          )}
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => {
-            cancelledRef.current = true;
-            job.cancel();
-          }}
-        />
       )}
 
       {job.snapshot && job.isStale && (

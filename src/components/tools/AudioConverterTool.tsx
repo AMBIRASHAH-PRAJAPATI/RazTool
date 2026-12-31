@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
 import { ArrowRightLeft, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { HelpTooltip } from '@/components/ui/tooltip';
 import {
   AUDIO_FORMAT_META,
@@ -183,17 +184,20 @@ const AudioConverterTool = () => {
                   text="Higher bitrates keep finer detail with a larger file size. 192 kbps is plenty for most songs and voice recordings. Lossless WAV and FLAC ignore bitrate."
                 />
               </div>
-              <select
+              <AppSelect
                 id="conv-bitrate"
+                ariaLabel={outputFormat === 'ogg' ? 'Audio quality' : 'Audio bitrate'}
                 value={bitrate}
                 disabled={job.processing || !isLossy}
-                onChange={(e) => setBitrate(e.target.value)}
-                className="w-full h-11 px-3 rounded-md border border-border bg-background text-xs font-mono disabled:opacity-50"
-              >
-                <option value="128k">{outputFormat === 'ogg' ? 'Standard (~128 kbps · q4)' : '128 kbps (Standard)'}</option>
-                <option value="192k">{outputFormat === 'ogg' ? 'Recommended (~192 kbps · q6)' : '192 kbps (Recommended)'}</option>
-                <option value="320k">{outputFormat === 'ogg' ? 'High (q9 VBR · mono/stereo safe)' : '320 kbps (High)'}</option>
-              </select>
+                mono
+                className="w-full"
+                onValueChange={setBitrate}
+                options={[
+                  { value: '128k', label: outputFormat === 'ogg' ? 'Standard (~128 kbps · q4)' : '128 kbps (Standard)' },
+                  { value: '192k', label: outputFormat === 'ogg' ? 'Recommended (~192 kbps · q6)' : '192 kbps (Recommended)' },
+                  { value: '320k', label: outputFormat === 'ogg' ? 'High (q9 VBR · mono/stereo safe)' : '320 kbps (High)' },
+                ]}
+              />
               {!isLossy && (
                 <p className="text-[11px] font-mono text-muted-foreground">
                   {AUDIO_FORMAT_META[outputFormat].label} is lossless, so bitrate control does not apply.
@@ -232,26 +236,26 @@ const AudioConverterTool = () => {
             />
           )}
 
-          <div className="flex justify-end pt-2 border-t border-border">
+          <div className="flex justify-end pt-2 border-t border-border-subtle">
             <Button
               type="button"
+              loading={job.processing}
               onClick={handleConvert}
               disabled={job.processing}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <ArrowRightLeft className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Converting...' : `Convert to ${AUDIO_FORMAT_META[outputFormat].label}`}
+              {!job.processing && <ArrowRightLeft className="w-4 h-4" />}
+              {job.processing ? 'Converting…' : `Convert to ${AUDIO_FORMAT_META[outputFormat].label}`}
             </Button>
           </div>
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Converting audio locally…'}
+              progress={job.progress}
+              onCancel={() => job.cancel(resetFFmpeg)}
+            />
+          )}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel(resetFFmpeg)}
-        />
       )}
 
       {job.snapshot && job.isStale && <StaleResultNotice />}

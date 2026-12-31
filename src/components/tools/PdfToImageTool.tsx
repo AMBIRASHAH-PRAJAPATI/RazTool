@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { AlertTriangle, Download, FileImage, PackageCheck } from 'lucide-react';
+import { AlertTriangle, Download, FileImage, PackageCheck, X, ZoomIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppDialog } from '@/components/ui/dialog';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import {
   canvasToBlob,
@@ -68,6 +69,7 @@ const PdfToImageTool = () => {
   const [error, setError] = useState('');
 
   const [pages, setPages] = useState<RenderedPage[]>([]);
+  const [inspectPage, setInspectPage] = useState<RenderedPage | null>(null);
   const [zipBlob, setZipBlob] = useState<Blob | null>(null);
   const [completedKey, setCompletedKey] = useState('');
 
@@ -309,7 +311,7 @@ const PdfToImageTool = () => {
               </div>
 
               {!currentIncluded && (
-                <p className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-700 dark:text-amber-300">
+                <p className="inline-flex items-center gap-1.5 text-xs font-mono text-warning-ink">
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   <span>Page {currentPage} is excluded from Target pages below and will not be exported.</span>
                 </p>
@@ -394,7 +396,7 @@ const PdfToImageTool = () => {
                       disabled={processing}
                       value={quality}
                       onChange={(e) => setQuality(parseFloat(e.target.value))}
-                      className="w-full accent-lime-600 cursor-pointer"
+                      className="w-full cursor-pointer"
                     />
                   </div>
                 )}
@@ -409,59 +411,40 @@ const PdfToImageTool = () => {
             />
           </div>
 
-          {/* Unboxed Inline Summary */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
-            <span>
-              Pages: <strong className="text-foreground">{resolvedScope.pages.length} of {pageCount}</strong>
-            </span>
-            <span>
-              Format: <strong className="text-foreground">{ext.toUpperCase()}</strong>
-            </span>
-            <span>
-              Resolution: <strong className="text-foreground">{scale}× ({Math.round(72 * scale)} DPI)</strong>
-            </span>
-            <span>
-              Export:{' '}
-              <strong className="text-foreground">
-                {resolvedScope.pages.length > 1 ? 'Individual + ZIP' : `Single ${ext.toUpperCase()}`}
-              </strong>
-            </span>
-          </div>
-
-          <div className="flex justify-end">
+          <div className="flex justify-end pt-1 border-t border-border-subtle">
             <Button
               type="button"
+              loading={processing}
               disabled={processing || inspecting || Boolean(resolvedScope.error)}
               onClick={handleConvert}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <FileImage className="w-4 h-4 mr-1.5" />
+              {!processing && <FileImage className="w-4 h-4" />}
               {processing
-                ? 'Rendering pages...'
-                : `Convert ${resolvedScope.pages.length} ${resolvedScope.pages.length === 1 ? 'Page' : 'Pages'} to ${ext.toUpperCase()}`}
+                ? 'Rendering…'
+                : `Convert ${resolvedScope.pages.length} ${resolvedScope.pages.length === 1 ? 'page' : 'pages'} to ${ext.toUpperCase()}`}
             </Button>
           </div>
+          {processing && (
+            <ProcessingStatusBar
+              status={statusText || 'Rendering pages…'}
+              progress={progress}
+              onCancel={() => {
+                cancelledRef.current = true;
+                setProcessing(false);
+              }}
+            />
+          )}
           {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
-      )}
-
-      {processing && (
-        <ProcessingStatusBar
-          status={statusText}
-          progress={progress}
-          onCancel={() => {
-            cancelledRef.current = true;
-            setProcessing(false);
-          }}
-        />
       )}
 
       {isStale && <StaleResultNotice message="Settings changed. Render pages again to update downloads." />}
 
       {pages.length > 0 && !isStale && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
-            <span className="text-sm font-semibold text-foreground font-mono">
+        <div className="p-5 rounded-lg border border-border bg-card shadow-[var(--shadow-bench)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border-subtle">
+            <span className="text-sm font-semibold text-foreground tabular-nums">
               {pages.length} {pages.length === 1 ? 'page' : 'pages'} ready ({ext.toUpperCase()})
             </span>
             <div className="flex flex-wrap items-center gap-2">
@@ -469,51 +452,116 @@ const PdfToImageTool = () => {
                 <Button
                   type="button"
                   onClick={() => downloadBlob(zipBlob, `${stripExtension(sourceFile.name)}_pages_${ext}.zip`)}
-                  className="min-h-[44px] bg-foreground text-background hover:opacity-90"
+                  className="min-h-[40px] bg-foreground text-background hover:opacity-90"
                 >
-                  <PackageCheck className="w-4 h-4 mr-1.5" />
-                  Download All ZIP ({formatBytes(zipBlob.size)})
+                  <PackageCheck className="w-4 h-4" />
+                  Download ZIP ({formatBytes(zipBlob.size)})
                 </Button>
               )}
-              <Button type="button" size="sm" variant="outline" onClick={handleReset} className="min-h-[44px]">
-                Process another PDF
+              <Button type="button" size="sm" variant="outline" onClick={handleReset} className="min-h-[40px]">
+                New PDF
               </Button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {pages.map((p) => (
-              <div key={p.pageNum} className="border border-border rounded-md bg-background p-3 flex flex-col gap-2">
-                <img
-                  src={p.url}
-                  alt={`Page ${p.pageNum}`}
-                  className="w-full h-40 object-contain rounded border border-border bg-white"
-                />
-                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+              <figure
+                key={p.pageNum}
+                className="group rounded-lg border border-border hover:border-border-strong bg-card overflow-hidden transition-colors flex flex-col"
+              >
+                <button
+                  type="button"
+                  onClick={() => setInspectPage(p)}
+                  aria-label={`Preview page ${p.pageNum}`}
+                  className="relative w-full aspect-[3/4] max-h-80 bg-surface-sunken overflow-hidden flex items-center justify-center p-2"
+                >
+                  <img
+                    src={p.url}
+                    alt={`Page ${p.pageNum}`}
+                    className="w-full h-full object-contain rounded-[4px] shadow-[var(--shadow-bench)] transition-transform duration-200 group-hover:scale-[1.015]"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="opacity-0 group-hover:opacity-100 transition-opacity absolute inset-0 bg-black/20 flex items-center justify-center"
+                  >
+                    <span className="w-9 h-9 rounded-full bg-surface-elevated/95 text-foreground shadow-[var(--shadow-floating)] inline-flex items-center justify-center">
+                      <ZoomIn className="w-4 h-4" />
+                    </span>
+                  </span>
+                </button>
+                <figcaption className="px-3 py-2.5 flex items-center justify-between gap-2 border-t border-border-subtle">
                   <div className="min-w-0">
-                    <p className="font-semibold text-foreground truncate">Page {p.pageNum}</p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs font-mono font-semibold text-foreground">Page {p.pageNum}</p>
+                    <p className="text-[11px] font-mono text-muted-foreground tabular-nums">
                       {p.width}×{p.height} · {formatBytes(p.blob.size)}
                     </p>
                   </div>
-                  <ActionTooltip label={`Download Page ${p.pageNum}`}>
+                  <ActionTooltip label={`Download page ${p.pageNum}`}>
                     <Button
                       type="button"
                       size="icon"
-                      variant="outline"
-                      aria-label={`Download Page ${p.pageNum}`}
+                      variant="ghost"
+                      aria-label={`Download page ${p.pageNum}`}
                       onClick={() => downloadBlob(p.blob, p.filename)}
-                      className="min-h-[44px] min-w-[44px] shrink-0"
+                      className="min-w-[40px] min-h-[40px] shrink-0"
                     >
                       <Download className="w-4 h-4" />
                     </Button>
                   </ActionTooltip>
-                </div>
-              </div>
+                </figcaption>
+              </figure>
             ))}
           </div>
         </div>
       )}
+
+      <AppDialog
+        open={Boolean(inspectPage)}
+        onClose={() => setInspectPage(null)}
+        ariaLabel={inspectPage ? `Preview page ${inspectPage.pageNum}` : 'Preview page'}
+        maxWidthClassName="max-w-4xl"
+      >
+        {inspectPage && (
+          <>
+            <div className="px-4 py-3 border-b border-border-subtle flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-mono font-semibold text-foreground truncate">
+                  Page {inspectPage.pageNum}
+                </p>
+                <p className="text-xs font-mono text-muted-foreground tabular-nums">
+                  {inspectPage.width}×{inspectPage.height} px · {formatBytes(inspectPage.blob.size)}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => downloadBlob(inspectPage.blob, inspectPage.filename)}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Save
+                </Button>
+                <button
+                  type="button"
+                  aria-label="Close preview"
+                  onClick={() => setInspectPage(null)}
+                  className="w-10 h-10 inline-flex items-center justify-center rounded-md hover:bg-surface-subtle text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 bg-surface-sunken flex-1 overflow-auto flex items-center justify-center">
+              <img
+                src={inspectPage.url}
+                alt={`Page ${inspectPage.pageNum}`}
+                className="max-w-full max-h-[72dvh] w-auto h-auto rounded-md shadow-[var(--shadow-floating)] object-contain bg-white"
+              />
+            </div>
+          </>
+        )}
+      </AppDialog>
     </div>
   );
 };

@@ -1039,7 +1039,7 @@ const SignPdfTool = () => {
                             title="Copy signature to paste elsewhere"
                           >
                             {justCopiedId === sig.id ? (
-                              <Check className="w-3.5 h-3.5 text-lime-600" />
+                              <Check className="w-3.5 h-3.5 text-success-ink" />
                             ) : (
                               <Copy className="w-3.5 h-3.5" />
                             )}

@@ -9,6 +9,7 @@ import {
   FlipHorizontal2,
   GripVertical,
   RotateCw,
+  SlidersHorizontal,
   Trash2,
   Undo2,
 } from 'lucide-react';
@@ -27,7 +28,6 @@ import {
 import { useToolJob } from '@/lib/useToolJob';
 import { PdfOutputPreview } from './PdfPreviewBar';
 import {
-  EstimatePanel,
   ImageFileHeader,
   MediaDropzone,
   ProcessingStatusBar,
@@ -47,7 +47,6 @@ interface ReorderCard {
 const ReorderPdfTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const [board, setBoard] = useState<ReorderHistoryState<ReorderCard>>({ items: [], past: [] });
-  const [originalCount, setOriginalCount] = useState(0);
   const [thumbUrlsToRevoke, setThumbUrlsToRevoke] = useState<string[]>([]);
 
   const [swapPickIdx, setSwapPickIdx] = useState<number | null>(null);
@@ -57,6 +56,7 @@ const ReorderPdfTool = () => {
   const [deleteRangeText, setDeleteRangeText] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [showMoreTools, setShowMoreTools] = useState(false);
 
   const [inspecting, setInspecting] = useState(false);
   const loadSeqRef = useRef(0);
@@ -133,7 +133,6 @@ const ReorderPdfTool = () => {
       job.clearResult();
       setThumbUrlsToRevoke(nextUrls);
       setSourceFile(file);
-      setOriginalCount(nextCards.length);
       setBoard({ items: nextCards, past: [] });
       setDeleteRangeText('');
       setDeleteError('');
@@ -288,7 +287,6 @@ const ReorderPdfTool = () => {
     setThumbUrlsToRevoke([]);
     setBoard({ items: [], past: [] });
     setSourceFile(null);
-    setOriginalCount(0);
     setDeleteRangeText('');
     setDeleteError('');
     setSwapPickIdx(null);
@@ -366,13 +364,73 @@ const ReorderPdfTool = () => {
             onFileSelected={handleFileSelected}
           />
 
-          {/* Quick Swap, Bulk Delete & Reverse Toolbar */}
-          <div className="p-4 rounded-md bg-background border border-border space-y-3">
-            <div className="flex flex-wrap items-end justify-between gap-3">
+          {/* Minimal single-line action bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-subtle">
+            <div className="flex items-center gap-1.5">
+              <ActionTooltip label="Undo">
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Undo"
+                  disabled={job.processing || history.length === 0}
+                  onClick={handleUndo}
+                  className="min-h-[40px] min-w-[40px]"
+                >
+                  <Undo2 className="w-4 h-4" />
+                </Button>
+              </ActionTooltip>
+              <ActionTooltip label="Reverse order">
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Reverse order"
+                  disabled={job.processing || cards.length < 2}
+                  onClick={handleReverseAll}
+                  className="min-h-[40px] min-w-[40px]"
+                >
+                  <FlipHorizontal2 className="w-4 h-4" />
+                </Button>
+              </ActionTooltip>
+              <Button
+                type="button"
+                size="sm"
+                variant={showMoreTools ? 'secondary' : 'ghost'}
+                aria-expanded={showMoreTools}
+                onClick={() => setShowMoreTools((v) => !v)}
+                className="min-h-[40px] text-xs"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Swap / Range</span>
+              </Button>
+            </div>
+
+            <Button
+              type="button"
+              loading={job.processing}
+              disabled={job.processing || inspecting}
+              onClick={handleExport}
+              className="min-h-[40px]"
+            >
+              {!job.processing && <Download className="w-4 h-4" />}
+              {job.processing ? 'Saving…' : `Save PDF (${cards.length})`}
+            </Button>
+          </div>
+
+          {swapStatus && (
+            <p className="text-xs font-mono text-muted-foreground" role="status" aria-live="polite">
+              {swapStatus}
+            </p>
+          )}
+
+          {/* Collapsible advanced Swap & Bulk Delete panel (hidden by default) */}
+          {showMoreTools && (
+            <div className="py-3 border-b border-border-subtle space-y-3 animate-rb-fade-in">
               <div className="flex flex-wrap items-end gap-2">
                 <div className="space-y-1">
                   <label htmlFor="swap-pos-a" className="text-[11px] font-mono text-muted-foreground block">
-                    Position A
+                    Pos A
                   </label>
                   <input
                     id="swap-pos-a"
@@ -382,15 +440,15 @@ const ReorderPdfTool = () => {
                     value={swapPosA}
                     disabled={job.processing}
                     onChange={(e) => setSwapPosA(e.target.value)}
-                    className="w-20 h-11 px-2.5 text-xs font-mono bg-card border border-border rounded-md"
+                    className="w-16 h-10 px-2.5 text-xs font-mono bg-card border border-border rounded-md tabular-nums"
                   />
                 </div>
-                <span className="h-11 inline-flex items-center text-muted-foreground">
-                  <ArrowLeftRight className="w-4 h-4" />
+                <span className="h-10 inline-flex items-center text-muted-foreground">
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
                 </span>
                 <div className="space-y-1">
                   <label htmlFor="swap-pos-b" className="text-[11px] font-mono text-muted-foreground block">
-                    Position B
+                    Pos B
                   </label>
                   <input
                     id="swap-pos-b"
@@ -400,7 +458,7 @@ const ReorderPdfTool = () => {
                     value={swapPosB}
                     disabled={job.processing}
                     onChange={(e) => setSwapPosB(e.target.value)}
-                    className="w-20 h-11 px-2.5 text-xs font-mono bg-card border border-border rounded-md"
+                    className="w-16 h-10 px-2.5 text-xs font-mono bg-card border border-border rounded-md tabular-nums"
                   />
                 </div>
                 <Button
@@ -409,97 +467,64 @@ const ReorderPdfTool = () => {
                   variant="outline"
                   disabled={job.processing || cards.length < 2}
                   onClick={handleSwapPositions}
-                  className="min-h-[44px]"
+                  className="min-h-[40px]"
                 >
-                  <ArrowLeftRight className="w-3.5 h-3.5 mr-1.5" />
-                  Swap Pages
+                  Swap
                 </Button>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <ActionTooltip label="Undo">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    aria-label="Undo"
-                    disabled={job.processing || history.length === 0}
-                    onClick={handleUndo}
-                    className="min-h-[44px] w-11 p-0"
-                  >
-                    <Undo2 className="w-4 h-4" />
-                  </Button>
-                </ActionTooltip>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={job.processing || cards.length < 2}
-                  onClick={handleReverseAll}
-                  className="min-h-[44px]"
-                >
-                  <FlipHorizontal2 className="w-3.5 h-3.5 mr-1.5" />
-                  Reverse Order
-                </Button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-end gap-2 pt-2 border-t border-border/60">
-              <div className="space-y-1 flex-1 min-w-[180px]">
-                <div className="flex items-center gap-1">
-                  <label htmlFor="delete-pages-range" className="text-[11px] font-mono text-muted-foreground">
-                    Delete pages by position (optional)
-                  </label>
-                  <HelpTooltip
-                    label="How bulk delete works"
-                    text="Enter page positions in your current view, such as 2, 5-7, then click Delete Pages. At least 1 page must remain."
-                  />
+                <div className="flex-1 min-w-[180px] space-y-1 sm:pl-4">
+                  <div className="flex items-center gap-1">
+                    <label htmlFor="delete-pages-range" className="text-[11px] font-mono text-muted-foreground">
+                      Delete positions
+                    </label>
+                    <HelpTooltip
+                      label="How bulk delete works"
+                      text="Enter positions such as 2, 5-7. At least 1 page must remain."
+                    />
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      id="delete-pages-range"
+                      type="text"
+                      value={deleteRangeText}
+                      disabled={job.processing || cards.length <= 1}
+                      placeholder="e.g. 2, 4-6"
+                      onChange={(e) => {
+                        setDeleteRangeText(e.target.value);
+                        if (deleteError) setDeleteError('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleBulkDelete();
+                        }
+                      }}
+                      className="flex-1 min-w-0 h-10 px-3 text-xs font-mono bg-card border border-border rounded-md"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={job.processing || cards.length <= 1 || !deleteRangeText.trim()}
+                      onClick={handleBulkDelete}
+                      className="min-h-[40px] text-destructive-ink border-destructive/30 hover:bg-destructive-soft"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete
+                    </Button>
+                  </div>
                 </div>
-                <input
-                  id="delete-pages-range"
-                  type="text"
-                  value={deleteRangeText}
-                  disabled={job.processing || cards.length <= 1}
-                  placeholder="e.g. 2, 4-6"
-                  onChange={(e) => {
-                    setDeleteRangeText(e.target.value);
-                    if (deleteError) setDeleteError('');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleBulkDelete();
-                    }
-                  }}
-                  className="w-full h-11 px-3 text-xs font-mono bg-card border border-border rounded-md"
-                />
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={job.processing || cards.length <= 1 || !deleteRangeText.trim()}
-                onClick={handleBulkDelete}
-                className="min-h-[44px] text-destructive border-destructive/30 hover:bg-destructive/10"
-              >
-                <Trash2 className="w-3.5 h-3.5 mr-1.5" />
-                Delete Pages
-              </Button>
+              {deleteError && (
+                <p className="text-xs font-medium text-destructive-ink" role="alert">
+                  {deleteError}
+                </p>
+              )}
             </div>
+          )}
 
-            {deleteError && (
-              <p className="text-xs font-medium text-destructive" role="alert">
-                {deleteError}
-              </p>
-            )}
-
-            <p className="text-[11px] font-mono text-muted-foreground" role="status" aria-live="polite">
-              {swapStatus || 'Drag cards to reorder, tap any two pages to swap, or delete unwanted pages.'}
-            </p>
-          </div>
-
-          {/* Draggable / Swappable Thumbnail Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[520px] overflow-y-auto p-1">
+          {/* Clean page grid with floating hover/focus action dock */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 max-h-[560px] overflow-y-auto p-1">
             {cards.map((card, idx) => {
               const isSwapSource = swapPickIdx === idx;
               return (
@@ -512,153 +537,139 @@ const ReorderPdfTool = () => {
                     if (dragIdx !== null && dragIdx !== idx) {
                       commitCards((prev) => moveArrayItem(prev, dragIdx, idx));
                       setSwapPickIdx(null);
-                      setSwapStatus(`Moved pos ${dragIdx + 1} to pos ${idx + 1}`);
+                      setSwapStatus(`Moved page ${dragIdx + 1} to position ${idx + 1}`);
                     }
                     setDragIdx(null);
                   }}
                   onDragEnd={() => setDragIdx(null)}
-                  className={`rounded-md border p-2.5 flex flex-col gap-2 bg-background transition-all ${
+                  className={`group relative rounded-lg border overflow-hidden bg-surface-sunken transition-[border-color,opacity,box-shadow] duration-150 ${
                     isSwapSource
-                      ? 'border-primary ring-2 ring-primary/40'
+                      ? 'border-primary ring-2 ring-primary/35'
                       : dragIdx === idx
-                        ? 'opacity-50 border-foreground'
-                        : 'border-border'
+                        ? 'opacity-45 border-primary'
+                        : 'border-border hover:border-border-strong'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1 text-[11px] font-mono">
-                    <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-                      <GripVertical className="w-3.5 h-3.5 text-muted-foreground cursor-grab" />
-                      <span>Pos {idx + 1}</span>
-                    </span>
-                    <span className="text-muted-foreground">
-                      {card.origPageNum !== idx + 1 ? `(Orig p.${card.origPageNum})` : `Page ${card.origPageNum}`}
-                    </span>
+                  {/* Top-left position pill */}
+                  <div className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] bg-surface-elevated/92 border border-border-subtle text-[11px] font-mono font-semibold text-foreground shadow-[var(--shadow-bench)] tabular-nums">
+                    <GripVertical className="w-3 h-3 text-muted-foreground cursor-grab" />
+                    <span>{idx + 1}</span>
                   </div>
 
-                  <div className="relative w-full h-36 rounded border border-border bg-white overflow-hidden flex items-center justify-center">
+                  {/* Rotation pill if rotated */}
+                  {card.rotateDeg !== 0 && (
+                    <span className="absolute top-2 right-2 z-10 px-1.5 py-0.5 rounded-[5px] bg-foreground/85 text-background text-[10px] font-mono tabular-nums">
+                      {card.rotateDeg}°
+                    </span>
+                  )}
+
+                  {/* Page preview fills frame cleanly */}
+                  <div className="aspect-[3/4] w-full p-2 flex items-center justify-center">
                     {card.thumbUrl ? (
                       <img
                         src={card.thumbUrl}
                         alt={`Position ${idx + 1} (Original page ${card.origPageNum})`}
                         draggable={false}
                         style={{ transform: `rotate(${card.rotateDeg}deg)` }}
-                        className="max-h-full max-w-full object-contain pointer-events-none transition-transform"
+                        className="w-full h-full object-contain pointer-events-none transition-transform duration-200 rounded-[3px] bg-white shadow-[var(--shadow-bench)]"
                       />
                     ) : (
                       <span className="text-xs font-mono text-muted-foreground">Page {card.origPageNum}</span>
                     )}
-                    {card.rotateDeg !== 0 && (
-                      <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-white text-[10px] font-mono">
-                        {card.rotateDeg}°
-                      </span>
-                    )}
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      type="button"
-                      title="Move earlier"
-                      aria-label={`Move position ${idx + 1} earlier`}
-                      disabled={job.processing || idx === 0}
-                      onClick={() => handleMove(idx, -1)}
-                      className="min-h-[44px] inline-flex items-center justify-center rounded border border-border hover:bg-secondary disabled:opacity-30"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Swap with another page"
-                      aria-pressed={isSwapSource}
-                      aria-label={`Swap position ${idx + 1}`}
-                      disabled={job.processing || cards.length < 2}
-                      onClick={() => handleSwapClick(idx)}
-                      className={`min-h-[44px] inline-flex items-center justify-center rounded border transition-colors ${
-                        isSwapSource
-                          ? 'bg-primary text-primary-foreground border-foreground/20'
-                          : 'border-border hover:bg-secondary'
-                      }`}
-                    >
-                      <ArrowLeftRight className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Move later"
-                      aria-label={`Move position ${idx + 1} later`}
-                      disabled={job.processing || idx === cards.length - 1}
-                      onClick={() => handleMove(idx, 1)}
-                      className="min-h-[44px] inline-flex items-center justify-center rounded border border-border hover:bg-secondary disabled:opacity-30"
-                    >
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Rotate 90°"
-                      aria-label={`Rotate position ${idx + 1} clockwise`}
-                      disabled={job.processing}
-                      onClick={() => handleRotate(idx)}
-                      className="min-h-[44px] inline-flex items-center justify-center rounded border border-border hover:bg-secondary"
-                    >
-                      <RotateCw className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Duplicate page"
-                      aria-label={`Duplicate position ${idx + 1}`}
-                      disabled={job.processing}
-                      onClick={() => handleDuplicate(idx)}
-                      className="min-h-[44px] inline-flex items-center justify-center rounded border border-border hover:bg-secondary"
-                    >
-                      <Copy className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Remove page"
-                      aria-label={`Remove position ${idx + 1}`}
-                      disabled={job.processing || cards.length <= 1}
-                      onClick={() => handleRemove(idx)}
-                      className="min-h-[44px] inline-flex items-center justify-center rounded border border-border hover:bg-destructive/10 text-destructive disabled:opacity-30"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                  {/* Sleek floating hover/focus action dock (always visible on selected/swap or coarse touch) */}
+                  <div
+                    className={`absolute inset-x-2 bottom-2 z-10 flex items-center justify-center gap-0.5 px-1.5 py-1 rounded-lg bg-foreground/92 text-background shadow-[var(--shadow-floating)] transition-opacity duration-150 ${
+                      isSwapSource
+                        ? 'opacity-100'
+                        : 'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
+                    }`}
+                  >
+                    <ActionTooltip label="Move left">
+                      <button
+                        type="button"
+                        aria-label={`Move position ${idx + 1} earlier`}
+                        disabled={job.processing || idx === 0}
+                        onClick={() => handleMove(idx, -1)}
+                        className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-background/15 disabled:opacity-35 transition-colors"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
+                    <ActionTooltip label="Swap">
+                      <button
+                        type="button"
+                        aria-pressed={isSwapSource}
+                        aria-label={`Swap position ${idx + 1}`}
+                        disabled={job.processing || cards.length < 2}
+                        onClick={() => handleSwapClick(idx)}
+                        className={`w-7 h-7 inline-flex items-center justify-center rounded-md transition-colors ${
+                          isSwapSource ? 'bg-primary text-primary-foreground' : 'hover:bg-background/15'
+                        }`}
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
+                    <ActionTooltip label="Move right">
+                      <button
+                        type="button"
+                        aria-label={`Move position ${idx + 1} later`}
+                        disabled={job.processing || idx === cards.length - 1}
+                        onClick={() => handleMove(idx, 1)}
+                        className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-background/15 disabled:opacity-35 transition-colors"
+                      >
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
+                    <ActionTooltip label="Rotate 90°">
+                      <button
+                        type="button"
+                        aria-label={`Rotate position ${idx + 1} clockwise`}
+                        disabled={job.processing}
+                        onClick={() => handleRotate(idx)}
+                        className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-background/15 transition-colors"
+                      >
+                        <RotateCw className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
+                    <ActionTooltip label="Duplicate">
+                      <button
+                        type="button"
+                        aria-label={`Duplicate position ${idx + 1}`}
+                        disabled={job.processing}
+                        onClick={() => handleDuplicate(idx)}
+                        className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-background/15 transition-colors"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
+                    <ActionTooltip label="Delete">
+                      <button
+                        type="button"
+                        aria-label={`Remove position ${idx + 1}`}
+                        disabled={job.processing || cards.length <= 1}
+                        onClick={() => handleRemove(idx)}
+                        className="w-7 h-7 inline-flex items-center justify-center rounded-md hover:bg-destructive/80 disabled:opacity-35 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </ActionTooltip>
                   </div>
                 </div>
               );
             })}
           </div>
 
-          <EstimatePanel
-            items={[
-              { label: 'Output pages', value: `${cards.length}` },
-              { label: 'Original pages', value: `${originalCount}` },
-              {
-                label: 'Rotated',
-                value: `${cards.filter((c) => c.rotateDeg !== 0).length}`,
-              },
-              { label: 'Mode', value: 'Lossless vector copy' },
-            ]}
-          />
-
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              disabled={job.processing || inspecting}
-              onClick={handleExport}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <ArrowLeftRight className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Saving PDF...' : `Save Reordered PDF (${cards.length}p)`}
-            </Button>
-          </div>
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Saving PDF…'}
+              progress={job.progress}
+              onCancel={() => job.cancel()}
+            />
+          )}
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel()}
-        />
       )}
 
       {job.snapshot && job.isStale && (

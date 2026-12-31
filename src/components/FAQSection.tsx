@@ -19,21 +19,21 @@ interface FAQSectionProps {
 
 const FAQSection: React.FC<FAQSectionProps> = ({ title, items, compact = false }) => {
   const accordion = (
-    <div className="bg-card rounded-lg border border-border overflow-hidden">
+    <div className="border-y border-border-subtle">
       <Accordion type="single" collapsible className="w-full">
         {items.map((item, index) => (
           <AccordionItem
             key={index}
             value={`item-${index}`}
-            className="border-b border-border last:border-b-0"
+            className="border-b border-border-subtle last:border-b-0"
           >
-            <AccordionTrigger className="text-left py-4 px-5 hover:bg-secondary/50 transition-colors">
+            <AccordionTrigger className="py-4 px-1 hover:text-primary-ink transition-colors">
               <span className="font-semibold text-sm sm:text-base text-foreground pr-4">
                 {item.question}
               </span>
             </AccordionTrigger>
-            <AccordionContent className="px-5 pb-4">
-              <p className="text-sm text-muted-foreground leading-relaxed">
+            <AccordionContent className="px-1 pb-5">
+              <p className="text-sm text-foreground-secondary leading-relaxed max-w-2xl">
                 {item.answer}
               </p>
             </AccordionContent>

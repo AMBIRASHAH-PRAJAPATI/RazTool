@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, ImagePlus, QrCode, ScanLine, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { HelpTooltip } from '@/components/ui/tooltip';
 import { canvasToBlob, downloadBlob, loadImageElement, validateImageFile } from '@/lib/imageUtils';
 import { useObjectUrl } from '@/lib/useObjectUrl';
@@ -346,15 +347,18 @@ const QrCodeTool = () => {
                   </div>
                   <div className="space-y-1">
                     <label className="text-xs font-mono text-muted-foreground block">Security</label>
-                    <select
+                    <AppSelect
+                      ariaLabel="Wi-Fi security type"
                       value={wifiAuth}
-                      onChange={(e) => setWifiAuth(e.target.value as 'WPA' | 'WEP' | 'nopass')}
-                      className="w-full h-10 px-3 text-sm font-mono bg-background border border-border rounded-md"
-                    >
-                      <option value="WPA">WPA / WPA2 / WPA3</option>
-                      <option value="WEP">WEP</option>
-                      <option value="nopass">None (Open)</option>
-                    </select>
+                      mono
+                      className="w-full"
+                      onValueChange={(v) => setWifiAuth(v as 'WPA' | 'WEP' | 'nopass')}
+                      options={[
+                        { value: 'WPA', label: 'WPA / WPA2 / WPA3' },
+                        { value: 'WEP', label: 'WEP' },
+                        { value: 'nopass', label: 'None (Open)' },
+                      ]}
+                    />
                   </div>
                   {wifiAuth !== 'nopass' && (
                     <div className="sm:col-span-2 space-y-1">
@@ -447,28 +451,34 @@ const QrCodeTool = () => {
                   />
                   <span>Bg</span>
                 </div>
-                <select
-                  aria-label="PNG export size"
-                  value={qrSize}
-                  onChange={(e) => setQrSize(Number(e.target.value) as 256 | 512 | 1024)}
-                  className="h-9 px-2 text-xs font-mono bg-card border border-border rounded-md"
-                >
-                  <option value={256}>256×256 px</option>
-                  <option value={512}>512×512 px</option>
-                  <option value={1024}>1024×1024 px</option>
-                </select>
+                <AppSelect
+                  ariaLabel="PNG export size"
+                  value={String(qrSize)}
+                  size="sm"
+                  mono
+                  className="w-full"
+                  onValueChange={(v) => setQrSize(Number(v) as 256 | 512 | 1024)}
+                  options={[
+                    { value: '256', label: '256×256 px' },
+                    { value: '512', label: '512×512 px' },
+                    { value: '1024', label: '1024×1024 px' },
+                  ]}
+                />
                 <div className="flex items-center gap-1">
-                  <select
-                    aria-label="Error correction level"
+                  <AppSelect
+                    ariaLabel="Error correction level"
                     value={effectiveEcc}
                     disabled={Boolean(logoFile)}
-                    onChange={(e) => setEcc(e.target.value as EccLevel)}
-                    className="h-9 flex-1 min-w-0 px-2 text-xs font-mono bg-card border border-border rounded-md disabled:opacity-60"
-                  >
-                    <option value="M">ECC M (15%)</option>
-                    <option value="Q">ECC Q (25%)</option>
-                    <option value="H">ECC H (30%)</option>
-                  </select>
+                    size="sm"
+                    mono
+                    className="flex-1 min-w-0"
+                    onValueChange={(v) => setEcc(v as EccLevel)}
+                    options={[
+                      { value: 'M', label: 'ECC M (15%)' },
+                      { value: 'Q', label: 'ECC Q (25%)' },
+                      { value: 'H', label: 'ECC H (30%)' },
+                    ]}
+                  />
                   <HelpTooltip
                     label="What is QR error correction?"
                     text="Higher levels add backup data so the QR code still scans even if scratched or covered. Adding a center logo sets this to 30% automatically."
@@ -605,7 +615,7 @@ const QrCodeTool = () => {
                   </pre>
                   <div className="flex flex-wrap gap-2">
                     <Button type="button" variant="outline" onClick={handleCopyDecoded} className="min-h-[40px]">
-                      {copied ? <Check className="w-4 h-4 mr-1.5 text-lime-600" /> : <Copy className="w-4 h-4 mr-1.5" />}
+                      {copied ? <Check className="w-4 h-4 mr-1.5 text-success-ink" /> : <Copy className="w-4 h-4 mr-1.5" />}
                       {copied ? 'Copied' : 'Copy Text'}
                     </Button>
                     {isHttpUrl && (
