@@ -34,7 +34,10 @@ if (typeof window !== 'undefined') {
       logs: {
         serviceName: 'razwebtools-web',
         environment: import.meta.env.MODE,
+        beforeSend: (record) => sanitizePosthogLog(record),
       },
+      // Scrub quoted strings, file paths, and unquoted filenames from events & exceptions before sending.
+      before_send: (event) => (event ? sanitizePosthogEvent(event) : null),
     });
   }
 }
@@ -56,9 +59,139 @@ export function captureEvent(event: string, properties?: Record<string, unknown>
   }
 }
 
-/** Redact quoted substrings (such as filenames) and cap error text before sending telemetry. */
+const FILE_EXT_PATTERN =
+  /\b[A-Za-z0-9_()-]+\.(?:pdf|png|jpe?g|webp|gif|bmp|svg|tiff?|heic|avif|mp3|wav|m4a|flac|ogg|aac|opus|mp4|webm|mov|mkv|avi|csv|tsv|json|xlsx?|docx?|pptx?|txt|zip|rtf)\b/gi;
+const WINDOWS_PATH_PATTERN = /\b[A-Za-z]:\\(?:[^\\/:*?"<>|\r\n]+\\)*[^\\/:*?"<>|\r\n]*/g;
+const UNIX_USER_PATH_PATTERN = /\/(?:Users|home|tmp|var|private|Desktop|Documents|Downloads)\/[^\s"'`]+/g;
+
+/**
+ * Redact quoted substrings (such as filenames/sheet names), local file paths,
+ * and unquoted filenames with common media/document extensions before sending telemetry.
+ */
 export function sanitizeTelemetryError(message: string, maxLen = 200): string {
-  return message.replace(/"[^"]*"/g, '"[redacted]"').slice(0, maxLen);
+  return message
+    .replace(/"[^"]*"/g, '"[redacted]"')
+    .replace(/(^|[\s:(])'[^']+'/g, "$1'[redacted]'")
+    .replace(WINDOWS_PATH_PATTERN, '[redacted-path]')
+    .replace(UNIX_USER_PATH_PATTERN, '[redacted-path]')
+    .replace(FILE_EXT_PATTERN, '[redacted-file]')
+    .slice(0, maxLen);
+}
+
+/**
+ * Extract a privacy-safe diagnostic frame (no origin, query string, hash, or local OS path)
+ * from the first app stack line of an Error, skipping the error message header line.
+ */
+function extractSafeStackLocation(err: unknown): string | undefined {
+  if (!(err instanceof Error) || typeof err.stack !== 'string') return undefined;
+  const lines = err.stack.split('\n');
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    // Skip Chrome/V8 message header ("Error: ...") and empty lines
+    if (!line || (!line.startsWith('at ') && !line.includes('@'))) continue;
+    // Match Chrome ("at fn (url:line:col)" / "at url:line:col") or Safari/Firefox ("fn@url:line:col")
+    const chromeMatch = line.match(/^at\s+(?:([^\s(]+)\s+\()?([^)]+?):(\d+):(\d+)\)?$/);
+    const ffMatch = !chromeMatch ? line.match(/^([^@]*)@([^@]+?):(\d+):(\d+)$/) : null;
+    const match = chromeMatch ?? ffMatch;
+    if (!match) continue;
+    const fnName = match[1]?.trim() || '<anon>';
+    const rawPath = match[2].split('?')[0].split('#')[0];
+    const baseName = rawPath.split(/[\\/]/).pop() || 'unknown';
+    return `${fnName} @ ${baseName}:${match[3]}:${match[4]}`.slice(0, 120);
+  }
+  return undefined;
+}
+
+export interface TelemetryErrorContext {
+  error_type: string;
+  error_source: 'tool-job' | 'image-single' | 'image-batch';
+  error_stage: string;
+  error_location?: string;
+  raw_error?: string;
+}
+
+/** Build structured, filename-free diagnostics for caught tool processing errors. */
+export function buildTelemetryErrorContext(
+  err: unknown,
+  source: TelemetryErrorContext['error_source'],
+  stage: string,
+  displayedMessage?: string
+): TelemetryErrorContext {
+  const errorType = err instanceof Error ? err.name || 'Error' : typeof err;
+  const rawMessage = err instanceof Error ? err.message : undefined;
+  const safeRaw =
+    rawMessage && rawMessage !== displayedMessage
+      ? sanitizeTelemetryError(rawMessage)
+      : undefined;
+  const location = extractSafeStackLocation(err);
+
+  return {
+    error_type: errorType,
+    error_source: source,
+    error_stage: sanitizeTelemetryError(stage || 'processing', 80),
+    ...(location ? { error_location: location } : {}),
+    ...(safeRaw ? { raw_error: safeRaw } : {}),
+  };
+}
+
+/** Scrub error messages and exception payloads before PostHog sends any event. */
+export function sanitizePosthogEvent<
+  T extends { event: string; properties?: Record<string, unknown> },
+>(result: T): T {
+  const props = result.properties;
+  if (!props) return result;
+
+  for (const key of ['error_message', 'raw_error', 'error_stage'] as const) {
+    if (typeof props[key] === 'string') {
+      props[key] = sanitizeTelemetryError(props[key] as string);
+    }
+  }
+
+  if (result.event === '$exception') {
+    if (typeof props.$exception_message === 'string') {
+      props.$exception_message = sanitizeTelemetryError(props.$exception_message);
+    }
+    if (Array.isArray(props.$exception_values)) {
+      props.$exception_values = props.$exception_values.map((v) =>
+        typeof v === 'string' ? sanitizeTelemetryError(v) : v
+      );
+    }
+    if (Array.isArray(props.$exception_list)) {
+      props.$exception_list = props.$exception_list.map((entry) => {
+        if (entry && typeof entry === 'object' && 'value' in entry) {
+          const record = entry as Record<string, unknown>;
+          if (typeof record.value === 'string') {
+            return { ...record, value: sanitizeTelemetryError(record.value) };
+          }
+        }
+        return entry;
+      });
+    }
+  }
+
+  return result;
+}
+
+/** Scrub error text from structured PostHog log records before export. */
+export function sanitizePosthogLog<
+  T extends { body?: unknown; attributes?: Record<string, unknown> },
+>(record: T): T {
+  const nextBody =
+    typeof record.body === 'string' ? sanitizeTelemetryError(record.body) : record.body;
+  const attrs = record.attributes;
+  if (attrs) {
+    let nextAttrs: Record<string, unknown> | undefined;
+    for (const key of ['error_message', 'raw_error', 'error_stage'] as const) {
+      if (typeof attrs[key] === 'string') {
+        if (!nextAttrs) nextAttrs = { ...attrs };
+        nextAttrs[key] = sanitizeTelemetryError(attrs[key] as string);
+      }
+    }
+    if (nextAttrs) {
+      return { ...record, body: nextBody, attributes: nextAttrs };
+    }
+  }
+  return nextBody === record.body ? record : { ...record, body: nextBody };
 }
 
 /**

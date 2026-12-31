@@ -2,7 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_MEDIA_FILE_BYTES } from './audioUtils';
 import { formatExtForMime, renderImageToBlob, validateImageFile, type ImageOutputMime } from './imageUtils';
 import { moveArrayItem } from './pdfPageRanges';
-import { captureEvent, logToPosthog, sanitizeTelemetryError } from './posthog';
+import {
+  buildTelemetryErrorContext,
+  captureEvent,
+  logToPosthog,
+  sanitizeTelemetryError,
+} from './posthog';
 import { buildZipBlob, dedupeFilenames } from './zipBuilder';
 
 export interface BatchQueueItem {
@@ -167,6 +172,7 @@ export function useImageBatch() {
       const outNames = dedupeFilenames(queue.map((q) => opts.filenameFor(q.file)));
       const outItems: BatchResultItem[] = [];
 
+      let stage = 'render';
       try {
         for (let i = 0; i < queue.length; i++) {
           if (runIdRef.current !== myRunId) {
@@ -197,6 +203,7 @@ export function useImageBatch() {
           setProgress({ done: i + 1, total: queue.length });
         }
 
+        stage = 'zip';
         const archive = await buildZipBlob(outItems.map((r) => ({ name: r.name, blob: r.blob })));
         if (runIdRef.current !== myRunId) {
           revokeResults(outItems);
@@ -226,11 +233,13 @@ export function useImageBatch() {
         if (runIdRef.current === myRunId) {
           const message = err instanceof Error ? err.message : 'Batch processing failed.';
           const safeError = sanitizeTelemetryError(message);
+          const ctx = buildTelemetryErrorContext(err, 'image-batch', stage, message);
           captureEvent('tool_processing_failed', {
             output_format: outputFormat,
             file_count: queue.length,
             error_message: safeError,
             mode: 'batch',
+            ...ctx,
           });
           logToPosthog('error', 'tool processing failed', {
             output_format: outputFormat,
@@ -238,6 +247,7 @@ export function useImageBatch() {
             error_message: safeError,
             processing_time_ms: Math.round(performance.now() - startedAt),
             mode: 'batch',
+            ...ctx,
           });
           setError(message);
         }
