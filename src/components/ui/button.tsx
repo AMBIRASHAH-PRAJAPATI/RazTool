@@ -15,7 +15,7 @@ const buttonVariants = cva(
         destructive:
           'bg-destructive text-destructive-foreground border border-transparent hover:brightness-95 focus-visible:outline-destructive',
         outline:
-          'border border-border bg-card text-foreground hover:border-border-strong hover:bg-surface-subtle',
+          'border border-border-control bg-card text-foreground hover:border-border-strong hover:bg-surface-subtle',
         secondary:
           'bg-secondary text-secondary-foreground border border-transparent hover:bg-border-subtle',
         ghost:
@@ -23,10 +23,10 @@ const buttonVariants = cva(
         link: 'text-primary-ink underline-offset-4 hover:underline active:scale-100',
       },
       size: {
-        default: 'min-h-[44px] sm:min-h-[40px] h-10 px-4 py-2 has-[>svg]:px-3.5',
-        sm: 'min-h-[44px] sm:min-h-[36px] h-9 rounded-md gap-1.5 px-3 text-xs has-[>svg]:px-2.5',
+        default: 'min-h-[44px] md:min-h-[40px] md:h-10 px-4 py-2 has-[>svg]:px-3.5',
+        sm: 'min-h-[44px] md:min-h-[36px] md:h-9 rounded-md gap-1.5 px-3 text-xs has-[>svg]:px-2.5',
         lg: 'min-h-[48px] h-12 rounded-md px-6 text-sm has-[>svg]:px-5',
-        icon: 'min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] size-10',
+        icon: 'min-h-[44px] min-w-[44px] md:min-h-[40px] md:min-w-[40px] md:size-10',
       },
     },
     defaultVariants: {

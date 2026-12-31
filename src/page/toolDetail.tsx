@@ -173,51 +173,52 @@ function ToolDetailPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-12">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-10 md:pt-7 md:pb-12 space-y-6 md:space-y-8">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
 
-      {/* Breadcrumb */}
-      <nav
-        aria-label="Breadcrumb"
-        className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-mono text-muted-foreground whitespace-nowrap overflow-hidden min-w-0"
-      >
-        <Link to="/" className="hover:text-foreground transition-colors shrink-0 min-h-[40px] inline-flex items-center">
-          Home
-        </Link>
-        <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
-        <Link to="/tools" className="hover:text-foreground transition-colors shrink-0 min-h-[40px] inline-flex items-center">
-          Tools
-        </Link>
-        <span className="hidden sm:inline-flex items-center gap-1.5 shrink-0">
-          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
-          <Link
-            to={`/tools?category=${tool.category}`}
-            className="hover:text-foreground transition-colors min-h-[40px] inline-flex items-center"
-          >
-            {getCategoryLabel(tool.category)}
+      {/* Compact Breadcrumb + Tool Heading */}
+      <div className="space-y-2.5 md:space-y-3 border-b border-border-subtle pb-5 md:pb-6">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center gap-1 text-xs font-mono text-muted-foreground whitespace-nowrap overflow-hidden min-w-0"
+        >
+          <Link to="/" className="hover:text-foreground transition-colors shrink-0 py-1 inline-flex items-center">
+            Home
           </Link>
-        </span>
-        <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
-        <span className="text-foreground font-semibold truncate min-w-0">{tool.name}</span>
-      </nav>
-
-      {/* Tool Heading */}
-      <header className="space-y-3 border-b border-border-subtle pb-6 text-center sm:text-left">
-        <div className="flex flex-wrap items-baseline justify-center sm:justify-start gap-x-3 gap-y-1">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-foreground text-balance">
-            {tool.name}
-          </h1>
-          <span className="text-xs font-mono text-muted-foreground whitespace-nowrap tabular-nums">
-            Max {tool.maxSize}
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+          <Link to="/tools" className="hover:text-foreground transition-colors shrink-0 py-1 inline-flex items-center">
+            Tools
+          </Link>
+          <span className="hidden sm:inline-flex items-center gap-1 shrink-0">
+            <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+            <Link
+              to={`/tools?category=${tool.category}`}
+              className="hover:text-foreground transition-colors py-1 inline-flex items-center"
+            >
+              {getCategoryLabel(tool.category)}
+            </Link>
           </span>
-        </div>
-        <p className="text-sm sm:text-base text-foreground-secondary max-w-2xl mx-auto sm:mx-0 text-pretty leading-relaxed">
-          {tool.directAnswer}
-        </p>
-      </header>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+          <span className="text-foreground font-semibold truncate min-w-0">{tool.name}</span>
+        </nav>
+
+        <header className="space-y-1">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.025em] text-foreground text-balance leading-tight">
+              {tool.name}
+            </h1>
+            <span className="text-xs font-mono text-muted-foreground whitespace-nowrap tabular-nums">
+              Max {tool.maxSize}
+            </span>
+          </div>
+          <p className="text-sm text-foreground-secondary max-w-2xl text-pretty leading-snug sm:leading-relaxed">
+            {tool.directAnswer}
+          </p>
+        </header>
+      </div>
 
       {/* Main Workspace */}
       <section aria-label="Tool workspace">
@@ -252,7 +253,7 @@ function ToolDetailPage() {
       </section>
 
       {/* Open 2-col How to use & Formats (no heavy double cards) */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-10 border-t border-border-subtle pt-10">
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-8 border-t border-border-subtle pt-8 mt-4">
         <div className="space-y-4">
           <h2 className="font-display text-lg font-bold text-foreground">How to use</h2>
           <ol className="space-y-3 text-sm text-foreground-secondary">

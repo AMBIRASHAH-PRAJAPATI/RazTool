@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Loader2, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { renderSinglePdfPagePreview } from '@/lib/pdfJsLoader';
 import {
@@ -304,40 +305,80 @@ export function PdfOutputPreview({ blob, label = 'Output preview' }: PdfOutputPr
   if (previewError) return null;
 
   return (
-    <div className="space-y-2 rounded-md border border-border bg-secondary/35 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
-          <span>{label}</span>
+    <div
+      className="space-y-2.5"
+      onKeyDown={(e) => {
+        if (pageCount <= 1) return;
+        if (e.key === 'ArrowLeft' && page > 1) {
+          e.preventDefault();
+          setPage((p) => Math.max(1, p - 1));
+        } else if (e.key === 'ArrowRight' && page < pageCount) {
+          e.preventDefault();
+          setPage((p) => Math.min(pageCount, p + 1));
+        }
+      }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground min-w-0">
+          <span className="truncate">{label}</span>
           {pageDims.w > 0 && (
-            <span>
+            <span className="hidden sm:inline tabular-nums shrink-0">
               · {pageDims.w}×{pageDims.h} pt
             </span>
           )}
-          {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-foreground" />}
+          {loading && <Spinner size="xs" className="text-foreground shrink-0" />}
         </div>
         {pageCount > 0 && (
-          <PdfPageNavigator
-            page={page}
-            pageCount={pageCount}
-            loading={loading}
-            onChangePage={setPage}
-          />
+          <span
+            aria-label={`Page ${page} of ${pageCount}`}
+            className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums shrink-0"
+          >
+            {page} / {pageCount}
+          </span>
         )}
       </div>
 
-      {preview.url ? (
-        <div className="flex justify-center">
+      <div className="relative flex items-center justify-center rounded-lg bg-surface-sunken px-12 sm:px-14 py-4 min-h-[240px]">
+        {pageCount > 1 && (
+          <ActionTooltip label="Previous page">
+            <button
+              type="button"
+              disabled={loading || page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              aria-label="Previous page"
+              className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color,background-color] hover:border-border-strong hover:bg-card active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <ChevronLeft className="size-4 sm:size-5" />
+            </button>
+          </ActionTooltip>
+        )}
+
+        {preview.url ? (
           <img
             src={preview.url}
             alt={`Exported PDF page ${page}`}
-            className="max-h-[320px] max-w-full w-auto rounded border border-border bg-white shadow-sm block"
+            className="max-h-[380px] sm:max-h-[440px] max-w-full w-auto rounded-[3px] bg-white shadow-[var(--shadow-bench)] block"
           />
-        </div>
-      ) : (
-        <div className="h-36 flex items-center justify-center text-xs font-mono text-muted-foreground">
-          Rendering exported preview...
-        </div>
-      )}
+        ) : (
+          <div className="h-44 flex items-center justify-center text-xs font-mono text-muted-foreground">
+            Rendering preview…
+          </div>
+        )}
+
+        {pageCount > 1 && (
+          <ActionTooltip label="Next page">
+            <button
+              type="button"
+              disabled={loading || page >= pageCount}
+              onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+              aria-label="Next page"
+              className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color,background-color] hover:border-border-strong hover:bg-card active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              <ChevronRight className="size-4 sm:size-5" />
+            </button>
+          </ActionTooltip>
+        )}
+      </div>
     </div>
   );
 }

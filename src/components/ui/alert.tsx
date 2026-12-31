@@ -3,15 +3,15 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const alertVariants = cva(
-  'relative w-full border-l-2 px-4 py-3 text-sm grid has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] grid-cols-[0_1fr] has-[>svg]:gap-x-3 gap-y-0.5 items-start [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current',
+  'relative w-full px-1 py-2 text-sm grid has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] grid-cols-[0_1fr] has-[>svg]:gap-x-2.5 gap-y-0.5 items-start [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current',
   {
     variants: {
       variant: {
-        default: 'border-border-strong bg-surface-subtle text-foreground',
-        info: 'border-info bg-info-soft/75 text-info-ink',
-        success: 'border-success bg-success-soft/75 text-success-ink',
-        warning: 'border-warning bg-warning-soft/75 text-warning-ink',
-        destructive: 'border-destructive bg-destructive-soft/75 text-destructive-ink',
+        default: 'text-foreground',
+        info: 'text-info-ink',
+        success: 'text-success-ink',
+        warning: 'text-warning-ink',
+        destructive: 'text-destructive-ink',
       },
     },
     defaultVariants: {

@@ -163,7 +163,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
   };
 
   return (
-    <div ref={rootRef} className={cn('relative inline-flex', className)}>
+    <div ref={rootRef} className={cn('relative inline-flex min-w-0', className)}>
       <button
         ref={triggerRef}
         id={id}
@@ -177,14 +177,14 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         onClick={() => setOpen((v) => !v)}
         onKeyDown={handleKeyDown}
         className={cn(
-          'w-full inline-flex items-center justify-between gap-2 rounded-md border border-border bg-card text-foreground transition-[border-color,background-color,box-shadow] duration-[var(--duration-fast)] hover:border-border-strong focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:opacity-50 disabled:pointer-events-none',
-          size === 'sm' ? 'min-h-[38px] h-9 px-2.5 text-xs' : 'min-h-[44px] h-11 px-3 text-xs sm:text-sm',
+          'w-full inline-flex items-center justify-between gap-2 rounded-md border border-border-control bg-card text-foreground whitespace-nowrap transition-[border-color,background-color,box-shadow] duration-[var(--duration-fast)] hover:border-border-strong focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:opacity-50 disabled:pointer-events-none',
+          size === 'sm' ? 'min-h-[38px] h-9 px-2.5 text-xs' : 'min-h-[44px] md:min-h-[40px] md:h-10 px-3 text-xs sm:text-sm',
           mono && 'font-mono',
           open && 'border-primary ring-2 ring-ring/20',
           triggerClassName
         )}
       >
-        <span className={cn('truncate text-left', !selectedOption && 'text-muted-foreground')}>
+        <span className={cn('text-left', !selectedOption && 'text-muted-foreground')}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown
@@ -202,7 +202,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
           role="listbox"
           aria-label={ariaLabel}
           className={cn(
-            'absolute top-full mt-1.5 z-[var(--z-popover)] min-w-[180px] max-w-[300px] w-full max-h-[280px] overflow-y-auto rounded-lg border border-border bg-surface-elevated p-1 shadow-[var(--shadow-floating)] animate-rb-popover-in',
+            'absolute top-full mt-1.5 z-[var(--z-popover)] min-w-full w-max max-w-[320px] max-h-[280px] overflow-y-auto rounded-lg border border-border-control/40 bg-surface-elevated p-1 shadow-[var(--shadow-floating)] animate-rb-popover-in',
             align === 'right' ? 'right-0 origin-top-right' : 'left-0 origin-top-left',
             menuClassName
           )}

@@ -9,9 +9,9 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-display: 'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Noto Sans Devanagari', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --spacing-page-x: var(--space-page-x);
   --spacing-section-y: var(--space-section-y);
@@ -68,6 +68,7 @@
 
   --color-border: var(--border);
   --color-border-subtle: var(--border-subtle);
+  --color-border-control: var(--border-control);
   --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -169,8 +170,9 @@
 
   --border: #cfd4db;
   --border-subtle: #e2e5e9;
-  --border-strong: #858f9b;
-  --input: #cfd4db;
+  --border-control: #7c8694;
+  --border-strong: #5c6573;
+  --input: #7c8694;
   --ring: #0d7a5f;
 
   --skeleton-base: #e7eaee;
@@ -238,8 +240,9 @@
 
   --border: #2e353e;
   --border-subtle: #22282f;
-  --border-strong: #5d6b7a;
-  --input: #2e353e;
+  --border-control: #647282;
+  --border-strong: #8e99a8;
+  --input: #647282;
   --ring: #2dd4a0;
 
   --skeleton-base: #1e2329;
@@ -259,6 +262,7 @@
 
   html {
     scroll-behavior: smooth;
+    scrollbar-gutter: stable;
     background-color: var(--background);
   }
 
@@ -561,6 +565,65 @@
   stroke-dasharray: 24;
   stroke-dashoffset: 0;
   animation: rb-check-draw 340ms var(--ease-out) both;
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  .dark {
+    --border-control: var(--foreground-secondary);
+    --input: var(--foreground-secondary);
+  }
+}
+
+@media (forced-colors: active) {
+  button,
+  [role='button'],
+  input,
+  select,
+  textarea {
+    border: 1px solid ButtonText;
+  }
+
+  [aria-selected='true'],
+  [aria-pressed='true'],
+  [data-state='checked'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* Circular wave theme reveal (View Transitions API — explicit user request) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+  pointer-events: none;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Smooth CSS grid collapse for Customize panels & delete rows */
+.rb-collapsible {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--duration-base) var(--ease-out), opacity 180ms var(--ease-out);
+}
+
+.rb-collapsible[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.rb-collapsible > div {
+  overflow: hidden;
+  min-height: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

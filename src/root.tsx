@@ -9,6 +9,9 @@ import {
 } from 'react-router';
 import type { LinksFunction } from 'react-router';
 import { AlertCircle, ArrowRight, RotateCcw } from 'lucide-react';
+import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource-variable/plus-jakarta-sans';
+import '@fontsource-variable/jetbrains-mono';
 import stylesheet from './index.css?url';
 import Navbar from './components/navbar';
 import Footer from './components/Footer';
@@ -31,12 +34,6 @@ export const links: LinksFunction = () => [
   { rel: 'icon', type: 'image/png', sizes: '192x192', href: '/icon-192.png' },
   { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
   { rel: 'manifest', href: '/manifest.webmanifest' },
-  { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
-  { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossOrigin: 'anonymous' },
-  {
-    rel: 'stylesheet',
-    href: 'https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap',
-  },
   { rel: 'stylesheet', href: stylesheet },
 ];
 
@@ -45,7 +42,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     <html lang="en" suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <meta name="theme-color" content="#f6f7f8" media="(prefers-color-scheme: light)" />
         <meta name="theme-color" content="#0e1113" media="(prefers-color-scheme: dark)" />
         <meta name="google-site-verification" content="Prsui21MORZ0lst0nh5zV6KAUta9db6j8tbZwI_2XwY" />

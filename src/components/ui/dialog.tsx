@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useRef } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from './button';
@@ -14,15 +14,15 @@ export interface AppDialogProps {
   maxWidthClassName?: string;
   /** Disable clicking scrim to close (e.g., destructive confirmation). */
   disableScrimClose?: boolean;
+  /** Instant 0ms open (e.g., keyboard-invoked command palette). */
+  instant?: boolean;
   className?: string;
 }
 
 /**
- * Shared accessible modal portal with:
- * - smooth enter/exit transitions (respecting prefers-reduced-motion)
- * - Escape handling
- * - Tab focus trap + focus restoration on close
- * - body scroll lock while open
+ * Shared accessible modal built on `@radix-ui/react-dialog`:
+ * - native focus trap, inert background, scroll lock, top-only Escape, focus restore
+ * - smooth enter/exit transitions (or instant 0ms when `instant` is set)
  */
 export const AppDialog: React.FC<AppDialogProps> = ({
   open,
@@ -32,98 +32,52 @@ export const AppDialog: React.FC<AppDialogProps> = ({
   placement = 'center',
   maxWidthClassName = 'max-w-lg',
   disableScrimClose = false,
+  instant = false,
   className,
 }) => {
-  const [rendered, setRendered] = useState(open);
-  const [closing, setClosing] = useState(false);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const returnFocusRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setRendered(true);
-      setClosing(false);
-      return;
-    }
-    if (!rendered) return;
-    setClosing(true);
-    const timer = window.setTimeout(() => {
-      setRendered(false);
-      setClosing(false);
-    }, 150);
-    return () => window.clearTimeout(timer);
-  }, [open, rendered]);
-
-  useEffect(() => {
-    if (!open) return;
-    returnFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-        return;
-      }
-      if (e.key === 'Tab' && panelRef.current) {
-        const focusables = panelRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = prevOverflow;
-      returnFocusRef.current?.focus?.();
-    };
-  }, [open, onClose]);
-
-  if (!rendered || typeof document === 'undefined') return null;
-
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={ariaLabel}
-      onClick={() => {
-        if (!disableScrimClose && !closing) onClose();
+  return (
+    <DialogPrimitive.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
       }}
-      className={cn(
-        'fixed inset-0 z-[var(--z-modal)] flex justify-center px-3 sm:px-4 backdrop-blur-[5px]',
-        placement === 'top' ? 'items-start pt-10 sm:pt-[11vh]' : 'items-center py-4',
-        closing ? 'animate-rb-fade-out' : 'animate-rb-fade-in'
-      )}
-      style={{ backgroundColor: 'var(--scrim)' }}
     >
-      <div
-        ref={panelRef}
-        onClick={(e) => e.stopPropagation()}
-        className={cn(
-          'w-full bg-surface-elevated text-popover-foreground border border-border rounded-lg shadow-[var(--shadow-modal)] overflow-hidden flex flex-col max-h-[86dvh]',
-          maxWidthClassName,
-          closing ? 'animate-rb-dialog-out' : 'animate-rb-dialog-in',
-          className
-        )}
-      >
-        {children}
-      </div>
-    </div>,
-    document.body
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay
+          className={cn(
+            'fixed inset-0 z-[var(--z-modal)] backdrop-blur-[5px]',
+            !instant && 'data-[state=open]:animate-rb-fade-in data-[state=closed]:animate-rb-fade-out'
+          )}
+          style={{ backgroundColor: 'var(--scrim)' }}
+        />
+        <div
+          className={cn(
+            'pointer-events-none fixed inset-0 z-[var(--z-modal)] flex justify-center px-3 sm:px-4',
+            placement === 'top' ? 'items-start pt-10 sm:pt-[11vh]' : 'items-center py-4'
+          )}
+        >
+          <DialogPrimitive.Content
+            aria-label={ariaLabel}
+            aria-describedby={undefined}
+            onPointerDownOutside={(e) => {
+              if (disableScrimClose) e.preventDefault();
+            }}
+            onInteractOutside={(e) => {
+              if (disableScrimClose) e.preventDefault();
+            }}
+            className={cn(
+              'pointer-events-auto w-full bg-surface-elevated text-popover-foreground border border-border-control/40 rounded-lg shadow-[var(--shadow-modal)] overflow-hidden flex flex-col max-h-[86dvh] outline-none',
+              maxWidthClassName,
+              !instant && 'data-[state=open]:animate-rb-dialog-in data-[state=closed]:animate-rb-dialog-out',
+              className
+            )}
+          >
+            <DialogPrimitive.Title className="sr-only">{ariaLabel}</DialogPrimitive.Title>
+            {children}
+          </DialogPrimitive.Content>
+        </div>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 };
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
@@ -117,6 +118,66 @@ const Navbar = () => {
       if (hoverCloseTimer.current !== null) window.clearTimeout(hoverCloseTimer.current);
     };
   }, []);
+
+  const applyTheme = (nextDark: boolean) => {
+    setIsDark(nextDark);
+    document.documentElement.classList.toggle('dark', nextDark);
+    try {
+      localStorage.setItem('razwebtools-theme', nextDark ? 'dark' : 'light');
+    } catch {
+      // Ignore storage quota errors.
+    }
+  };
+
+  /** Circular wave theme transition radiating from the toggle button (explicit user request). */
+  const handleToggleTheme = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const nextDark = !isDark;
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const startVT = (
+      document as Document & {
+        startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+      }
+    ).startViewTransition;
+
+    if (!startVT || prefersReduced) {
+      applyTheme(nextDark);
+      return;
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const maxRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+
+    const transition = startVT.call(document, () => {
+      flushSync(() => applyTheme(nextDark));
+    });
+
+    transition.ready
+      .then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${maxRadius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration: 520,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          }
+        );
+      })
+      .catch(() => {
+        // Fallback already applied inside transition callback.
+      });
+  };
 
   const openMenu = (cat: ToolCategory) => {
     if (hoverCloseTimer.current !== null) {
@@ -278,9 +339,9 @@ const Navbar = () => {
             <ActionTooltip label={isDark ? 'Light theme' : 'Dark theme'}>
               <button
                 type="button"
-                onClick={() => setIsDark((prev) => !prev)}
+                onClick={handleToggleTheme}
                 aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-                className="w-11 h-11 lg:w-[38px] lg:h-[38px] inline-flex items-center justify-center rounded-md bg-card border border-border text-muted-foreground hover:text-foreground hover:border-border-strong transition-colors duration-[var(--duration-fast)] active:scale-[0.96]"
+                className="w-11 h-11 lg:w-[38px] lg:h-[38px] inline-flex items-center justify-center rounded-md bg-card border border-border-control text-muted-foreground hover:text-foreground hover:border-border-strong transition-colors duration-[var(--duration-fast)] active:scale-[0.96]"
               >
                 {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
