@@ -18,7 +18,7 @@
     },
     {
       "question": "What happens if processing fails on a large or unusual file?",
-      "answer": "You receive an explicit error message and a retry path. You can reset the FFmpeg worker without reloading the entire page, and temporary object URLs are revoked automatically."
+      "answer": "You get a clear message explaining what went wrong and a button to try again. You can also reset the local media engine without reloading the page."
     }
   ],
   "popularTools": [
@@ -100,17 +100,24 @@
       "to": "/tools?category=image"
     },
     {
-      "title": "PDF & Utilities",
-      "subtitle": "Sign, redact, compare, protect, unlock, compress, merge, split, swap, crop, resize, convert Word/PDF & Excel/CSV/JSON, run OCR, and generate QR codes.",
-      "formats": ["PDF", "DOCX", "CSV", "JSON"],
+      "title": "PDF Tools",
+      "subtitle": "Merge, split, reorder, sign, redact, compare, protect, unlock, compress, crop, resize, and convert PDFs.",
+      "formats": ["PDF", "DOCX", "JPG", "PNG"],
       "icon": "fileText",
       "to": "/tools?category=pdf"
+    },
+    {
+      "title": "Utilities",
+      "subtitle": "Generate and scan QR codes, convert CSV, JSON, and Excel sheets, and inspect file metadata.",
+      "formats": ["QR", "CSV", "JSON", "XLSX"],
+      "icon": "zap",
+      "to": "/tools?category=utilities"
     }
   ],
   "howItWorks": [
     { "num": "01", "title": "Choose a tool", "desc": "Pick any audio, video, image, PDF, or utility tool from the directory with no sign-up." },
     { "num": "02", "title": "Add your file", "desc": "Drop or choose a local media, image, or PDF file directly inside your browser." },
     { "num": "03", "title": "Adjust & preview", "desc": "Tune crop boxes, signatures, watermarks, background cutouts, trim handles, or compression targets live." },
-    { "num": "04", "title": "Export result", "desc": "Inspect your output preview and download processed files or ZIPs with object URLs cleaned up afterward." }
+    { "num": "04", "title": "Export result", "desc": "Preview your finished file and download it or save a ZIP right away." }
   ]
 }

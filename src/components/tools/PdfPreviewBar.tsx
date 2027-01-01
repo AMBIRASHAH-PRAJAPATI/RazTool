@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Loader2, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { Spinner } from '@/components/ui/spinner';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { renderSinglePdfPagePreview } from '@/lib/pdfJsLoader';
 import {
@@ -41,39 +44,35 @@ export function ItemPageNavigator({
   }
 
   return (
-    <div className="inline-flex items-center gap-1.5 shrink-0">
+    <div className="inline-flex items-center gap-1 shrink-0">
       {current > 1 && (
-        <ActionTooltip label={prevLabel}>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={loading}
-            onClick={() => onChange(Math.max(1, current - 1))}
-            aria-label={prevLabel}
-            className="h-11 w-11 p-0"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </Button>
-        </ActionTooltip>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={loading}
+          onClick={() => onChange(Math.max(1, current - 1))}
+          aria-label={prevLabel}
+          className="h-9 w-9 p-0 relative after:content-[''] after:absolute after:-inset-1"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </Button>
       )}
-      <span className="text-xs font-mono text-foreground min-w-[68px] text-center px-1">
+      <span className="text-xs font-mono text-foreground min-w-[44px] text-center px-1 tabular-nums whitespace-nowrap">
         {labelPrefix ? `${labelPrefix} ${current} / ${total}` : `${current} / ${total}`}
       </span>
       {current < total && (
-        <ActionTooltip label={nextLabel}>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={loading}
-            onClick={() => onChange(Math.min(total, current + 1))}
-            aria-label={nextLabel}
-            className="h-11 w-11 p-0"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </Button>
-        </ActionTooltip>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={loading}
+          onClick={() => onChange(Math.min(total, current + 1))}
+          aria-label={nextLabel}
+          className="h-9 w-9 p-0 relative after:content-[''] after:absolute after:-inset-1"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </Button>
       )}
     </div>
   );
@@ -142,66 +141,53 @@ export function PdfPageScopeSelector({
   const resolved = resolvePdfPageScope(scope, pageCount);
 
   return (
-    <div className="space-y-2.5 pt-2 border-t border-border/60">
+    <div className="space-y-3 pt-3 border-t border-border-subtle">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-mono text-muted-foreground">Target pages</span>
+        <span className="text-xs font-semibold text-foreground">Target pages</span>
         <span
-          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold border ${
-            resolved.error
-              ? 'bg-destructive/15 text-destructive border-destructive/40'
-              : 'bg-primary text-primary-foreground border-foreground/20'
+          className={`font-mono text-xs font-medium tabular-nums ${
+            resolved.error ? 'text-destructive-ink' : 'text-muted-foreground'
           }`}
         >
-          {resolved.error
-            ? `${resolved.pages.length} of ${pageCount} selected`
-            : `${resolved.pages.length} of ${pageCount} pages selected`}
+          {resolved.pages.length} of {pageCount} selected
         </span>
       </div>
 
-      <div className="grid grid-cols-3 gap-1 rounded-md border border-border bg-card p-1">
-        {([
-          { id: 'all', label: `All (${pageCount})` },
-          { id: 'selected', label: 'Custom' },
-          { id: 'custom', label: 'Page range' },
-        ] as { id: PdfPageScopeMode; label: string }[]).map((opt) => (
-          <button
-            key={opt.id}
-            type="button"
-            aria-pressed={scope.mode === opt.id}
-            onClick={() => switchMode(opt.id)}
-            className={`min-h-[36px] px-2 text-xs font-mono rounded-sm transition-colors ${
-              scope.mode === opt.id
-                ? 'bg-accent text-accent-foreground font-semibold'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        value={scope.mode}
+        onValueChange={switchMode}
+        ariaLabel="Page selection mode"
+        size="sm"
+        className="w-full sm:w-fit"
+        options={[
+          { value: 'all', label: `All (${pageCount})` },
+          { value: 'selected', label: 'Pick pages' },
+          { value: 'custom', label: 'Range' },
+        ]}
+      />
 
       {scope.mode === 'selected' && (
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-mono text-muted-foreground">
+            <span className="text-[11px] text-muted-foreground">
               Click page numbers to include:
             </span>
             {scope.selectedPages.length > 0 && (
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 onClick={() => {
                   onChange({ ...scope, selectedPages: [] });
                   onClearError?.();
                 }}
-                className="h-8 text-xs font-mono"
+                className="h-8 text-xs"
               >
                 Clear
               </Button>
             )}
           </div>
-          <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded border border-border bg-card">
+          <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto py-1">
             {Array.from({ length: pageCount }, (_, i) => i + 1).map((p) => {
               const active = scope.selectedPages.includes(p);
               return (
@@ -210,10 +196,10 @@ export function PdfPageScopeSelector({
                   type="button"
                   aria-pressed={active}
                   onClick={() => togglePage(p)}
-                  className={`min-w-[36px] h-9 px-2 text-xs font-mono rounded border transition-colors ${
+                  className={`min-w-[36px] h-9 px-2 font-mono text-xs tabular-nums rounded-md border transition-colors ${
                     active
-                      ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                      : 'bg-background text-muted-foreground border-border hover:text-foreground'
+                      ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                      : 'bg-card text-muted-foreground border-border-control/55 hover:text-foreground hover:border-border-strong'
                   }`}
                 >
                   {p}
@@ -226,10 +212,10 @@ export function PdfPageScopeSelector({
 
       {scope.mode === 'custom' && (
         <div className="space-y-1.5">
-          <span className="text-[11px] font-mono text-muted-foreground block">
+          <span className="text-[11px] text-muted-foreground block">
             Enter page numbers or ranges (e.g. 1-3 or 1, 3, {pageCount}):
           </span>
-          <input
+          <Input
             type="text"
             value={scope.customText}
             onChange={(e) => {
@@ -238,16 +224,15 @@ export function PdfPageScopeSelector({
             }}
             placeholder={`e.g. 1-4 or 1, 3, ${pageCount}`}
             aria-invalid={Boolean(resolved.error)}
-            className={`w-full h-10 px-3 text-xs font-mono bg-card border rounded-md ${
-              resolved.error ? 'border-destructive focus-visible:outline-destructive' : 'border-border'
-            }`}
+            className="font-mono text-xs"
           />
         </div>
       )}
 
       {resolved.error && (
-        <p role="alert" className="text-xs font-mono font-medium text-destructive bg-destructive/10 border border-destructive/30 rounded px-2.5 py-1.5">
-          {resolved.error}
+        <p role="alert" className="inline-flex items-center gap-1.5 text-xs font-medium text-destructive-ink">
+          <AlertTriangle className="size-3.5 shrink-0" />
+          <span>{resolved.error}</span>
         </p>
       )}
     </div>
@@ -304,40 +289,76 @@ export function PdfOutputPreview({ blob, label = 'Output preview' }: PdfOutputPr
   if (previewError) return null;
 
   return (
-    <div className="space-y-2 rounded-md border border-border bg-secondary/35 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
-          <span>{label}</span>
+    <div
+      className="space-y-2.5"
+      onKeyDown={(e) => {
+        if (pageCount <= 1) return;
+        if (e.key === 'ArrowLeft' && page > 1) {
+          e.preventDefault();
+          setPage((p) => Math.max(1, p - 1));
+        } else if (e.key === 'ArrowRight' && page < pageCount) {
+          e.preventDefault();
+          setPage((p) => Math.min(pageCount, p + 1));
+        }
+      }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground min-w-0">
+          <span className="truncate">{label}</span>
           {pageDims.w > 0 && (
-            <span>
+            <span className="hidden sm:inline tabular-nums shrink-0">
               · {pageDims.w}×{pageDims.h} pt
             </span>
           )}
-          {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-foreground" />}
+          {loading && <Spinner size="xs" className="text-foreground shrink-0" />}
         </div>
         {pageCount > 0 && (
-          <PdfPageNavigator
-            page={page}
-            pageCount={pageCount}
-            loading={loading}
-            onChangePage={setPage}
-          />
+          <span
+            aria-label={`Page ${page} of ${pageCount}`}
+            className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums shrink-0"
+          >
+            {page} / {pageCount}
+          </span>
         )}
       </div>
 
-      {preview.url ? (
-        <div className="flex justify-center">
+      <div className="relative flex items-center justify-center rounded-lg bg-surface-sunken px-12 sm:px-14 py-4 min-h-[240px]">
+        {pageCount > 1 && (
+          <button
+            type="button"
+            disabled={loading || page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            aria-label="Previous page"
+            className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color,background-color] hover:border-border-strong hover:bg-card active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <ChevronLeft className="size-4 sm:size-5" />
+          </button>
+        )}
+
+        {preview.url ? (
           <img
             src={preview.url}
             alt={`Exported PDF page ${page}`}
-            className="max-h-[320px] max-w-full w-auto rounded border border-border bg-white shadow-sm block"
+            className="max-h-[380px] sm:max-h-[440px] max-w-full w-auto rounded-[3px] bg-white shadow-[var(--shadow-bench)] block"
           />
-        </div>
-      ) : (
-        <div className="h-36 flex items-center justify-center text-xs font-mono text-muted-foreground">
-          Rendering exported preview...
-        </div>
-      )}
+        ) : (
+          <div className="h-44 flex items-center justify-center text-xs font-mono text-muted-foreground">
+            Rendering preview…
+          </div>
+        )}
+
+        {pageCount > 1 && (
+          <button
+            type="button"
+            disabled={loading || page >= pageCount}
+            onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+            aria-label="Next page"
+            className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color,background-color] hover:border-border-strong hover:bg-card active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <ChevronRight className="size-4 sm:size-5" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

@@ -308,23 +308,23 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
                 type="button"
                 onClick={handleProcess}
                 disabled={job.processing}
-                className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+                loading={job.processing}
+                className="w-full sm:w-auto min-h-[44px]"
               >
-                {actionIcon}
-                {job.processing ? 'Processing...' : actionLabel}
+                {!job.processing && actionIcon}
+                {job.processing ? 'Processing…' : actionLabel}
               </Button>
             </div>
           )}
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Processing video locally…'}
+              progress={job.progress}
+              onCancel={() => job.cancel(resetFFmpeg)}
+            />
+          )}
           {sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel(resetFFmpeg)}
-        />
       )}
 
       {job.snapshot && job.isStale && <StaleResultNotice />}
@@ -346,7 +346,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
             onReset={handleReset}
           />
           {outputIsLarger && sourceFile && (
-            <p className="inline-flex items-start gap-2 text-xs font-mono font-medium text-amber-700 dark:text-amber-300">
+            <p className="inline-flex items-start gap-2 text-xs font-mono font-medium text-warning-ink">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
                 Output ({formatBytes(job.snapshot.size)}) is larger than your original (

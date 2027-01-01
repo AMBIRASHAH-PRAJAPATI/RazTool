@@ -8,6 +8,7 @@ import {
   getToolBySlug,
 } from '@/data/toolsCatalog';
 import { buildRouteMeta, SITE_URL, withTrailingSlash } from '@/lib/seo';
+import { ToolWorkspaceSkeleton } from '@/components/ui/skeleton';
 import FAQSection from '@/components/FAQSection';
 import NotFoundPage from '@/page/notFound';
 
@@ -102,13 +103,7 @@ function renderWorkspace(slug: string) {
   const ToolComponent = TOOL_COMPONENTS[slug];
   if (!ToolComponent) return null;
   return (
-    <Suspense
-      fallback={
-        <div className="p-8 rounded-lg border border-border bg-card text-sm text-muted-foreground">
-          Loading tool workspace...
-        </div>
-      }
-    >
+    <Suspense fallback={<ToolWorkspaceSkeleton />}>
       <ToolComponent />
     </Suspense>
   );
@@ -178,63 +173,77 @@ function ToolDetailPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-10">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-10 md:pt-7 md:pb-12 space-y-6 md:space-y-8">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
-      {/* 1. Breadcrumb */}
-      <nav aria-label="Breadcrumb" className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-mono text-muted-foreground whitespace-nowrap overflow-hidden min-w-0">
-        <Link to="/" className="hover:text-foreground shrink-0 min-h-[44px] inline-flex items-center">Home</Link>
-        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-        <Link to="/tools" className="hover:text-foreground shrink-0 min-h-[44px] inline-flex items-center">Tools</Link>
-        <span className="hidden sm:inline-flex items-center gap-1.5 shrink-0">
-          <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-          <Link to={`/tools?category=${tool.category}`} className="hover:text-foreground min-h-[44px] inline-flex items-center">
-            {getCategoryLabel(tool.category)}
+
+      {/* Compact Breadcrumb + Tool Heading */}
+      <div className="space-y-2.5 md:space-y-3 border-b border-border-subtle pb-5 md:pb-6">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center gap-1 text-xs font-mono text-muted-foreground whitespace-nowrap overflow-hidden min-w-0"
+        >
+          <Link to="/" className="hover:text-foreground transition-colors shrink-0 py-1 inline-flex items-center">
+            Home
           </Link>
-        </span>
-        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-        <span className="text-foreground font-semibold truncate min-w-0">{tool.name}</span>
-      </nav>
-
-      {/* 2. H1 & one-sentence direct answer */}
-      <header className="space-y-3 border-b border-border pb-6 text-center sm:text-left">
-        <div className="flex flex-wrap items-end justify-center sm:justify-start gap-x-2.5 gap-y-1">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-foreground text-balance">
-            {tool.name}
-          </h1>
-          <span className="text-xs font-mono font-normal text-muted-foreground pb-0.5 whitespace-nowrap">
-            Limit: {tool.maxSize}
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+          <Link to="/tools" className="hover:text-foreground transition-colors shrink-0 py-1 inline-flex items-center">
+            Tools
+          </Link>
+          <span className="hidden sm:inline-flex items-center gap-1 shrink-0">
+            <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+            <Link
+              to={`/tools?category=${tool.category}`}
+              className="hover:text-foreground transition-colors py-1 inline-flex items-center"
+            >
+              {getCategoryLabel(tool.category)}
+            </Link>
           </span>
-        </div>
-        <p className="text-base text-muted-foreground max-w-2xl mx-auto sm:mx-0 text-pretty leading-relaxed">
-          {tool.directAnswer}
-        </p>
-      </header>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+          <span className="text-foreground font-semibold truncate min-w-0">{tool.name}</span>
+        </nav>
 
-      {/* 4. Main Workspace */}
+        <header className="space-y-1">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.025em] text-foreground text-balance leading-tight">
+              {tool.name}
+            </h1>
+            <span className="text-xs font-mono text-muted-foreground whitespace-nowrap tabular-nums">
+              Max {tool.maxSize}
+            </span>
+          </div>
+          <p className="text-sm text-foreground-secondary max-w-2xl text-pretty leading-snug sm:leading-relaxed">
+            {tool.directAnswer}
+          </p>
+        </header>
+      </div>
+
+      {/* Main Workspace */}
       <section aria-label="Tool workspace">
         {workspace ? (
           workspace
         ) : (
           <div className="border border-border rounded-lg bg-card p-8 space-y-4">
-            <div className="inline-flex items-center gap-2 text-xs font-mono px-2.5 py-1 rounded bg-secondary border border-border text-foreground">
+            <div className="inline-flex items-center gap-2 text-xs font-mono text-muted-foreground">
               <Clock className="w-3.5 h-3.5" />
               <span>Scheduled for {tool.phaseLabel}</span>
             </div>
-            <h2 className="font-display text-xl font-bold text-foreground">Coming soon in {tool.phaseLabel}</h2>
-            <p className="text-sm text-muted-foreground max-w-xl leading-relaxed">
-              This tool is planned for a future release and is not yet active in the workspace. Try one of the live browser tools below in the meantime.
+            <h2 className="font-display text-xl font-bold text-foreground">
+              Coming soon in {tool.phaseLabel}
+            </h2>
+            <p className="text-sm text-foreground-secondary max-w-xl leading-relaxed">
+              This tool is planned for an upcoming release. Try one of the live browser tools below in the meantime.
             </p>
             <div className="flex flex-wrap gap-2 pt-2">
-              {MEDIA_TOOLS.filter((t) => t.status === 'available').map((live) => (
+              {MEDIA_TOOLS.filter((t) => t.status === 'available').slice(0, 6).map((live) => (
                 <Link
                   key={live.slug}
                   to={`/tools/${live.slug}`}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-primary text-primary-foreground rounded-md border border-foreground/20"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-semibold bg-primary text-primary-foreground rounded-md hover:bg-primary-hover transition-colors"
                 >
-                  <span>Open {live.name}</span>
+                  <span>{live.name}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               ))}
@@ -243,39 +252,39 @@ function ToolDetailPage() {
         )}
       </section>
 
-      {/* 4 & 5. How to use + Supported formats & limits */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="border border-border rounded-lg bg-card p-6 space-y-4">
+      {/* Open 2-col How to use & Formats (no heavy double cards) */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-8 border-t border-border-subtle pt-8 mt-4">
+        <div className="space-y-4">
           <h2 className="font-display text-lg font-bold text-foreground">How to use</h2>
-          <ol className="space-y-2.5 text-sm text-muted-foreground">
+          <ol className="space-y-3 text-sm text-foreground-secondary">
             {tool.steps.map((step, idx) => (
-              <li key={idx} className="flex items-start gap-2.5">
-                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-accent text-accent-foreground border border-foreground/15 shrink-0">
-                  {idx + 1}
+              <li key={idx} className="flex items-start gap-3">
+                <span className="font-mono text-xs font-semibold text-primary-ink tabular-nums pt-0.5 shrink-0">
+                  {String(idx + 1).padStart(2, '0')}
                 </span>
-                <span>{step}</span>
+                <span className="leading-relaxed">{step}</span>
               </li>
             ))}
           </ol>
         </div>
 
-        <div className="border border-border rounded-lg bg-card p-6 space-y-4">
+        <div className="space-y-4">
           <h2 className="font-display text-lg font-bold text-foreground">Formats &amp; limits</h2>
-          <div className="space-y-2 text-xs font-mono">
-            <div>
-              <span className="text-muted-foreground">Inputs: </span>
-              <span className="text-foreground font-semibold">{tool.inputs.join(', ')}</span>
+          <dl className="divide-y divide-border-subtle border-y border-border-subtle text-xs font-mono">
+            <div className="py-2.5 flex items-baseline justify-between gap-4">
+              <dt className="text-muted-foreground shrink-0">Inputs</dt>
+              <dd className="text-foreground font-semibold text-right">{tool.inputs.join(', ')}</dd>
             </div>
-            <div>
-              <span className="text-muted-foreground">Outputs: </span>
-              <span className="text-foreground font-semibold">{tool.outputs.join(', ')}</span>
+            <div className="py-2.5 flex items-baseline justify-between gap-4">
+              <dt className="text-muted-foreground shrink-0">Outputs</dt>
+              <dd className="text-foreground font-semibold text-right">{tool.outputs.join(', ')}</dd>
             </div>
-            <div>
-              <span className="text-muted-foreground">Limit: </span>
-              <span className="text-foreground font-semibold">{tool.maxSize}</span>
+            <div className="py-2.5 flex items-baseline justify-between gap-4">
+              <dt className="text-muted-foreground shrink-0">Limit</dt>
+              <dd className="text-foreground font-semibold text-right tabular-nums">{tool.maxSize}</dd>
             </div>
-          </div>
-          <ul className="space-y-1.5 text-sm text-muted-foreground list-disc pl-4">
+          </dl>
+          <ul className="space-y-1.5 text-sm text-foreground-secondary list-disc pl-4 leading-relaxed">
             {tool.limitations.map((lim, idx) => (
               <li key={idx}>{lim}</li>
             ))}
@@ -283,13 +292,15 @@ function ToolDetailPage() {
         </div>
       </section>
 
-      {/* 6. FAQ */}
-      <section className="space-y-4">
-        <h2 className="font-display text-xl font-bold text-foreground">Frequently asked questions</h2>
-        <FAQSection items={tool.faqs} compact />
-      </section>
+      {/* FAQ */}
+      {tool.faqs.length > 0 && (
+        <section className="space-y-4">
+          <h2 className="font-display text-xl font-bold text-foreground">Frequently asked questions</h2>
+          <FAQSection items={tool.faqs} compact />
+        </section>
+      )}
 
-      {/* 7. Related Tools */}
+      {/* Related Tools */}
       {relatedTools.length > 0 && (
         <section className="space-y-4">
           <h2 className="font-display text-xl font-bold text-foreground">Related tools</h2>
@@ -298,10 +309,17 @@ function ToolDetailPage() {
               <Link
                 key={rel.slug}
                 to={`/tools/${rel.slug}`}
-                className="min-h-[44px] border border-border rounded-lg bg-card p-4 hover:border-foreground/45 transition-colors block space-y-1.5"
+                className="group min-h-[44px] border border-border hover:border-border-strong rounded-lg bg-card p-4 shadow-[var(--shadow-bench)] transition-colors block space-y-1.5"
               >
-                <div className="text-sm font-display font-bold text-foreground">{rel.name}</div>
-                <p className="text-xs text-muted-foreground line-clamp-2">{rel.description}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-display font-bold text-foreground group-hover:text-primary-ink transition-colors">
+                    {rel.name}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary-ink group-hover:translate-x-0.5 transition-[transform,color] shrink-0" />
+                </div>
+                <p className="text-xs text-foreground-secondary line-clamp-2 leading-relaxed">
+                  {rel.description}
+                </p>
               </Link>
             ))}
           </div>

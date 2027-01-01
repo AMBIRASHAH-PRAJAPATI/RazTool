@@ -1,8 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Contrast,
+  Download,
+  FilePlus2,
+  RotateCcw,
+} from 'lucide-react';
 import { triggerDownload } from '@/lib/utils';
-import { Contrast, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay, type ProcessingStage } from '@/components/ui/processing-overlay';
+import { Spinner } from '@/components/ui/spinner';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { stripExtension } from '@/lib/imageUtils';
 import { loadPdfJs, MAX_PDF_PAGES, renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
 import {
@@ -11,22 +28,17 @@ import {
   type PdfPageScopeState,
 } from '@/lib/pdfPageRanges';
 import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
-import { PdfOutputPreview, PdfPageNavigator, PdfPageScopeSelector } from './PdfPreviewBar';
-import {
-  EstimatePanel,
-  ImageFileHeader,
-  MediaDropzone,
-  ProcessingStatusBar,
-  StaleResultNotice,
-  ToolErrorBanner,
-  ToolResultHeader,
-  WarningBanner,
-  formatBytes,
-} from './ToolWorkspaceShell';
+import { PdfOutputPreview, PdfPageScopeSelector } from './PdfPreviewBar';
+import { ToolErrorBanner, formatBytes } from './ToolWorkspaceShell';
 
 type ToneMode = 'grayscale' | 'high-contrast';
 type PrintDpiMode = 'standard' | 'print';
+
+function plural(n: number, singular: string, pluralWord = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : pluralWord}`;
+}
 
 const GrayscalePdfTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
@@ -38,29 +50,51 @@ const GrayscalePdfTool = () => {
   const [dpiMode, setDpiMode] = useState<PrintDpiMode>('print');
   const [pageScope, setPageScope] = useState<PdfPageScopeState>(() => createInitialPdfPageScope(1));
 
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const [processingStage, setProcessingStage] = useState<ProcessingStage>('engine');
+
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const convertBtnRef = useRef<HTMLButtonElement | null>(null);
+  const downloadBtnRef = useRef<HTMLButtonElement | null>(null);
+
   const job = useToolJob<{ pageCount: number }>();
+  const { syncSettingsKey } = job;
 
   const settingsKey = sourceFile
     ? `${sourceFile.name}:${sourceFile.size}:${toneMode}:${dpiMode}:${JSON.stringify(pageScope)}`
     : '';
 
   useEffect(() => {
-    job.syncSettingsKey(settingsKey);
-  }, [job.syncSettingsKey, settingsKey]);
+    syncSettingsKey(settingsKey);
+  }, [syncSettingsKey, settingsKey]);
+
+  const modifiedCustomCount = useMemo(() => {
+    let n = 0;
+    if (toneMode !== 'grayscale') n += 1;
+    if (dpiMode !== 'print') n += 1;
+    if (pageScope.mode !== 'all') n += 1;
+    return n;
+  }, [toneMode, dpiMode, pageScope.mode]);
+
+  const hasFreshResult = Boolean(job.snapshot && !job.isStale);
 
   const handleFileSelected = async (file: File) => {
     const err = validatePdfFile(file);
     if (err) {
-      job.setError(`"${file.name}": ${err}`);
+      const msg = `"${file.name}": ${err}`;
+      job.setError(msg);
+      toast.error(msg, { id: 'gray-error' });
       return;
     }
     job.clearResult();
     job.setError('');
+    toast.dismiss('gray-error');
     setSourceFile(file);
     setCurrentPage(1);
     setPageLoading(true);
     try {
-      const info = await renderSinglePdfPagePreview(file, 1, 480);
+      const info = await renderSinglePdfPagePreview(file, 1, 560);
       setPageCount(info.pageCount);
       setPageScope(createInitialPdfPageScope(info.pageCount));
       if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
@@ -79,7 +113,7 @@ const GrayscalePdfTool = () => {
     setCurrentPage(clamped);
     setPageLoading(true);
     try {
-      const info = await renderSinglePdfPagePreview(sourceFile, clamped, 480);
+      const info = await renderSinglePdfPagePreview(sourceFile, clamped, 560);
       if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
     } catch {
       // Keep prior preview
@@ -93,30 +127,33 @@ const GrayscalePdfTool = () => {
   const handleConvert = async () => {
     if (!sourceFile) return;
     const effPageCount = Math.max(1, pageCount);
-    const resolvedScope = resolvePdfPageScope(pageScope, effPageCount);
-    if (resolvedScope.error) {
-      job.setError(resolvedScope.error);
+    const scope = resolvePdfPageScope(pageScope, effPageCount);
+    if (scope.error) {
+      job.setError(scope.error);
+      setCustomizeOpen(true);
+      toast.error(scope.error, { id: 'gray-error' });
       return;
     }
-    const targetSet = new Set(resolvedScope.pages);
+    const targetSet = new Set(scope.pages);
     const base = stripExtension(sourceFile.name);
     const renderScale = dpiMode === 'print' ? 2.0 : 1.5;
     const jpegQuality = dpiMode === 'print' ? 0.9 : 0.84;
+    setProcessingStage('engine');
 
-    await job.runJob({
+    const snap = await job.runJob({
       settingsKey,
       ext: 'pdf',
       formatLabel:
         toneMode === 'high-contrast'
-          ? `PDF · B&W High Contrast (${resolvedScope.pages.length}/${effPageCount}p)`
-          : `PDF · Grayscale (${resolvedScope.pages.length}/${effPageCount}p)`,
+          ? `PDF · B&W High Contrast (${scope.pages.length}/${effPageCount}p)`
+          : `PDF · Grayscale (${scope.pages.length}/${effPageCount}p)`,
       filename: `${base}_${toneMode === 'high-contrast' ? 'bw' : 'grayscale'}.pdf`,
       verifyKind: 'pdf',
       meta: { pageCount: effPageCount },
       execute: async ({ setStatus, setProgress, isCancelled }) => {
-        let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null;
+        let loadingTask: { promise: Promise<PDFDocumentProxy>; destroy: () => Promise<void> } | null = null;
         try {
-          setStatus('Loading PDF pages...');
+          setStatus('Loading PDF pages…');
           setProgress(5);
           const data = new Uint8Array(await sourceFile.arrayBuffer());
           const pdfjs = await loadPdfJs();
@@ -125,17 +162,18 @@ const GrayscalePdfTool = () => {
 
           if (doc.numPages > MAX_PDF_PAGES) {
             throw new Error(
-              `PDF has ${doc.numPages} pages (max ${MAX_PDF_PAGES} pages supported in browser memory).`
+              `PDF has ${doc.numPages} pages (max ${MAX_PDF_PAGES} pages supported).`
             );
           }
 
+          setProcessingStage('process');
           const { PDFDocument } = await import('pdf-lib');
           const srcPdfDoc = await PDFDocument.load(data.slice().buffer);
           const outDoc = await PDFDocument.create();
           const highContrast = toneMode === 'high-contrast';
 
           for (let i = 1; i <= doc.numPages; i++) {
-            if (isCancelled()) throw new Error('Cancelled');
+            if (isCancelled()) throw new Error('Processing cancelled.');
             if (!targetSet.has(i)) {
               const [copied] = await outDoc.copyPages(srcPdfDoc, [i - 1]);
               outDoc.addPage(copied);
@@ -143,7 +181,7 @@ const GrayscalePdfTool = () => {
               continue;
             }
 
-            setStatus(`Converting page ${i} of ${doc.numPages}...`);
+            setStatus(`Converting page ${i} of ${doc.numPages}…`);
 
             const page = await doc.getPage(i);
             const rawVp = page.getViewport({ scale: 1 });
@@ -173,8 +211,7 @@ const GrayscalePdfTool = () => {
 
             const blob = await new Promise<Blob>((resolve, reject) => {
               canvas.toBlob(
-                (b) =>
-                  b ? resolve(b) : reject(new Error('Failed to encode converted page.')),
+                (b) => (b ? resolve(b) : reject(new Error('Failed to encode converted page.'))),
                 highContrast ? 'image/png' : 'image/jpeg',
                 highContrast ? undefined : jpegQuality
               );
@@ -187,7 +224,8 @@ const GrayscalePdfTool = () => {
             setProgress(10 + Math.round((i / doc.numPages) * 80));
           }
 
-          setStatus(highContrast ? 'Building B&W PDF...' : 'Building grayscale PDF...');
+          setProcessingStage('verify');
+          setStatus(highContrast ? 'Building B&W PDF…' : 'Building grayscale PDF…');
           const saved = await outDoc.save();
           setProgress(100);
           return new Blob([saved.buffer as ArrayBuffer], { type: 'application/pdf' });
@@ -196,194 +234,360 @@ const GrayscalePdfTool = () => {
         }
       },
     });
+
+    if (snap) {
+      toast.success(toneMode === 'high-contrast' ? 'B&W PDF ready' : 'Grayscale PDF ready');
+    }
+  };
+
+  const handleResetDefaults = () => {
+    setToneMode('grayscale');
+    setDpiMode('print');
+    setPageScope(createInitialPdfPageScope(pageCount || 1));
+    job.setError('');
+    toast.info('Reset options to defaults');
   };
 
   const handleReset = () => {
     job.clearResult();
     job.setError('');
+    toast.dismiss('gray-error');
     previewThumb.clear();
     setSourceFile(null);
     setPageCount(0);
   };
 
-  return (
-    <div className="space-y-5">
-      {!sourceFile && (
-        <MediaDropzone
-          kind="pdf"
-          accept=".pdf,application/pdf"
-          title="Drop a color PDF to convert to Grayscale or Print B&W"
-          formatsLabel="PDF · Runs locally in browser"
-          maxSizeLabel={`Max 50 MB · Up to ${MAX_PDF_PAGES} pages`}
-          onFileSelected={handleFileSelected}
+  const handleDownload = () => {
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
+    toast.success('Download started');
+  };
+
+  const lastOutcome: 'success' | 'cancelled' | 'error' | null =
+    job.snapshot && !job.isStale
+      ? 'success'
+      : job.error === 'Processing cancelled.'
+        ? 'cancelled'
+        : job.error
+          ? 'error'
+          : null;
+
+  const customizeContent = (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1">
+            <span className="text-xs font-semibold text-foreground">Tone preset</span>
+            <HelpTooltip
+              label="About tone presets"
+              text="Grayscale keeps smooth shading for photos. High-Contrast B&W darkens ink for crisp scanning and printing."
+            />
+          </div>
+          <SegmentedControl
+            value={toneMode}
+            onValueChange={setToneMode}
+            ariaLabel="Tone preset"
+            size="sm"
+            options={[
+              { value: 'grayscale', label: 'Grayscale' },
+              { value: 'high-contrast', label: 'High-Contrast B&W' },
+            ]}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1">
+            <span className="text-xs font-semibold text-foreground">Print clarity</span>
+            <HelpTooltip
+              label="About print clarity"
+              text="Print Sharp renders pages at 2× scale for crisp fine text. Smaller File renders at 1.5×."
+            />
+          </div>
+          <SegmentedControl
+            value={dpiMode}
+            onValueChange={setDpiMode}
+            ariaLabel="Print clarity"
+            size="sm"
+            options={[
+              { value: 'print', label: 'Print Sharp (2×)' },
+              { value: 'standard', label: 'Smaller (1.5×)' },
+            ]}
+          />
+        </div>
+      </div>
+
+      {pageCount > 0 && (
+        <PdfPageScopeSelector
+          pageCount={pageCount}
+          scope={pageScope}
+          onChange={setPageScope}
+          onClearError={() => job.setError('')}
         />
       )}
 
-      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      <div className="flex justify-end pt-2 border-t border-border-subtle">
+        <Button type="button" variant="ghost" size="sm" onClick={handleResetDefaults}>
+          Reset defaults
+        </Button>
+      </div>
+    </div>
+  );
 
-      {sourceFile && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)}${pageCount > 0 ? ` · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}` : ''} · Ready to convert`}
-            onReset={handleReset}
+  return (
+    <div className="space-y-5">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        disabled={job.processing}
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
+      {!sourceFile ? (
+        <div className="space-y-3">
+          <FileDropzone
+            kind="pdf"
             accept=".pdf,application/pdf"
-            onFileSelected={handleFileSelected}
+            title="Drop a PDF file here or click to browse"
+            formatsHint="PDF · Grayscale or high-contrast B&W"
+            limitHint={`Max 50 MB · up to ${MAX_PDF_PAGES} pages`}
+            onFiles={(files) => {
+              if (files[0]) handleFileSelected(files[0]);
+            }}
           />
-
-          {previewThumb.url && (
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-                <span>
-                  Live {toneMode === 'high-contrast' ? 'B&W contrast' : 'grayscale'} tone preview
-                </span>
-                <PdfPageNavigator
-                  page={currentPage}
-                  pageCount={pageCount}
-                  loading={pageLoading}
-                  onChangePage={handlePageChange}
-                />
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+        </div>
+      ) : (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={job.processing || undefined}
+            aria-hidden={job.processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)}
+                  {pageCount > 0 ? ` · ${plural(pageCount, 'page')}` : ''} ·{' '}
+                  {toneMode === 'high-contrast' ? 'B&W' : 'Grayscale'} · {dpiMode === 'print' ? '2×' : '1.5×'}
+                </p>
               </div>
-              <div className="flex justify-center bg-secondary/40 rounded-md p-4">
-                <img
-                  src={previewThumb.url}
-                  alt={`PDF page ${currentPage} ${toneMode} preview`}
-                  style={{
-                    filter:
-                      toneMode === 'high-contrast'
-                        ? 'grayscale(100%) contrast(260%) brightness(106%)'
-                        : 'grayscale(100%)',
-                  }}
-                  className="max-h-[340px] max-w-full w-auto rounded border border-border bg-white shadow-sm block"
-                />
-              </div>
-            </div>
-          )}
 
-          <div className="space-y-4 p-4 rounded-md bg-background border border-border">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-mono text-muted-foreground">Tone preset</span>
-                  <HelpTooltip
-                    label="About tone presets"
-                    text="True Grayscale keeps smooth shading for photos. High-Contrast makes ink darker for crisp scanning and laser printing."
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 rounded border border-border bg-card p-1">
-                  {([
-                    { id: 'grayscale', label: 'True Grayscale' },
-                    { id: 'high-contrast', label: 'High-Contrast B&W' },
-                  ] as const).map((t) => (
-                    <button
-                      key={t.id}
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace PDF">
+                    <Button
                       type="button"
-                      aria-pressed={toneMode === t.id}
-                      onClick={() => setToneMode(t.id)}
-                      className={`min-h-[40px] px-2.5 text-xs font-mono rounded-sm transition-colors ${
-                        toneMode === t.id
-                          ? 'bg-primary text-primary-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace PDF"
+                      disabled={job.processing}
+                      onClick={() => replaceInputRef.current?.click()}
                     >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-mono text-muted-foreground">Print clarity</span>
-                  <HelpTooltip
-                    label="About print clarity"
-                    text="Print Sharp renders pages at 2x scale for clear fine text. Smaller File renders at 1.5x to keep file size lighter."
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 rounded border border-border bg-card p-1">
-                  {([
-                    { id: 'print', label: 'Print Sharp (2×)' },
-                    { id: 'standard', label: 'Smaller File (1.5×)' },
-                  ] as const).map((d) => (
-                    <button
-                      key={d.id}
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
                       type="button"
-                      aria-pressed={dpiMode === d.id}
-                      onClick={() => setDpiMode(d.id)}
-                      className={`min-h-[40px] px-2.5 text-xs font-mono rounded-sm transition-colors ${
-                        dpiMode === d.id
-                          ? 'bg-accent text-accent-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={job.processing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
                     >
-                      {d.label}
-                    </button>
-                  ))}
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
                 </div>
+
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((o) => !o)}
+                  controlsId="grayscale-customize-panel"
+                  modifiedCount={modifiedCustomCount}
+                  className="ml-auto sm:ml-0"
+                />
+
+                {hasFreshResult ? (
+                  <Button
+                    ref={downloadBtnRef}
+                    type="button"
+                    onClick={handleDownload}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download PDF
+                  </Button>
+                ) : (
+                  <Button
+                    ref={convertBtnRef}
+                    type="button"
+                    loading={job.processing}
+                    disabled={job.processing || Boolean(resolvedScope.error)}
+                    onClick={handleConvert}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!job.processing && <Contrast className="size-4" />}
+                    Convert PDF
+                  </Button>
+                )}
               </div>
             </div>
 
-            {pageCount > 0 && (
-              <PdfPageScopeSelector
-                pageCount={pageCount}
-                scope={pageScope}
-                onChange={setPageScope}
-                onClearError={() => job.setError('')}
-              />
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="grayscale-customize-panel">
+                <div className="px-4 py-4 sm:px-5 bg-surface-subtle/45">{customizeContent}</div>
+              </CollapsiblePanel>
+            )}
+
+            {(job.error || (job.snapshot && job.isStale) || (previewThumb.url && !hasFreshResult)) && (
+              <div className="bg-surface-sunken/55 p-4 sm:p-5 space-y-2.5">
+                {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+                {job.snapshot && job.isStale && (
+                  <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    Tone or page settings changed. Convert again to refresh the download.
+                  </p>
+                )}
+
+                {previewThumb.url && !hasFreshResult && (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground min-w-0">
+                        <span className="truncate">
+                          Live {toneMode === 'high-contrast' ? 'B&W contrast' : 'grayscale'} preview
+                        </span>
+                        {pageLoading && <Spinner size="xs" className="text-foreground shrink-0" />}
+                      </div>
+                      <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums shrink-0">
+                        {currentPage} / {pageCount}
+                      </span>
+                    </div>
+
+                    <div className="relative flex items-center justify-center rounded-lg bg-surface-sunken px-12 sm:px-14 py-4 min-h-[240px]">
+                      {pageCount > 1 && (
+                        <button
+                          type="button"
+                          disabled={pageLoading || currentPage <= 1}
+                          onClick={() => handlePageChange(currentPage - 1)}
+                          aria-label="Previous page"
+                          className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <ChevronLeft className="size-4 sm:size-5" />
+                        </button>
+                      )}
+
+                      <img
+                        src={previewThumb.url}
+                        alt={`PDF page ${currentPage} ${toneMode} preview`}
+                        style={{
+                          filter:
+                            toneMode === 'high-contrast'
+                              ? 'grayscale(100%) contrast(260%) brightness(106%)'
+                              : 'grayscale(100%)',
+                        }}
+                        className="max-h-[360px] max-w-full w-auto rounded-[3px] bg-white shadow-[var(--shadow-bench)] block"
+                      />
+
+                      {pageCount > 1 && (
+                        <button
+                          type="button"
+                          disabled={pageLoading || currentPage >= pageCount}
+                          onClick={() => handlePageChange(currentPage + 1)}
+                          aria-label="Next page"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <ChevronRight className="size-4 sm:size-5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="inline-flex items-center gap-1.5 text-xs text-warning-ink">
+                      <AlertTriangle className="size-3.5 shrink-0" />
+                      <span>Pages become images, so text will not be selectable and file size may grow.</span>
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+
+            {hasFreshResult && job.snapshot && (
+              <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M5 13l4 4L19 7"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="rb-check-path"
+                        />
+                      </svg>
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                      <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                        {job.snapshot.filename} · {formatBytes(job.snapshot.size)}
+                      </p>
+                    </div>
+                  </div>
+                  <ActionTooltip label="Download grayscale PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Download grayscale PDF"
+                      onClick={handleDownload}
+                      className="shrink-0"
+                    >
+                      <Download className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+                <PdfOutputPreview blob={job.snapshot.blob} label="Converted PDF preview" />
+              </div>
             )}
           </div>
 
-          <WarningBanner message="Pages become images, so embedded text will not be selectable and file size may grow." />
-
-          <EstimatePanel
-            items={[
-              { label: 'Input size', value: formatBytes(sourceFile.size) },
-              { label: 'Color mode', value: toneMode === 'high-contrast' ? 'High-Contrast B&W' : 'Grayscale' },
-              { label: 'Target pages', value: pageCount > 0 ? `${resolvedScope.pages.length} of ${pageCount}` : 'All' },
-              { label: 'Text layer', value: 'Image pages (non-selectable)' },
-            ]}
+          <ProcessingStageOverlay
+            open={job.processing}
+            title={job.statusText || 'Converting PDF…'}
+            progress={job.progress}
+            stage={processingStage}
+            detail={`Rendering ${plural(resolvedScope.pages.length || pageCount, 'page')} in ${toneMode === 'high-contrast' ? 'B&W' : 'grayscale'}`}
+            onCancel={() => {
+              job.cancel();
+              toast.info('Conversion cancelled');
+            }}
+            returnFocusRef={convertBtnRef}
+            successFocusRef={downloadBtnRef}
+            lastOutcome={lastOutcome}
           />
-
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              disabled={job.processing || Boolean(resolvedScope.error)}
-              onClick={handleConvert}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Contrast className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Converting...' : 'Convert to Grayscale PDF'}
-            </Button>
-          </div>
-          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
-      {job.processing && (
-        <ProcessingStatusBar status={job.statusText} progress={job.progress} onCancel={() => job.cancel()} />
-      )}
-
-      {job.snapshot && job.isStale && <StaleResultNotice />}
-
-      {job.snapshot && !job.isStale && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={job.snapshot.formatLabel}
-            sizeBytes={job.snapshot.size}
-            onReset={handleReset}
-          />
-          <PdfOutputPreview blob={job.snapshot.blob} label="Converted PDF preview" />
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() => job.snapshot && triggerDownload(job.snapshot.url, job.snapshot.filename)}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download Grayscale PDF
-            </Button>
-          </div>
-        </div>
+      {isMobile && (
+        <AppDrawer
+          open={customizeOpen}
+          onOpenChange={setCustomizeOpen}
+          title="Customize grayscale"
+          description="Set tone preset, print clarity, and target pages."
+        >
+          {customizeContent}
+        </AppDrawer>
       )}
     </div>
   );

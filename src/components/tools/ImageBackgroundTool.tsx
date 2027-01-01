@@ -1,16 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   Download,
   Eraser,
+  FilePlus2,
   ImagePlus,
   Loader2,
   Pipette,
   RotateCcw,
-  Sparkles,
   Undo2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { ColorPicker } from '@/components/ui/color-picker';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { SliderField } from '@/components/ui/slider';
+import { toast } from '@/components/ui/toast';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
 import {
   createOutputCanvas,
@@ -30,13 +40,10 @@ import {
   type RgbColor,
 } from '@/lib/backgroundMatte';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { ImageCompareStage } from './ImageCompareStage';
 import {
-  ImageFileHeader,
-  MediaDropzone,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -227,6 +234,7 @@ const ImageBackgroundTool = () => {
     reset,
   } = useImageWorkspace();
 
+  const isMobile = useIsMobile();
   const [removalMode, setRemovalMode] = useState<RemovalMode>('ai-portrait');
   const [aiThreshold, setAiThreshold] = useState(50);
   const [aiSoftness, setAiSoftness] = useState(14);
@@ -244,6 +252,7 @@ const ImageBackgroundTool = () => {
   const [bgPhotoName, setBgPhotoName] = useState('');
 
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [comparePct, setComparePct] = useState(55);
   const [eyedropperActive, setEyedropperActive] = useState(false);
   const [transparentPct, setTransparentPct] = useState(0);
@@ -258,6 +267,7 @@ const ImageBackgroundTool = () => {
   } | null>(null);
   const bgImgRef = useRef<HTMLImageElement | null>(null);
   const bgInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const aiMaskRef = useRef<{ fileKey: string; probs: Float32Array; width: number; height: number } | null>(null);
   const gestureSnapshotRef = useRef<BgSettingsSnapshot | null>(null);
   const gestureCommittedRef = useRef(false);
@@ -372,7 +382,6 @@ const ImageBackgroundTool = () => {
         }
       }
 
-      // If preview resolution differs from segmentation mask, scale mask cleanly via offscreen canvas
       const probs = cached.probs;
       const mw = cached.width;
       const mh = cached.height;
@@ -401,7 +410,6 @@ const ImageBackgroundTool = () => {
     return buildColorKeyAlphaMask(rgba, w, h, keyRgb, keyTolerance, keyFeather, edgeConnectedOnly);
   };
 
-  // Update live preview canvas whenever mode, mask controls, or backdrop settings change
   useEffect(() => {
     const outCanvas = previewCanvasRef.current;
     if (!outCanvas || !previewUrl || !sourceFile) return;
@@ -446,7 +454,6 @@ const ImageBackgroundTool = () => {
         if (!outCtx) return;
         outCtx.clearRect(0, 0, pw, ph);
         if (backdropMode === 'transparent') {
-          // Subtle checkerboard backdrop inside transparent preview only (not baked into export)
           const cell = 12;
           for (let y = 0; y < ph; y += cell) {
             for (let x = 0; x < pw; x += cell) {
@@ -462,7 +469,7 @@ const ImageBackgroundTool = () => {
           setError(
             err instanceof Error
               ? err.message
-              : 'Could not initialize AI segmentation. Switch to Backdrop Color Key for offline solid backgrounds.'
+              : 'Could not initialize AI segmentation. Switch to Color Key for offline solid backgrounds.'
           );
         }
       });
@@ -493,7 +500,6 @@ const ImageBackgroundTool = () => {
       setUndoStack([]);
       setEyedropperActive(false);
       setTransparentPct(0);
-      // Auto-detect corner backdrop hex so Color Key mode starts ready to go
       try {
         const { img, url } = await loadImageElement(file);
         URL.revokeObjectURL(url);
@@ -610,564 +616,573 @@ const ImageBackgroundTool = () => {
     setEyedropperActive(false);
   };
 
-  return (
-    <div className="space-y-5">
-      {!sourceFile && (
-        <MediaDropzone
-          kind="image"
-          accept="image/*,.png,.jpg,.jpeg,.webp,.bmp"
-          title="Drop a portrait, passport photo, or product image"
-          formatsLabel="PNG, JPG, WebP, BMP"
-          maxSizeLabel="Recommended max: 50 MB · Runs locally in-browser"
-          onFileSelected={handleFileSelected}
-        />
+  const hasFreshResult = Boolean(resultBlob && resultUrl && resultSnapshot && !isResultStale);
+  const modifiedCount =
+    (removalMode === 'ai-portrait'
+      ? (aiThreshold !== 50 ? 1 : 0) + (aiSoftness !== 14 ? 1 : 0)
+      : (keyTolerance !== 22 ? 1 : 0) + (keyFeather !== 14 ? 1 : 0) + (!edgeConnectedOnly ? 1 : 0)) +
+    (backdropMode === 'blur' && backdropBlur !== 16 ? 1 : 0) +
+    (outputMime !== 'image/png' ? 1 : 0);
+
+  const customizeFields = (
+    <div className="space-y-4">
+      {removalMode === 'ai-portrait' ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div
+            onPointerDown={beginGestureCapture}
+            onPointerUp={endGestureCapture}
+            onPointerCancel={endGestureCapture}
+            onKeyDown={beginGestureCapture}
+          >
+            <SliderField
+              label={
+                <span className="inline-flex items-center gap-1">
+                  Subject threshold
+                  <HelpTooltip
+                    label="About subject threshold"
+                    text="Sets how strict the cutout is around edges. Raise it to keep faint hair, or lower it to trim leftover halo."
+                  />
+                </span>
+              }
+              value={aiThreshold}
+              min={15}
+              max={85}
+              step={1}
+              unit="%"
+              onValueChange={(val) => {
+                commitGestureOnce();
+                setAiThreshold(val);
+              }}
+            />
+          </div>
+          <div
+            onPointerDown={beginGestureCapture}
+            onPointerUp={endGestureCapture}
+            onPointerCancel={endGestureCapture}
+            onKeyDown={beginGestureCapture}
+          >
+            <SliderField
+              label="Edge softness"
+              value={aiSoftness}
+              min={2}
+              max={40}
+              step={1}
+              unit="%"
+              onValueChange={(val) => {
+                commitGestureOnce();
+                setAiSoftness(val);
+              }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div
+              onPointerDown={beginGestureCapture}
+              onPointerUp={endGestureCapture}
+              onPointerCancel={endGestureCapture}
+              onKeyDown={beginGestureCapture}
+            >
+              <SliderField
+                label={
+                  <span className="inline-flex items-center gap-1">
+                    Tolerance
+                    <HelpTooltip
+                      label="About color tolerance"
+                      text="How close a pixel must be to the picked color to be removed. Raise it for uneven lighting or light shadows."
+                    />
+                  </span>
+                }
+                value={keyTolerance}
+                min={5}
+                max={65}
+                step={1}
+                onValueChange={(val) => {
+                  commitGestureOnce();
+                  setKeyTolerance(val);
+                }}
+              />
+            </div>
+            <div
+              onPointerDown={beginGestureCapture}
+              onPointerUp={endGestureCapture}
+              onPointerCancel={endGestureCapture}
+              onKeyDown={beginGestureCapture}
+            >
+              <SliderField
+                label="Feather"
+                value={keyFeather}
+                min={2}
+                max={40}
+                step={1}
+                onValueChange={(val) => {
+                  commitGestureOnce();
+                  setKeyFeather(val);
+                }}
+              />
+            </div>
+          </div>
+          <label className="inline-flex items-center gap-2.5 min-h-[40px] text-xs font-medium text-foreground cursor-pointer">
+            <Checkbox
+              checked={edgeConnectedOnly}
+              onCheckedChange={(checked) => {
+                pushUndo(snapshotNow());
+                setEdgeConnectedOnly(checked === true);
+              }}
+            />
+            <span>Edge-connected only (protects matching colors inside subject)</span>
+          </label>
+        </div>
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+      {backdropMode === 'blur' && (
+        <div
+          className="pt-3 border-t border-border-subtle"
+          onPointerDown={beginGestureCapture}
+          onPointerUp={endGestureCapture}
+          onPointerCancel={endGestureCapture}
+          onKeyDown={beginGestureCapture}
+        >
+          <SliderField
+            label="Backdrop blur intensity"
+            value={backdropBlur}
+            min={4}
+            max={36}
+            step={1}
+            unit="px"
+            onValueChange={(val) => {
+              commitGestureOnce();
+              setBackdropBlur(val);
+            }}
+          />
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border-subtle">
+        <SegmentedControl
+          value={effectiveMime}
+          ariaLabel="Output format"
+          size="sm"
+          onValueChange={(val) => {
+            if (outputMime !== val) {
+              pushUndo(snapshotNow());
+              setOutputMime(val as ImageOutputMime);
+            }
+          }}
+          options={[
+            { value: 'image/png', label: 'PNG' },
+            { value: 'image/jpeg', label: 'JPG', disabled: backdropMode === 'transparent' },
+            { value: 'image/webp', label: 'WEBP' },
+          ]}
+        />
+        {modifiedCount > 0 && (
+          <Button type="button" variant="ghost" size="sm" onClick={handleResetSettings}>
+            Reset defaults
+          </Button>
+        )}
+      </div>
+
+      {backdropMode === 'transparent' && (
+        <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+          <AlertTriangle className="size-3.5 shrink-0" />
+          Transparent cutouts export as PNG or WebP so transparency is kept.
+        </p>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.bmp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={bgInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void handleBgImageSelected(file);
+        }}
+      />
+
+      {!sourceFile && (
+        <div className="space-y-3">
+          <FileDropzone
+            kind="image"
+            accept="image/*,.png,.jpg,.jpeg,.webp,.bmp"
+            title="Drop a portrait, passport photo, or product image"
+            formatsHint="PNG, JPG, WebP, BMP"
+            limitHint="Max 50 MB"
+            onFiles={(files) => {
+              if (files[0]) void handleFileSelected(files[0]);
+            }}
+          />
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+        </div>
+      )}
 
       {sourceFile && previewUrl && dims.w > 0 && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
-            onReset={handleReset}
-            accept="image/*,.png,.jpg,.jpeg,.webp,.bmp"
-            onFileSelected={handleFileSelected}
-          />
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={isProcessing || undefined}
+            aria-hidden={isProcessing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified Top Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {dims.w}×{dims.h} · {removalMode === 'ai-portrait' ? 'AI Portrait' : 'Color Key'} · {effectiveMime.split('/')[1]?.toUpperCase() || 'PNG'}
+                </p>
+              </div>
 
-          {aiLoading && (
-            <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
-              <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
-              <span>Loading MediaPipe portrait model (~250 KB) and segmenting subject locally...</span>
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Undo">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Undo"
+                      disabled={undoStack.length === 0 || isProcessing}
+                      onClick={handleUndo}
+                    >
+                      <Undo2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Replace image">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace image"
+                      disabled={isProcessing}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={isProcessing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((v) => !v)}
+                  controlsId="img-bg-customize"
+                  modifiedCount={modifiedCount}
+                  className="ml-auto sm:ml-0"
+                />
+
+                {hasFreshResult && resultBlob && resultSnapshot ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_bg.${resultSnapshot.ext}`);
+                      toast.success('Download started');
+                    }}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download {resultSnapshot.ext.toUpperCase()}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={isProcessing}
+                    disabled={isProcessing || aiLoading}
+                    onClick={handleExport}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!isProcessing && <Eraser className="size-4" />}
+                    Apply &amp; Export
+                  </Button>
+                )}
+              </div>
             </div>
-          )}
 
-          <ImageCompareStage
-            beforeUrl={previewUrl}
-            canvasRef={previewCanvasRef}
-            beforeLabel="Original"
-            afterLabel={backdropMode === 'transparent' ? 'Cutout' : 'Replaced'}
-            caption={
-              eyedropperActive
-                ? 'Click on the photo to pick the backdrop color (Esc to cancel)'
-                : 'Drag divider to compare Original vs New Background'
-            }
-            comparePct={comparePct}
-            onComparePctChange={setComparePct}
-            pickMode={eyedropperActive}
-            onPickPoint={handleEyedropperPick}
-            toolbarLeft={
-              <>
-                <ActionTooltip label="Undo">
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="img-bg-customize">
+                <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                  {customizeFields}
+                </div>
+              </CollapsiblePanel>
+            )}
+            {isMobile && (
+              <AppDrawer
+                open={customizeOpen}
+                onOpenChange={setCustomizeOpen}
+                title="Customize cutout"
+                description="Threshold, feather, blur intensity, and output format."
+              >
+                {customizeFields}
+              </AppDrawer>
+            )}
+
+            <div className="p-4 sm:p-5 space-y-4">
+              {aiLoading && (
+                <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin text-primary shrink-0" />
+                  <span>Loading portrait model (~250 KB) and segmenting subject locally…</span>
+                </div>
+              )}
+
+              {/* Cutout & Backdrop Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <SegmentedControl
+                  value={removalMode}
+                  ariaLabel="Cutout method"
+                  size="sm"
+                  onValueChange={(m) => {
+                    if (removalMode !== m) {
+                      pushUndo(snapshotNow());
+                      setRemovalMode(m as RemovalMode);
+                    }
+                  }}
+                  options={[
+                    { value: 'ai-portrait', label: 'AI Portrait' },
+                    { value: 'color-key', label: 'Color Key' },
+                  ]}
+                />
+
+                <SegmentedControl
+                  value={backdropMode}
+                  ariaLabel="Replace background"
+                  size="sm"
+                  onValueChange={(opt) => {
+                    if (opt === 'image' && !bgPhotoUrl) {
+                      bgInputRef.current?.click();
+                    } else if (backdropMode !== opt) {
+                      pushUndo(snapshotNow());
+                      setBackdropMode(opt as BackdropMode);
+                    }
+                  }}
+                  options={[
+                    { value: 'transparent', label: 'Transparent' },
+                    { value: 'solid', label: 'Solid' },
+                    { value: 'blur', label: 'Blur' },
+                    { value: 'image', label: 'Photo' },
+                  ]}
+                />
+              </div>
+
+              {(removalMode === 'color-key' || backdropMode === 'solid' || backdropMode === 'image') && (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  {removalMode === 'color-key' && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-foreground">Key color</span>
+                      <ColorPicker
+                        value={keyHex}
+                        ariaLabel="Target backdrop color to remove"
+                        onValueChange={(hex) => {
+                          pushUndo(snapshotNow());
+                          setKeyHex(hex);
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {backdropMode === 'solid' && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {BACKDROP_SWATCHES.map((sw) => (
+                        <button
+                          key={sw.hex}
+                          type="button"
+                          aria-label={sw.label}
+                          aria-pressed={backdropHex.toLowerCase() === sw.hex}
+                          onClick={() => {
+                            if (backdropHex.toLowerCase() !== sw.hex) {
+                              pushUndo(snapshotNow());
+                              setBackdropHex(sw.hex);
+                            }
+                          }}
+                          className={`min-h-[36px] inline-flex items-center gap-1.5 px-2.5 rounded-md border text-xs font-medium transition-colors ${
+                            backdropHex.toLowerCase() === sw.hex
+                              ? 'border-primary bg-primary-soft text-primary-ink'
+                              : 'border-border-control bg-card text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <span
+                            className="size-3 rounded-full border border-border-strong shrink-0"
+                            style={{ backgroundColor: sw.hex }}
+                          />
+                          <span>{sw.label}</span>
+                        </button>
+                      ))}
+                      <ColorPicker
+                        value={backdropHex}
+                        ariaLabel="Custom background color"
+                        onValueChange={(hex) => {
+                          pushUndo(snapshotNow());
+                          setBackdropHex(hex);
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {backdropMode === 'image' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => bgInputRef.current?.click()}
+                      >
+                        <ImagePlus className="size-3.5" />
+                        {bgPhotoName ? 'Change photo' : 'Choose photo'}
+                      </Button>
+                      {bgPhotoName && (
+                        <span className="font-mono text-xs text-muted-foreground truncate max-w-[200px]">
+                          {bgPhotoName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <ImageCompareStage
+                beforeUrl={previewUrl}
+                canvasRef={previewCanvasRef}
+                beforeLabel="Original"
+                afterLabel={backdropMode === 'transparent' ? 'Cutout' : 'Replaced'}
+                caption={
+                  eyedropperActive
+                    ? 'Click photo to pick color (Esc cancels)'
+                    : 'Drag divider to compare'
+                }
+                comparePct={comparePct}
+                onComparePctChange={setComparePct}
+                pickMode={eyedropperActive}
+                onPickPoint={handleEyedropperPick}
+                toolbarLeft={
+                  <ActionTooltip
+                    label={
+                      eyedropperActive
+                        ? 'Cancel eyedropper'
+                        : 'Pick backdrop color from photo'
+                    }
+                  >
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant={eyedropperActive ? 'default' : 'outline'}
+                      aria-label="Pick backdrop color from photo"
+                      aria-pressed={eyedropperActive}
+                      disabled={isProcessing}
+                      onClick={() => setEyedropperActive((v) => !v)}
+                    >
+                      <Pipette className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                }
+              />
+
+              {transparentPct > 98 && (
+                <p role="status" className="inline-flex items-start gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    {Math.min(100, Math.round(transparentPct))}% of the photo became transparent.{' '}
+                    {removalMode === 'ai-portrait'
+                      ? 'Open Customize to lower Subject threshold, or switch to Color Key.'
+                      : 'Use the eyedropper, lower Tolerance, or enable Edge-connected only.'}
+                  </span>
+                </p>
+              )}
+
+              {isResultStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Cutout settings changed. Apply again to update the download.
+                </p>
+              )}
+
+              {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+            </div>
+          </div>
+
+          {hasFreshResult && resultBlob && resultUrl && resultSnapshot && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {stripExtension(sourceFile.name)}_bg.{resultSnapshot.ext} · {formatBytes(resultSnapshot.size)} · {resultSnapshot.width}×{resultSnapshot.height}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label={`Download ${resultSnapshot.ext.toUpperCase()}`}>
                   <Button
                     type="button"
                     size="icon"
                     variant="outline"
-                    aria-label="Undo"
-                    disabled={undoStack.length === 0 || isProcessing}
-                    onClick={handleUndo}
-                    className="min-h-[44px] min-w-[44px]"
+                    aria-label={`Download ${resultSnapshot.ext.toUpperCase()}`}
+                    onClick={() => {
+                      downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_bg.${resultSnapshot.ext}`);
+                      toast.success('Download started');
+                    }}
+                    className="shrink-0"
                   >
-                    <Undo2 className="w-4 h-4" />
+                    <Download className="size-4" />
                   </Button>
                 </ActionTooltip>
-                <ActionTooltip label="Reset settings">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Reset settings"
-                    disabled={isProcessing}
-                    onClick={handleResetSettings}
-                    className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-foreground"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                  </Button>
-                </ActionTooltip>
-                <ActionTooltip
-                  label={
-                    eyedropperActive
-                      ? 'Cancel eyedropper'
-                      : 'Pick backdrop color straight from photo'
-                  }
-                >
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant={eyedropperActive ? 'default' : 'outline'}
-                    aria-label="Pick backdrop color from photo"
-                    aria-pressed={eyedropperActive}
-                    disabled={isProcessing}
-                    onClick={() => setEyedropperActive((v) => !v)}
-                    className="min-h-[44px] min-w-[44px]"
-                  >
-                    <Pipette className="w-4 h-4" />
-                  </Button>
-                </ActionTooltip>
-              </>
-            }
-          />
-
-          {transparentPct > 98 && (
-            <p
-              role="status"
-              aria-live="polite"
-              className="flex items-start gap-2 text-xs font-medium text-amber-700 dark:text-amber-300"
-            >
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                {Math.min(100, Math.round(transparentPct))}% of the photo became transparent.{' '}
-                {removalMode === 'ai-portrait'
-                  ? 'Lower Subject threshold or switch to Backdrop / Color Key.'
-                  : 'Use the eyedropper to pick a closer backdrop color, lower Tolerance, or enable Edge-connected only.'}
-              </span>
-            </p>
+              </div>
+              <div className="flex justify-center bg-surface-sunken rounded-lg p-3">
+                <img
+                  src={resultUrl}
+                  alt="Background edited output"
+                  className="max-h-[260px] w-auto rounded border border-border-subtle object-contain"
+                />
+              </div>
+            </div>
           )}
 
-          {/* Removal Mode */}
-          <div className="space-y-3 pt-4 border-t border-border">
-            <span className="text-xs font-mono text-muted-foreground block">
-              1. Cutout method
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                aria-pressed={removalMode === 'ai-portrait'}
-                onClick={() => {
-                  if (removalMode !== 'ai-portrait') {
-                    pushUndo(snapshotNow());
-                    setRemovalMode('ai-portrait');
-                  }
-                }}
-                className={`min-h-[44px] text-left px-3 py-2 text-xs font-mono rounded border transition-colors ${
-                  removalMode === 'ai-portrait'
-                    ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                }`}
-              >
-                <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>AI Portrait &amp; People</span>
-                </span>
-                <span className="block text-[11px] font-normal text-muted-foreground mt-0.5">
-                  Cuts complex backgrounds behind selfies &amp; passport photos
-                </span>
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={removalMode === 'color-key'}
-                onClick={() => {
-                  if (removalMode !== 'color-key') {
-                    pushUndo(snapshotNow());
-                    setRemovalMode('color-key');
-                  }
-                }}
-                className={`min-h-[44px] text-left px-3 py-2 text-xs font-mono rounded border transition-colors ${
-                  removalMode === 'color-key'
-                    ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                }`}
-              >
-                <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                  <Pipette className="w-3.5 h-3.5" />
-                  <span>Backdrop / Color Key</span>
-                </span>
-                <span className="block text-[11px] font-normal text-muted-foreground mt-0.5">
-                  Instant removal for plain walls, studio white, logos &amp; screens
-                </span>
-              </button>
-            </div>
-
-            {removalMode === 'ai-portrait' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <div className="space-y-1">
-                  <div className="flex justify-between items-center text-xs font-mono">
-                    <span className="text-muted-foreground inline-flex items-center gap-1">
-                      <span>Subject threshold</span>
-                      <HelpTooltip
-                        label="About subject threshold"
-                        text="Sets how strict the cutout is around the edges of a person. Raise it to keep faint hair or edges, or lower it to remove leftover background halo."
-                      />
-                    </span>
-                    <span className="font-semibold">{aiThreshold}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={15}
-                    max={85}
-                    value={aiThreshold}
-                    onPointerDown={beginGestureCapture}
-                    onPointerUp={endGestureCapture}
-                    onPointerCancel={endGestureCapture}
-                    onBlur={endGestureCapture}
-                    onKeyDown={beginGestureCapture}
-                    onChange={(e) => {
-                      commitGestureOnce();
-                      setAiThreshold(parseInt(e.target.value, 10));
-                    }}
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">Edge softness</span>
-                    <span className="font-semibold">{aiSoftness}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={2}
-                    max={40}
-                    value={aiSoftness}
-                    onPointerDown={beginGestureCapture}
-                    onPointerUp={endGestureCapture}
-                    onPointerCancel={endGestureCapture}
-                    onBlur={endGestureCapture}
-                    onKeyDown={beginGestureCapture}
-                    onChange={(e) => {
-                      commitGestureOnce();
-                      setAiSoftness(parseInt(e.target.value, 10));
-                    }}
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3 pt-1">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-                  <div className="flex items-center gap-2 text-xs font-mono">
-                    <input
-                      type="color"
-                      aria-label="Target backdrop color to remove"
-                      value={keyHex}
-                      onClick={beginGestureCapture}
-                      onBlur={endGestureCapture}
-                      onChange={(e) => {
-                        commitGestureOnce();
-                        setKeyHex(e.target.value);
-                      }}
-                      className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <span className="text-muted-foreground block">Key color</span>
-                      <span className="font-semibold">{keyHex.toUpperCase()}</span>
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex justify-between items-center text-xs font-mono">
-                      <span className="text-muted-foreground inline-flex items-center gap-1">
-                        <span>Tolerance</span>
-                        <HelpTooltip
-                          label="About color tolerance"
-                          text="Controls how close a pixel must be to the picked color to be removed. Raise it for uneven lighting or light shadows."
-                        />
-                      </span>
-                      <span className="font-semibold">{keyTolerance}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={5}
-                      max={65}
-                      value={keyTolerance}
-                      onPointerDown={beginGestureCapture}
-                      onPointerUp={endGestureCapture}
-                      onPointerCancel={endGestureCapture}
-                      onBlur={endGestureCapture}
-                      onKeyDown={beginGestureCapture}
-                      onChange={(e) => {
-                        commitGestureOnce();
-                        setKeyTolerance(parseInt(e.target.value, 10));
-                      }}
-                      className="w-full accent-lime-600 cursor-pointer"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs font-mono">
-                      <span className="text-muted-foreground">Feather</span>
-                      <span className="font-semibold">{keyFeather}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={2}
-                      max={40}
-                      value={keyFeather}
-                      onPointerDown={beginGestureCapture}
-                      onPointerUp={endGestureCapture}
-                      onPointerCancel={endGestureCapture}
-                      onBlur={endGestureCapture}
-                      onKeyDown={beginGestureCapture}
-                      onChange={(e) => {
-                        commitGestureOnce();
-                        setKeyFeather(parseInt(e.target.value, 10));
-                      }}
-                      className="w-full accent-lime-600 cursor-pointer"
-                    />
-                  </div>
-                </div>
-                <label className="inline-flex items-center gap-2 min-h-[44px] text-xs font-mono text-muted-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={edgeConnectedOnly}
-                    onChange={(e) => {
-                      pushUndo(snapshotNow());
-                      setEdgeConnectedOnly(e.target.checked);
-                    }}
-                    className="w-4 h-4 accent-lime-600"
-                  />
-                  <span>Edge-connected only (protects matching colors inside subject)</span>
-                </label>
-              </div>
-            )}
-          </div>
-
-          {/* Background Changer */}
-          <div className="space-y-3 pt-4 border-t border-border">
-            <span className="text-xs font-mono text-muted-foreground block">
-              2. Replace background
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {([
-                { id: 'transparent', label: 'Transparent' },
-                { id: 'solid', label: 'Solid Color' },
-                { id: 'blur', label: 'Blur Backdrop' },
-                { id: 'image', label: 'Custom Photo' },
-              ] as const).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={backdropMode === opt.id}
-                  onClick={() => {
-                    if (opt.id === 'image' && !bgPhotoUrl) {
-                      bgInputRef.current?.click();
-                    } else if (backdropMode !== opt.id) {
-                      pushUndo(snapshotNow());
-                      setBackdropMode(opt.id);
-                    }
-                  }}
-                  className={`min-h-[44px] px-3 py-1.5 text-xs font-mono rounded border transition-colors ${
-                    backdropMode === opt.id
-                      ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                      : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            <input
-              ref={bgInputRef}
-              type="file"
-              accept="image/*,.png,.jpg,.jpeg,.webp"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (file) handleBgImageSelected(file);
-              }}
-            />
-
-            {backdropMode === 'solid' && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                {BACKDROP_SWATCHES.map((sw) => (
-                  <button
-                    key={sw.hex}
-                    type="button"
-                    aria-label={sw.label}
-                    aria-pressed={backdropHex.toLowerCase() === sw.hex}
-                    onClick={() => {
-                      if (backdropHex.toLowerCase() !== sw.hex) {
-                        pushUndo(snapshotNow());
-                        setBackdropHex(sw.hex);
-                      }
-                    }}
-                    className={`min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded border text-xs font-mono transition-colors ${
-                      backdropHex.toLowerCase() === sw.hex
-                        ? 'border-foreground bg-accent font-semibold'
-                        : 'border-border bg-background hover:border-foreground/40'
-                    }`}
-                  >
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-foreground/25 shrink-0"
-                      style={{ backgroundColor: sw.hex }}
-                    />
-                    <span>{sw.label}</span>
-                  </button>
-                ))}
-                <input
-                  type="color"
-                  aria-label="Custom background color"
-                  value={backdropHex}
-                  onClick={beginGestureCapture}
-                  onBlur={endGestureCapture}
-                  onChange={(e) => {
-                    commitGestureOnce();
-                    setBackdropHex(e.target.value);
-                  }}
-                  className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer"
-                />
-              </div>
-            )}
-
-            {backdropMode === 'blur' && (
-              <div className="space-y-1 pt-1">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Backdrop blur intensity</span>
-                  <span className="font-semibold">{backdropBlur}px</span>
-                </div>
-                <input
-                  type="range"
-                  min={4}
-                  max={36}
-                  value={backdropBlur}
-                  onPointerDown={beginGestureCapture}
-                  onPointerUp={endGestureCapture}
-                  onPointerCancel={endGestureCapture}
-                  onBlur={endGestureCapture}
-                  onKeyDown={beginGestureCapture}
-                  onChange={(e) => {
-                    commitGestureOnce();
-                    setBackdropBlur(parseInt(e.target.value, 10));
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer"
-                />
-              </div>
-            )}
-
-            {backdropMode === 'image' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs font-mono">
-                <span className="text-muted-foreground truncate">
-                  {bgPhotoName ? `Backdrop: ${bgPhotoName}` : 'No custom background image selected'}
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => bgInputRef.current?.click()}
-                  className="min-h-[44px]"
-                >
-                  <ImagePlus className="w-3.5 h-3.5 mr-1.5" />
-                  {bgPhotoName ? 'Change Photo' : 'Choose Photo'}
-                </Button>
-              </div>
-            )}
-          </div>
-
-          <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-            <div>
-              <span className="text-[11px] text-muted-foreground block">Dimensions</span>
-              <span className="font-semibold text-foreground">{dims.w}×{dims.h}</span>
-            </div>
-            <div>
-              <span className="text-[11px] text-muted-foreground block">Detection</span>
-              <span className="font-semibold text-foreground">
-                {removalMode === 'ai-portrait' ? 'AI Portrait' : 'Color Key'}
-              </span>
-            </div>
-            <div>
-              <span className="text-[11px] text-muted-foreground block">Background</span>
-              <span className="font-semibold text-foreground truncate block">
-                {backdropMode === 'transparent'
-                  ? 'Transparent'
-                  : backdropMode === 'solid'
-                    ? `Color ${backdropHex.toUpperCase()}`
-                    : backdropMode === 'blur'
-                      ? `Blur ${backdropBlur}px`
-                      : bgPhotoName || 'Custom Photo'}
-              </span>
-            </div>
-            <div>
-              <span className="text-[11px] text-muted-foreground block">Format</span>
-              <span className="font-semibold text-foreground">
-                {effectiveMime.split('/')[1]?.toUpperCase() || 'PNG'}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex flex-col gap-1.5">
-              <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
-                {([
-                  { id: 'image/png', label: 'PNG' },
-                  { id: 'image/jpeg', label: 'JPG' },
-                  { id: 'image/webp', label: 'WEBP' },
-                ] as const).map((fmt) => {
-                  const locked = backdropMode === 'transparent' && fmt.id === 'image/jpeg';
-                  return (
-                    <button
-                      key={fmt.id}
-                      type="button"
-                      disabled={locked}
-                      aria-pressed={effectiveMime === fmt.id}
-                      onClick={() => {
-                        if (outputMime !== fmt.id) {
-                          pushUndo(snapshotNow());
-                          setOutputMime(fmt.id);
-                        }
-                      }}
-                      className={`min-h-[44px] px-3 text-xs font-mono rounded-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-                        effectiveMime === fmt.id
-                          ? 'bg-primary text-primary-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {fmt.label}
-                    </button>
-                  );
-                })}
-              </div>
-              {backdropMode === 'transparent' && (
-                <p className="inline-flex items-center gap-1.5 text-[11px] font-mono text-amber-700 dark:text-amber-300">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Transparent cutouts export as PNG or WebP so transparency is kept.</span>
-                </p>
-              )}
-            </div>
-
-            <Button
-              type="button"
-              disabled={isProcessing || aiLoading}
-              onClick={handleExport}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Eraser className="w-4 h-4 mr-1.5" />
-              {isProcessing ? 'Rendering...' : 'Apply & Export'}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {isResultStale && <StaleResultNotice />}
-
-      {resultBlob && resultUrl && resultSnapshot && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
-            sizeBytes={resultSnapshot.size}
-            onReset={handleReset}
+          <ProcessingStageOverlay
+            open={isProcessing}
+            title="Rendering cutout…"
+            progress={null}
+            stage="process"
+            detail="Compositing subject mask and background locally"
           />
-          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img
-              src={resultUrl}
-              alt="Background edited output"
-              className="max-h-[300px] w-auto rounded border border-border"
-            />
-          </div>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() =>
-                downloadBlob(
-                  resultBlob,
-                  `${stripExtension(sourceFile.name)}_bg.${resultSnapshot.ext}`
-                )
-              }
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download {resultSnapshot.ext.toUpperCase()}
-            </Button>
-          </div>
         </div>
       )}
     </div>

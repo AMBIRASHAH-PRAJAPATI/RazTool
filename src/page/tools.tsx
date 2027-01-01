@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, AudioLines, ChevronDown, Clock, FileImage, FileText, Film, Search, Star, Wrench } from 'lucide-react';
+import {
+  Clock,
+  Search,
+  SearchX,
+  Star,
+  X,
+} from 'lucide-react';
 import {
   CATEGORY_ORDER,
   MEDIA_TOOLS,
@@ -8,15 +14,20 @@ import {
   getCategoryLabel,
   getRegistrySummary,
   matchesToolQuery,
+  type MediaToolItem,
   type ToolCategory,
 } from '@/data/toolsCatalog';
 import { buildRouteMeta, SITE_URL, withTrailingSlash } from '@/lib/seo';
 import { captureEvent } from '@/lib/posthog';
+import { Badge } from '@/components/ui/badge';
+import { AppSelect, type SelectOption } from '@/components/ui/select';
+import { ActionTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 
 export function meta() {
   const { localCount } = getRegistrySummary();
   return buildRouteMeta({
-    title: `All ${localCount} Local Media Tools — PDF Editor, Office, Image, Audio & Video | RazWebTools`,
+    title: `All ${localCount} Local Media Tools | RazWebTools`,
     description: `Browse ${localCount} local in-browser tools including a private PDF editor (sign, compress, redact, merge, split, compare), Word & Excel converters, OCR, CSV/JSON, images, audio & video.`,
     keywords: getCatalogSeoKeywords([
       'all media tools',
@@ -37,62 +48,44 @@ export function meta() {
 }
 
 const CATEGORY_TABS: { id: 'all' | ToolCategory; label: string }[] = [
-  { id: 'all', label: 'All Tools' },
+  { id: 'all', label: 'All' },
   ...CATEGORY_ORDER.map((id) => ({ id, label: getCategoryLabel(id) })),
 ];
 
-const FORMAT_OPTIONS = [
-  'ALL',
-  'MP3',
-  'WAV',
-  'M4A',
-  'FLAC',
-  'OGG',
-  'MP4',
-  'WEBM',
-  'MOV',
-  'MKV',
-  'GIF',
-  'PNG',
-  'JPG',
-  'WEBP',
-  'SVG',
-  'PDF',
-  'DOCX',
-  'XLSX',
-  'CSV',
-  'JSON',
-  'TXT',
-  'ZIP',
-];
+const CATEGORY_DOTS: Record<ToolCategory, string> = {
+  audio: 'bg-cat-audio',
+  video: 'bg-cat-video',
+  image: 'bg-cat-image',
+  pdf: 'bg-cat-pdf',
+  utilities: 'bg-cat-utilities',
+};
 
-function categoryIcon(cat: ToolCategory) {
-  switch (cat) {
-    case 'audio':
-      return AudioLines;
-    case 'video':
-      return Film;
-    case 'image':
-      return FileImage;
-    case 'pdf':
-      return FileText;
-    default:
-      return Wrench;
-  }
-}
+const FORMAT_SELECT_OPTIONS: SelectOption[] = [
+  { value: 'ALL', label: 'All formats' },
+  ...['MP3', 'WAV', 'M4A', 'FLAC', 'OGG'].map((v) => ({ value: v, label: v, group: 'Audio' })),
+  ...['MP4', 'WEBM', 'MOV', 'MKV', 'GIF'].map((v) => ({ value: v, label: v, group: 'Video' })),
+  ...['PNG', 'JPG', 'WEBP', 'SVG'].map((v) => ({ value: v, label: v, group: 'Image' })),
+  ...['PDF', 'DOCX', 'XLSX', 'CSV', 'JSON', 'TXT', 'ZIP'].map((v) => ({ value: v, label: v, group: 'Document & Data' })),
+];
 
 function MediaToolsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlCategory = (searchParams.get('category') as 'all' | ToolCategory) || 'all';
+  const urlQuery = searchParams.get('q') ?? '';
+  const urlFormat = (searchParams.get('format') ?? 'ALL').toUpperCase();
+
   const [category, setCategory] = useState<'all' | ToolCategory>(
     CATEGORY_TABS.some((c) => c.id === urlCategory) ? urlCategory : 'all'
   );
-  const [search, setSearch] = useState('');
-  const [formatFilter, setFormatFilter] = useState('ALL');
+  const [searchDraft, setSearchDraft] = useState(urlQuery);
+  const [search, setSearch] = useState(urlQuery);
+  const [formatFilter, setFormatFilter] = useState(
+    FORMAT_SELECT_OPTIONS.some((o) => o.value === urlFormat) ? urlFormat : 'ALL'
+  );
   const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [showAllFavorites, setShowAllFavorites] = useState(false);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [lastPoppedFav, setLastPoppedFav] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -105,32 +98,79 @@ function MediaToolsPage() {
     }
   }, []);
 
+  // Sync external URL changes (e.g. clicking navbar category links)
   useEffect(() => {
     const param = (searchParams.get('category') as 'all' | ToolCategory) || 'all';
     if (CATEGORY_TABS.some((c) => c.id === param)) setCategory(param);
+    const fmt = (searchParams.get('format') ?? 'ALL').toUpperCase();
+    if (FORMAT_SELECT_OPTIONS.some((o) => o.value === fmt)) setFormatFilter(fmt);
   }, [searchParams]);
 
-  const toggleFavorite = (id: string) => {
+  // Debounce search query and sync to URL `?q=`
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearch(searchDraft);
+      const next = new URLSearchParams(searchParams);
+      if (searchDraft.trim()) next.set('q', searchDraft.trim());
+      else next.delete('q');
+      if (next.toString() !== searchParams.toString()) {
+        setSearchParams(next, { replace: true });
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [searchDraft, searchParams, setSearchParams]);
+
+  const toggleFavorite = (id: string, name: string) => {
     setFavorites((prev) => {
       const adding = !prev.includes(id);
       const next = adding ? [...prev, id] : prev.filter((item) => item !== id);
-      localStorage.setItem('razwebtools-favorites', JSON.stringify(next));
+      try {
+        localStorage.setItem('razwebtools-favorites', JSON.stringify(next));
+      } catch {
+        // Ignore storage errors.
+      }
       captureEvent('tool_favorited', {
         target_tool_slug: id,
         action: adding ? 'add' : 'remove',
       });
+      if (adding) {
+        setLastPoppedFav(id);
+        toast.success(`Saved ${name}`, { id: `fav-${id}`, duration: 2200 });
+      } else {
+        toast.info(`Removed ${name}`, {
+          id: `fav-${id}`,
+          actionLabel: 'Undo',
+          onAction: () => {
+            setFavorites((curr) => {
+              const restored = curr.includes(id) ? curr : [...curr, id];
+              try {
+                localStorage.setItem('razwebtools-favorites', JSON.stringify(restored));
+              } catch {
+                // Ignore storage errors.
+              }
+              return restored;
+            });
+          },
+        });
+      }
       return next;
     });
   };
 
   const handleCategoryChange = (cat: 'all' | ToolCategory) => {
     setCategory(cat);
-    if (cat === 'all') {
-      searchParams.delete('category');
-      setSearchParams(searchParams, { replace: true });
-    } else {
-      setSearchParams({ category: cat }, { replace: true });
-    }
+    const next = new URLSearchParams(searchParams);
+    if (cat === 'all') next.delete('category');
+    else next.set('category', cat);
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleFormatChange = (fmt: string) => {
+    setFormatFilter(fmt);
+    const next = new URLSearchParams(searchParams);
+    if (fmt === 'ALL') next.delete('format');
+    else next.set('format', fmt);
+    setSearchParams(next, { replace: true });
   };
 
   const filteredTools = useMemo(() => {
@@ -142,23 +182,37 @@ function MediaToolsPage() {
         const allFormats = [...tool.inputs, ...tool.outputs].map((f) => f.toUpperCase());
         if (!allFormats.includes(formatFilter)) return false;
       }
-      if (q) {
-        return matchesToolQuery(tool, q);
-      }
+      if (q) return matchesToolQuery(tool, q);
       return true;
     });
   }, [category, search, formatFilter, onlyFavorites, favorites]);
 
-  const favoriteTools = useMemo(() => {
-    return MEDIA_TOOLS.filter((t) => favorites.includes(t.id));
-  }, [favorites]);
+  const showGrouped =
+    category === 'all' && !search.trim() && formatFilter === 'ALL' && !onlyFavorites;
+
+  const groupedTools = useMemo(() => {
+    const map = new Map<ToolCategory, MediaToolItem[]>();
+    for (const cat of CATEGORY_ORDER) {
+      map.set(cat, []);
+    }
+    for (const tool of filteredTools) {
+      map.get(tool.category)?.push(tool);
+    }
+    return CATEGORY_ORDER.map((cat) => ({
+      cat,
+      items: map.get(cat) ?? [],
+    })).filter((g) => g.items.length > 0);
+  }, [filteredTools]);
+
   const recentTools = useMemo(() => {
     return recentIds
       .map((id) => MEDIA_TOOLS.find((t) => t.id === id))
       .filter((t): t is NonNullable<typeof t> => Boolean(t))
       .slice(0, 4);
   }, [recentIds]);
+
   const clearRecentTools = () => {
+    const backup = [...recentIds];
     setRecentIds([]);
     try {
       localStorage.removeItem('razwebtools-recent-tools');
@@ -166,11 +220,20 @@ function MediaToolsPage() {
     } catch {
       // Ignore storage errors.
     }
+    toast.info('Cleared recent tools', {
+      id: 'clear-recents',
+      actionLabel: 'Undo',
+      onAction: () => {
+        setRecentIds(backup);
+        try {
+          localStorage.setItem('razwebtools-recent-tools', JSON.stringify(backup));
+        } catch {
+          // Ignore storage errors.
+        }
+      },
+    });
   };
-  const visibleFavoriteTools = showAllFavorites ? favoriteTools : favoriteTools.slice(0, 4);
-  const hiddenFavoriteCount = Math.max(0, favoriteTools.length - 4);
-  const isDefaultBrowse =
-    !onlyFavorites && category === 'all' && formatFilter === 'ALL' && search.trim() === '';
+
   const { localCount } = getRegistrySummary();
   const structuredData = useMemo(
     () => ({
@@ -189,274 +252,267 @@ function MediaToolsPage() {
         })),
       },
     }),
-    [localCount],
+    [localCount]
   );
 
+  const renderToolCard = (tool: MediaToolItem, showCategoryTag: boolean) => {
+    const isFav = favorites.includes(tool.id);
+    const isLive = tool.status === 'available';
+    const shouldPop = lastPoppedFav === tool.id && isFav;
+    return (
+      <article
+        key={tool.id}
+        className="relative group bg-card border border-border-subtle hover:border-border-strong rounded-lg p-4 sm:p-5 shadow-[var(--shadow-bench)] space-y-1.5 transition-colors duration-[var(--duration-fast)]"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1 space-y-1">
+            {showCategoryTag && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-muted-foreground">
+                <span
+                  aria-hidden="true"
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${CATEGORY_DOTS[tool.category]}`}
+                />
+                <span className="truncate">{getCategoryLabel(tool.category)}</span>
+              </span>
+            )}
+            <h3 className="font-display text-base font-bold text-foreground group-hover:text-primary-ink transition-colors leading-snug">
+              <Link
+                to={`/tools/${tool.slug}`}
+                className="after:absolute after:inset-0 rounded-sm"
+              >
+                {tool.name}
+              </Link>
+            </h3>
+          </div>
+          <div className="flex items-center gap-1 shrink-0 -mr-2 -mt-1.5">
+            {!isLive && <Badge variant="secondary">Soon</Badge>}
+            <button
+              type="button"
+              aria-label={isFav ? `Remove ${tool.name} from favorites` : `Save ${tool.name}`}
+              aria-pressed={isFav}
+              onClick={() => toggleFavorite(tool.id, tool.name)}
+              className="relative z-10 w-9 h-9 inline-flex items-center justify-center rounded-md hover:bg-surface-subtle text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <Star
+                className={`w-4 h-4 transition-colors ${
+                  isFav ? 'fill-warning text-warning' : ''
+                } ${shouldPop ? 'animate-rb-pop' : ''}`}
+              />
+            </button>
+          </div>
+        </div>
+
+        <p className="text-xs sm:text-[13px] text-foreground-secondary leading-relaxed line-clamp-2">
+          {tool.description}
+        </p>
+      </article>
+    );
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10 space-y-12">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-5 sm:py-7 space-y-5">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
       />
-      {/* Header */}
-      <div className="space-y-3 border-b border-border pb-8 text-center sm:text-left">
-        <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-          Directory · Browser Media Studio
-        </span>
-        <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-foreground text-balance">
-          All Media Tools
-        </h1>
-        <p className="text-muted-foreground max-w-2xl mx-auto sm:mx-0 text-base text-pretty">
-          Filter by category or format. All {localCount} tools run locally in your browser (via Web Audio, Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders) without uploading files.
-        </p>
-      </div>
 
-      {/* Favorites Strip — only rendered in default browse mode so active filters show a clean, non-duplicated grid */}
-      {favoriteTools.length > 0 && isDefaultBrowse && (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold text-foreground inline-flex items-center gap-2">
-              <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
-              Favorites ({favoriteTools.length})
-            </h2>
+      {/* Compact single-row header — tools start immediately above the fold */}
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.025em] text-foreground">
+            Tools
+          </h1>
+          <Badge variant="secondary" className="text-xs px-2 py-0.5 tabular-nums">
+            {filteredTools.length}
+          </Badge>
+        </div>
 
-            {hiddenFavoriteCount > 0 && (
+        {recentTools.length > 0 && !onlyFavorites && (
+          <div className="hidden md:flex items-center gap-1.5 min-w-0">
+            <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            {recentTools.slice(0, 3).map((tool) => (
+              <Link
+                key={tool.id}
+                to={`/tools/${tool.slug}`}
+                className="px-2 py-1 rounded-[5px] bg-surface-subtle hover:bg-primary-soft hover:text-primary-ink text-xs font-medium text-foreground-secondary transition-colors truncate max-w-[160px]"
+              >
+                {tool.name}
+              </Link>
+            ))}
+            <ActionTooltip label="Clear recent">
               <button
                 type="button"
-                aria-expanded={showAllFavorites}
-                onClick={() => setShowAllFavorites((prev) => !prev)}
-                className="cursor-pointer inline-flex items-center gap-1.5 min-h-[40px] text-xs font-mono font-semibold text-foreground hover:underline px-3 py-1 rounded-md border border-border bg-card hover:border-foreground/40 transition-colors"
+                aria-label="Clear recent tools"
+                onClick={clearRecentTools}
+                className="w-8 h-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-surface-subtle transition-colors shrink-0"
               >
-                <span>
-                  {showAllFavorites ? 'Show less' : `Show more (${hiddenFavoriteCount})`}
-                </span>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </ActionTooltip>
+          </div>
+        )}
+      </header>
+
+      {/* Search & filter bar (Navbar search hidden on /tools) */}
+      <section id="directory-search" className="space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              aria-label="Search tools"
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
+              placeholder="Search tools or formats..."
+              className="w-full h-11 md:h-10 pl-9 pr-9 text-base md:text-sm bg-card border border-border-control rounded-md outline-none hover:border-border-strong focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/20 transition-colors"
+            />
+            {searchDraft && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearchDraft('');
+                  setSearch('');
+                }}
+                className="w-8 h-8 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground absolute right-1.5 top-1/2 -translate-y-1/2"
+              >
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {visibleFavoriteTools.map((tool) => {
-              const Icon = categoryIcon(tool.category);
-              return (
-                <article
-                  key={tool.id}
-                  className="relative group bg-card border border-foreground/20 hover:border-foreground rounded-lg p-4 sm:p-5 transition-all hover:-translate-y-0.5 flex flex-col justify-between gap-3"
+          <div className="flex items-center gap-2 shrink-0">
+            <AppSelect
+              ariaLabel="Filter by format"
+              value={formatFilter}
+              onValueChange={handleFormatChange}
+              options={FORMAT_SELECT_OPTIONS}
+              placeholder="All formats"
+              mono
+              align="right"
+              className="flex-1 sm:flex-none sm:min-w-[144px]"
+              menuClassName="min-w-[180px]"
+            />
+
+            <ActionTooltip label={onlyFavorites ? 'Showing favorites' : 'Favorites'}>
+              <button
+                type="button"
+                aria-label={onlyFavorites ? `Showing ${favorites.length} favorite tools` : `Show ${favorites.length} favorite tools`}
+                aria-pressed={onlyFavorites}
+                onClick={() => setOnlyFavorites((prev) => !prev)}
+                className={`relative h-11 md:h-10 px-3 rounded-md border inline-flex items-center justify-center gap-1.5 transition-colors shrink-0 ${
+                  onlyFavorites
+                    ? 'bg-primary-soft text-primary-ink border-primary font-semibold'
+                    : 'bg-card text-muted-foreground border-border-control hover:border-border-strong hover:text-foreground'
+                }`}
+              >
+                <Star className={`w-4 h-4 shrink-0 ${onlyFavorites ? 'fill-current' : ''}`} />
+                <Badge
+                  variant={onlyFavorites ? 'default' : 'secondary'}
+                  className="px-1.5 py-0 text-[10px] min-w-[20px] justify-center tabular-nums"
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <Icon className="w-5 h-5 text-lime-700 dark:text-lime-400" />
-                      <button
-                        type="button"
-                        aria-label={`Remove ${tool.name} from favorites`}
-                        onClick={() => toggleFavorite(tool.id)}
-                        className="relative z-10 cursor-pointer w-11 h-11 -mr-2 -mt-2 inline-flex items-center justify-center rounded-md hover:bg-secondary text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <Star className="w-4 h-4 fill-amber-400 text-amber-500" />
-                      </button>
-                    </div>
-                    <h3 className="font-display text-base font-bold text-foreground group-hover:underline">
-                      <Link
-                        to={`/tools/${tool.slug}`}
-                        className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-                      >
-                        {tool.name}
-                      </Link>
-                    </h3>
-                    <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">{tool.description}</p>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono text-foreground pt-2 border-t border-border">
-                    <span className="truncate min-w-0">{tool.outputs.join(' / ')}</span>
-                    <span className="inline-flex items-center gap-1 font-semibold shrink-0">
-                      <span>Open</span>
-                      <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                    </span>
-                  </div>
-                </article>
+                  {favorites.length}
+                </Badge>
+              </button>
+            </ActionTooltip>
+          </div>
+        </div>
+
+        {/* Category horizontal rail with right scroll-fade cue on narrow screens */}
+        <div className="relative border-b border-border-subtle">
+          <div className="flex items-center gap-1 overflow-x-auto pb-2 pr-8">
+            {CATEGORY_TABS.map((tab) => {
+              const active = category === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleCategoryChange(tab.id)}
+                  className={`shrink-0 min-h-[38px] px-3 text-xs font-medium rounded-md inline-flex items-center gap-1.5 transition-colors duration-[var(--duration-fast)] ${
+                    active
+                      ? 'bg-primary text-primary-foreground font-semibold'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-surface-subtle'
+                  }`}
+                >
+                  {tab.id !== 'all' && !active && (
+                    <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full ${CATEGORY_DOTS[tab.id]}`} />
+                  )}
+                  <span>{tab.label}</span>
+                </button>
               );
             })}
           </div>
-        </section>
-      )}
-
-      {/* Search & Filters */}
-      <section id="directory-search" className="space-y-5">
-        {recentTools.length > 0 && !onlyFavorites && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg border border-border bg-card/70">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground shrink-0">
-                <Clock className="w-3.5 h-3.5" />
-                <span>Recently used:</span>
-              </span>
-              {recentTools.map((tool) => (
-                <Link
-                  key={tool.id}
-                  to={`/tools/${tool.slug}`}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border bg-background hover:border-foreground/40 text-xs font-mono text-foreground transition-colors"
-                >
-                  <span>{tool.name}</span>
-                </Link>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={clearRecentTools}
-              className="text-[11px] font-mono text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
-            >
-              Clear
-            </button>
-          </div>
-        )}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-card border border-border rounded-lg p-4">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search tools by name, task, or format (e.g., trim, mp3, gif)..."
-              className="w-full h-10 pl-9 pr-3 text-sm bg-background border border-border rounded-md outline-none focus:border-foreground"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-            <div className="relative inline-flex items-center w-full sm:w-auto">
-              <select
-                aria-label="Filter by format"
-                value={formatFilter}
-                onChange={(e) => setFormatFilter(e.target.value)}
-                className="cursor-pointer appearance-none w-full sm:w-auto h-11 pl-3.5 pr-9 text-xs font-mono bg-background border border-border rounded-md outline-none focus:border-foreground"
-              >
-                {FORMAT_OPTIONS.map((fmt) => (
-                  <option key={fmt} value={fmt}>
-                    {fmt === 'ALL' ? 'All formats' : fmt}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground pointer-events-none absolute right-3" />
-            </div>
-
-            <button
-              type="button"
-              aria-pressed={onlyFavorites}
-              onClick={() => setOnlyFavorites((prev) => !prev)}
-              className={`cursor-pointer h-11 px-3 text-xs font-mono rounded-md border inline-flex items-center justify-center gap-1.5 transition-colors ${
-                onlyFavorites
-                  ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                  : 'bg-background text-muted-foreground border-border hover:text-foreground'
-              }`}
-            >
-              <Star className={`w-3.5 h-3.5 shrink-0 ${onlyFavorites ? 'fill-current' : ''}`} />
-              <span>Favorites ({favorites.length})</span>
-            </button>
-          </div>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none sm:hidden absolute right-0 top-0 bottom-2 w-8 bg-gradient-to-l from-background to-transparent"
+          />
         </div>
 
-        {/* Category Tabs + Result Count */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap">
-            {CATEGORY_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                aria-pressed={category === tab.id}
-                onClick={() => handleCategoryChange(tab.id)}
-                className={`cursor-pointer shrink-0 min-h-[40px] px-3.5 py-1.5 text-xs font-mono rounded-md border transition-colors ${
-                  category === tab.id
-                    ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                    : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                }`}
+        {/* Compact mobile-only recent scroller */}
+        {recentTools.length > 0 && !onlyFavorites && (
+          <div className="md:hidden flex items-center gap-1.5 overflow-x-auto pb-1">
+            <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+            {recentTools.map((tool) => (
+              <Link
+                key={tool.id}
+                to={`/tools/${tool.slug}`}
+                className="shrink-0 px-2.5 py-1 rounded-[5px] bg-surface-subtle text-xs text-foreground-secondary whitespace-nowrap"
               >
-                {tab.label}
-              </button>
+                {tool.name}
+              </Link>
             ))}
           </div>
-          <span className="text-xs font-mono text-muted-foreground shrink-0">
-            Showing {filteredTools.length} of {MEDIA_TOOLS.length}
-          </span>
-        </div>
+        )}
 
-        {/* Directory Results */}
+        {/* Tool cards: grouped by category on default view, flat grid when filtering */}
         {filteredTools.length === 0 ? (
-          <div className="border border-border rounded-lg bg-card p-10 text-center space-y-3">
-            <p className="font-display text-lg font-bold text-foreground">No matching tools found</p>
-            <p className="text-sm text-muted-foreground">
-              Try clearing your search query, format filter, or favorites toggle.
+          <div className="py-12 text-center space-y-3">
+            <SearchX className="w-7 h-7 text-muted-foreground mx-auto" />
+            <p className="font-display text-lg font-bold text-foreground">No matching tools</p>
+            <p className="text-sm text-foreground-secondary">
+              Clear your filters to view all {MEDIA_TOOLS.length} tools.
             </p>
             <button
               type="button"
               onClick={() => {
+                setSearchDraft('');
                 setSearch('');
                 setFormatFilter('ALL');
                 setOnlyFavorites(false);
-                handleCategoryChange('all');
+                setSearchParams({}, { replace: true });
+                setCategory('all');
               }}
-              className="cursor-pointer px-4 py-2 text-xs font-semibold bg-primary text-primary-foreground rounded-md border border-foreground/20"
+              className="min-h-[42px] px-4 py-2 text-sm font-semibold bg-primary text-primary-foreground rounded-md hover:bg-primary-hover transition-colors"
             >
               Reset filters
             </button>
           </div>
+        ) : showGrouped ? (
+          <div className="space-y-8 pt-2">
+            {groupedTools.map(({ cat, items }) => (
+              <section key={cat} className="space-y-3" aria-labelledby={`cat-heading-${cat}`}>
+                <div className="flex items-center gap-2 border-b border-border-subtle pb-2">
+                  <span aria-hidden="true" className={`w-2 h-2 rounded-full ${CATEGORY_DOTS[cat]}`} />
+                  <h2
+                    id={`cat-heading-${cat}`}
+                    className="font-display text-lg font-bold text-foreground"
+                  >
+                    {getCategoryLabel(cat)}
+                  </h2>
+                  <Badge variant="secondary" className="tabular-nums text-[11px] px-1.5 py-0">
+                    {items.length}
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {items.map((tool) => renderToolCard(tool, false))}
+                </div>
+              </section>
+            ))}
+          </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredTools.map((tool) => {
-              const Icon = categoryIcon(tool.category);
-              const isFav = favorites.includes(tool.id);
-              const isLive = tool.status === 'available';
-              return (
-                <article
-                  key={tool.id}
-                  className="relative group bg-card border border-border rounded-lg p-4 sm:p-5 flex flex-col justify-between gap-3 hover:border-foreground/40 hover:-translate-y-0.5 transition-all"
-                >
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground min-w-0">
-                        <Icon className="w-4 h-4 text-foreground shrink-0" />
-                        <span className="truncate">{getCategoryLabel(tool.category)}</span>
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          aria-label={isFav ? `Remove ${tool.name} from favorites` : `Favorite ${tool.name}`}
-                          aria-pressed={isFav}
-                          onClick={() => toggleFavorite(tool.id)}
-                          className="relative z-10 cursor-pointer w-11 h-11 -mr-2 -my-2 inline-flex items-center justify-center rounded-md hover:bg-secondary text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <Star className={`w-4 h-4 ${isFav ? 'fill-amber-400 text-amber-500' : ''}`} />
-                        </button>
-                        {!isLive && (
-                          <span className="text-[11px] font-mono px-2 py-0.5 rounded border bg-secondary text-muted-foreground border-border">
-                            Upcoming
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div>
-                      <h3 className="font-display text-base font-bold text-foreground group-hover:underline">
-                        <Link
-                          to={`/tools/${tool.slug}`}
-                          className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-                        >
-                          {tool.name}
-                        </Link>
-                      </h3>
-                      <p className="text-xs text-muted-foreground mt-1 leading-relaxed line-clamp-2">
-                        {tool.description}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-border/70 text-xs font-mono">
-                    <span className="text-muted-foreground truncate min-w-0">
-                      {tool.inputs.slice(0, 3).join('/')} → {tool.outputs.join('/')}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-foreground shrink-0">
-                      <span>{isLive ? 'Open' : 'Details'}</span>
-                      <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                    </span>
-                  </div>
-                </article>
-              );
-            })}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-1">
+            {filteredTools.map((tool) => renderToolCard(tool, category === 'all'))}
           </div>
         )}
       </section>

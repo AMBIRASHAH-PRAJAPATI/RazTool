@@ -3,6 +3,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import {
+  buildTelemetryErrorContext,
+  sanitizePosthogEvent,
+  sanitizePosthogLog,
+  sanitizeTelemetryError,
+} from '../src/lib/posthog.ts';
+import {
   buildPdfDiffReport,
   comparePdfPages,
   computeTextChanges,
@@ -528,10 +534,18 @@ test('catalog tool counts, related slugs, and tool safety guards hold', () => {
   assert.ok(!clearBeforeRun.includes('resultUrlMgr.clear()'), 'useToolJob must not wipe prior snapshot before execute succeeds');
 
   const extractSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/ExtractPdfImagesTool.tsx'), 'utf8');
-  assert.ok(extractSrc.includes('resolvePdfJsObj') && extractSrc.includes('StaleResultNotice'));
+  assert.ok(
+    extractSrc.includes('resolvePdfJsObj') &&
+      extractSrc.includes('isStale && !processing') &&
+      extractSrc.includes('role="status"') &&
+      extractSrc.includes('Output format changed.')
+  );
 
   const graySrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/GrayscalePdfTool.tsx'), 'utf8');
-  assert.ok(graySrc.includes('lum >= 165 ? 255 : 0') && graySrc.includes('WarningBanner'));
+  assert.ok(
+    graySrc.includes('lum >= 165 ? 255 : 0') &&
+      graySrc.includes('Pages become images, so text will not be selectable')
+  );
 
   const metaSrc =
     readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/PdfMetadataTool.tsx'), 'utf8') +
@@ -1891,4 +1905,98 @@ test('computeImageResizePlacement computes Fit, Fill, and Stretch geometry accur
 
   assert.ok(IMAGE_RESIZE_PRESETS.some((p) => p.group === 'social' && p.w === 1080 && p.h === 1080));
   assert.ok(IMAGE_RESIZE_PRESETS.some((p) => p.group === 'print' && p.detail === '300 DPI'));
+});
+
+test('PostHog telemetry sanitizers redact quoted/unquoted filenames and local paths', () => {
+  assert.equal(
+    sanitizeTelemetryError('Unable to decode "My Secret Passport.pdf" in this browser.'),
+    'Unable to decode "[redacted]" in this browser.'
+  );
+  assert.equal(
+    sanitizeTelemetryError("Could not read 'tax return 2027.xlsx'"),
+    "Could not read '[redacted]'"
+  );
+  assert.equal(
+    sanitizeTelemetryError('Could not decode image: passport_2027.jpg'),
+    'Could not decode image: [redacted-file]'
+  );
+  assert.equal(
+    sanitizeTelemetryError('Failed to open C:\\Users\\Alice\\Documents\\contract.pdf'),
+    'Failed to open [redacted-path]'
+  );
+  assert.equal(
+    sanitizeTelemetryError('Failed to open /Users/alice/Downloads/private_scan.pdf'),
+    'Failed to open [redacted-path]'
+  );
+  assert.equal(
+    sanitizeTelemetryError("Can't decode this .pdf file."),
+    "Can't decode this .pdf file."
+  );
+
+  const failedEvent = sanitizePosthogEvent({
+    event: 'tool_processing_failed',
+    properties: { error_message: 'Bad file: bank_statement.pdf', output_format: 'pdf' },
+  });
+  assert.equal(failedEvent.properties?.error_message, 'Bad file: [redacted-file]');
+  assert.equal(failedEvent.properties?.output_format, 'pdf');
+
+  const excEvent = sanitizePosthogEvent({
+    event: '$exception',
+    properties: {
+      $exception_message: 'Could not decode image: id_card.png',
+      $exception_values: ['Unable to open "My Resume.pdf"'],
+      $exception_list: [{ type: 'Error', value: 'Read /Users/bob/Desktop/report.docx failed' }],
+    },
+  });
+  assert.equal(excEvent.properties?.$exception_message, 'Could not decode image: [redacted-file]');
+  assert.deepEqual(excEvent.properties?.$exception_values, ['Unable to open "[redacted]"']);
+  assert.deepEqual(excEvent.properties?.$exception_list, [
+    { type: 'Error', value: 'Read [redacted-path] failed' },
+  ]);
+
+  const logRecord = sanitizePosthogLog({
+    body: 'failed on secret.pdf',
+    attributes: { error_message: 'Worksheet "Payroll Q4" has no rows' },
+  });
+  assert.equal(logRecord.body, 'failed on [redacted-file]');
+  assert.equal(logRecord.attributes?.error_message, 'Worksheet "[redacted]" has no rows');
+
+  const pdfBuilderSrc = readFileSync(resolve(CLIENT_ROOT, 'src/lib/pdfBuilder.ts'), 'utf8');
+  assert.ok(
+    !pdfBuilderSrc.includes('Could not decode image: ${file.name}'),
+    'pdfBuilder.ts must not interpolate raw file.name into Error'
+  );
+  const posthogSrc = readFileSync(resolve(CLIENT_ROOT, 'src/lib/posthog.ts'), 'utf8');
+  assert.ok(posthogSrc.includes('before_send:'), 'posthog.ts must configure before_send');
+  assert.ok(posthogSrc.includes('beforeSend:'), 'posthog.ts must configure logs.beforeSend');
+
+  // Diagnostic context: keeps error_type, source, stage, safe frame, and sanitized raw_error
+  const chromeErr = new TypeError('Invalid data found in secret_doc.pdf');
+  chromeErr.stack =
+    'TypeError: Invalid data found in secret_doc.pdf\n    at encodePdf (https://razwebtools.pages.dev/assets/pdf-abc123.js?v=1:42:17)\n    at run (https://razwebtools.pages.dev/assets/index.js:10:5)';
+  const ctx = buildTelemetryErrorContext(chromeErr, 'tool-job', 'Compressing page 3...', 'Friendly message');
+  assert.deepEqual(ctx, {
+    error_type: 'TypeError',
+    error_source: 'tool-job',
+    error_stage: 'Compressing page 3...',
+    error_location: 'encodePdf @ pdf-abc123.js:42:17',
+    raw_error: 'Invalid data found in [redacted-file]',
+  });
+
+  const ffErr = new RangeError('Bad value');
+  ffErr.stack = 'parseSheet@https://razwebtools.pages.dev/assets/excel-99.js:8:12\n';
+  const ffCtx = buildTelemetryErrorContext(ffErr, 'image-batch', 'zip', 'Bad value');
+  assert.equal(ffCtx.error_location, 'parseSheet @ excel-99.js:8:12');
+  assert.equal(ffCtx.raw_error, undefined);
+
+  const scrubbedCtxEvent = sanitizePosthogEvent({
+    event: 'tool_processing_failed',
+    properties: {
+      error_message: 'Failed',
+      raw_error: 'Cannot read /Users/alice/Downloads/tax.pdf',
+      error_stage: 'Reading "private report.pdf"',
+    },
+  });
+  assert.equal(scrubbedCtxEvent.properties?.raw_error, 'Cannot read [redacted-path]');
+  assert.equal(scrubbedCtxEvent.properties?.error_stage, 'Reading "[redacted]"');
 });

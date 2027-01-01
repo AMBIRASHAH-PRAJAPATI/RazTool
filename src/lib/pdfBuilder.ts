@@ -45,7 +45,7 @@ async function imageFileToJpeg(
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error(`Could not decode image: ${file.name}`));
+      el.onerror = () => reject(new Error('Could not decode one of the selected images.'));
       el.src = url;
     });
 

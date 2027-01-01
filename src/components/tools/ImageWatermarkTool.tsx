@@ -1,6 +1,29 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { Download, Move, Plus, RotateCcw, RotateCw, Stamp, Undo2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FilePlus2,
+  ImagePlus,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  Stamp,
+  Undo2,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { ColorPicker } from '@/components/ui/color-picker';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { SliderField } from '@/components/ui/slider';
+import { toast } from '@/components/ui/toast';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
 import {
   downloadBlob,
@@ -16,6 +39,7 @@ import {
 } from '@/lib/pdfPageRanges';
 import { useImageBatch } from '@/lib/useImageBatch';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
+import { useIsMobile } from '@/lib/useIsMobile';
 import {
   clampWatermarkFontPx,
   clampWatermarkPct,
@@ -23,14 +47,8 @@ import {
   snapWatermarkAngle,
 } from '@/lib/watermarkUtils';
 import { BatchImagePanel } from './BatchImagePanel';
-import { ItemPageNavigator } from './PdfPreviewBar';
 import {
-  ImageFileHeader,
-  MediaDropzone,
-  PrecisionControlsMenu,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -93,8 +111,11 @@ const ImageWatermarkTool = () => {
     reset,
   } = useImageWorkspace();
 
+  const isMobile = useIsMobile();
   const batch = useImageBatch();
   const promoteInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [board, setBoard] = useState<ReorderHistoryState<ImageWatermarkConfig>>({
     items: [INITIAL_IMG_CONFIG],
@@ -106,13 +127,13 @@ const ImageWatermarkTool = () => {
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreviewUrl, setLogoPreviewUrl] = useState('');
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [previewWidth, setPreviewWidth] = useState(0);
   const [batchPreviewIdx, setBatchPreviewIdx] = useState(0);
   const [batchPreviewDims, setBatchPreviewDims] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [isRotating, setIsRotating] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
-  const [sizeDraft, setSizeDraft] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<
@@ -197,6 +218,10 @@ const ImageWatermarkTool = () => {
     });
 
   const handleFilesSelected = (files: File[]) => {
+    if (files.length === 1) {
+      void handleFileSelected(files[0]);
+      return;
+    }
     reset();
     setBatchPreviewIdx(0);
     batch.addFiles(files);
@@ -239,7 +264,10 @@ const ImageWatermarkTool = () => {
   };
 
   const handleStageClick = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.target !== e.currentTarget && !(e.target instanceof HTMLImageElement && e.target.alt === 'Watermark live preview')) {
+    if (
+      e.target !== e.currentTarget &&
+      !(e.target instanceof HTMLImageElement && e.target.alt === 'Watermark live preview')
+    ) {
       return;
     }
     const stage = stageRef.current;
@@ -444,14 +472,13 @@ const ImageWatermarkTool = () => {
 
   const handleUndo = () => {
     if (history.length === 0) return;
-    setSizeDraft(null);
     setBoard((prev) => undoReorderStep(prev));
   };
 
   const handleResetSettings = () => {
-    setSizeDraft(null);
     commitConfig(() => INITIAL_IMG_CONFIG);
     setLogoFile(null);
+    setOutputMime('image/png');
     setError('');
     batch.setError('');
   };
@@ -460,7 +487,6 @@ const ImageWatermarkTool = () => {
     batch.clearAll();
     setBatchPreviewIdx(0);
     setBatchPreviewDims({ w: 0, h: 0 });
-    setSizeDraft(null);
     reset(() => {
       setLogoFile(null);
       setBoard({ items: [INITIAL_IMG_CONFIG], past: [] });
@@ -477,580 +503,675 @@ const ImageWatermarkTool = () => {
 
   const activeError = isBatch ? batch.error : error;
   const busy = isBatch ? batch.processing : isProcessing;
+  const hasFreshSingleResult = Boolean(!isBatch && resultBlob && resultUrl && resultSnapshot && !isResultStale);
+  const modifiedCount =
+    (cfg.rotation !== 0 ? 1 : 0) +
+    (cfg.opacityPct !== 65 ? 1 : 0) +
+    (cfg.position !== 'bottom-right' ? 1 : 0) +
+    (cfg.mode === 'image' && cfg.logoScale !== 20 ? 1 : 0) +
+    (outputMime !== 'image/png' ? 1 : 0);
 
-  return (
-    <div className="space-y-5">
-      {!sourceFile && !isBatch && (
-        <MediaDropzone
-          kind="image"
-          accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-          title="Drop 1 or multiple images to add a text or logo watermark (supports batch ZIP)"
-          formatsLabel="PNG, JPG, WebP, GIF, BMP"
-          maxSizeLabel="Recommended max: 50 MB per image (up to 30 images in batch)"
-          onFileSelected={handleFileSelected}
-          onFilesSelected={handleFilesSelected}
+  const customizeFields = (
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <span className="text-xs font-semibold text-foreground block">Position presets</span>
+        <div className="flex flex-wrap gap-1.5">
+          {POSITIONS.map(([id, preset]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={cfg.position === id}
+              onClick={() => handlePresetClick(id)}
+              className={`min-h-[38px] px-3 text-xs font-medium rounded-md border transition-colors ${
+                cfg.position === id
+                  ? 'border-primary bg-primary-soft text-primary-ink'
+                  : 'border-border-control bg-card text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-3 border-t border-border-subtle">
+        <SliderField
+          label="Rotation"
+          value={cfg.rotation}
+          min={-180}
+          max={180}
+          step={1}
+          unit="°"
+          onValueChange={(val) =>
+            setLiveConfig((prev) => ({ ...prev, rotation: normalizeWatermarkAngle(val) }))
+          }
         />
+        <SliderField
+          label="Horizontal (X)"
+          value={cfg.posXPct}
+          min={4}
+          max={96}
+          step={1}
+          unit="%"
+          onValueChange={(val) =>
+            setLiveConfig((prev) => ({
+              ...prev,
+              position: 'custom',
+              posXPct: clampWatermarkPct(val, 4, 96),
+            }))
+          }
+        />
+        <SliderField
+          label="Vertical (Y)"
+          value={cfg.posYPct}
+          min={4}
+          max={96}
+          step={1}
+          unit="%"
+          onValueChange={(val) =>
+            setLiveConfig((prev) => ({
+              ...prev,
+              position: 'custom',
+              posYPct: clampWatermarkPct(val, 4, 96),
+            }))
+          }
+        />
+        <SliderField
+          label="Opacity"
+          value={cfg.opacityPct}
+          min={10}
+          max={100}
+          step={5}
+          unit="%"
+          onValueChange={(val) =>
+            setLiveConfig((prev) => ({
+              ...prev,
+              opacityPct: Math.max(10, Math.min(100, val)),
+            }))
+          }
+        />
+      </div>
+
+      {cfg.mode === 'image' && (
+        <div className="pt-3 border-t border-border-subtle">
+          <SliderField
+            label={
+              <span className="inline-flex items-center gap-1">
+                Logo width
+                <HelpTooltip
+                  label="Logo width limits"
+                  text="Supports 5% to 100% of image width. You can also drag the bottom-right corner handle on the preview box."
+                />
+              </span>
+            }
+            value={cfg.logoScale}
+            min={5}
+            max={100}
+            step={1}
+            unit="%"
+            onValueChange={(val) =>
+              setLiveConfig((prev) => ({
+                ...prev,
+                logoScale: clampWatermarkPct(val, 5, 100),
+              }))
+            }
+          />
+        </div>
       )}
 
-      {activeError && (
-        <ToolErrorBanner
-          message={activeError}
-          onRetry={() => (isBatch ? batch.setError('') : setError(''))}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border-subtle">
+        <SegmentedControl
+          value={outputMime}
+          ariaLabel="Output format"
+          size="sm"
+          onValueChange={(val) => setOutputMime(val as ImageOutputMime)}
+          options={[
+            { value: 'image/png', label: 'PNG' },
+            { value: 'image/jpeg', label: 'JPG' },
+            { value: 'image/webp', label: 'WEBP' },
+          ]}
         />
+        {modifiedCount > 0 && (
+          <Button type="button" variant="ghost" size="sm" onClick={handleResetSettings}>
+            Reset defaults
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+
+  const batchProgressPct =
+    isBatch && batch.progress.total > 0
+      ? Math.round((batch.progress.done / batch.progress.total) * 100)
+      : null;
+
+  return (
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={promoteInputRef}
+        type="file"
+        multiple
+        accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="sr-only"
+        onChange={(e) => {
+          promoteToBatch(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={logoInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          setLogoFile(e.target.files?.[0] ?? null);
+          if (error) setError('');
+          e.target.value = '';
+        }}
+      />
+
+      {!sourceFile && !isBatch && (
+        <div className="space-y-3">
+          <FileDropzone
+            kind="image"
+            multiple
+            accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+            title="Drop one or more images to watermark"
+            formatsHint="PNG, JPG, WebP, GIF, BMP"
+            limitHint="Max 50 MB each · up to 30 images in batch"
+            onFiles={handleFilesSelected}
+          />
+          {activeError && (
+            <ToolErrorBanner
+              message={activeError}
+              onRetry={() => (isBatch ? batch.setError('') : setError(''))}
+            />
+          )}
+        </div>
       )}
 
       {(isBatch || (sourceFile && previewUrl)) && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          {isBatch ? (
-            <BatchImagePanel
-              items={batch.items}
-              results={batch.results}
-              zipBlob={batch.zipBlob}
-              zipFilename={batch.zipFilename}
-              processing={batch.processing}
-              progress={batch.progress}
-              isStale={batch.isStale}
-              accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-              onAddFiles={batch.addFiles}
-              onRemoveItem={batch.removeItem}
-              onReorderItem={batch.reorderItem}
-              onClearAll={handleReset}
-            />
-          ) : (
-            sourceFile && (
-              <ImageFileHeader
-                fileName={sourceFile.name}
-                metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
-                onReset={handleReset}
-                onResetSettings={handleResetSettings}
-                accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-                onFileSelected={handleFileSelected}
-              />
-            )
-          )}
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={busy || undefined}
+            aria-hidden={busy || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified Top Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p
+                  className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground"
+                  title={isBatch ? `${batch.items.length} images selected` : sourceFile?.name}
+                >
+                  {isBatch ? `${batch.items.length} images queued` : sourceFile?.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {isBatch
+                    ? `Opacity ${cfg.opacityPct}% · ${cfg.rotation}° · ${formatExtForMime(outputMime).toUpperCase()}`
+                    : `${formatBytes(sourceFile?.size ?? 0)} · ${dims.w}×${dims.h} · ${cfg.opacityPct}% · ${cfg.rotation}°`}
+                </p>
+              </div>
 
-          {activePreviewUrl && (
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
                   <ActionTooltip label="Undo watermark change">
                     <Button
                       type="button"
                       size="icon"
-                      variant="outline"
+                      variant="ghost"
                       aria-label="Undo watermark change"
                       disabled={history.length === 0 || busy}
                       onClick={handleUndo}
-                      className="min-h-[44px] min-w-[44px]"
                     >
-                      <Undo2 className="w-4 h-4" />
+                      <Undo2 className="size-4" />
                     </Button>
                   </ActionTooltip>
-                  <ActionTooltip label="Reset watermark settings">
+                  {!isBatch && (
+                    <ActionTooltip label="Replace image">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Replace image"
+                        disabled={busy}
+                        onClick={() => replaceInputRef.current?.click()}
+                      >
+                        <FilePlus2 className="size-4" />
+                      </Button>
+                    </ActionTooltip>
+                  )}
+                  <ActionTooltip label="Start over">
                     <Button
                       type="button"
                       size="icon"
                       variant="ghost"
-                      aria-label="Reset watermark settings"
+                      aria-label="Start over"
                       disabled={busy}
-                      onClick={handleResetSettings}
-                      className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-foreground"
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
                     >
-                      <RotateCcw className="w-4 h-4" />
+                      <RotateCcw className="size-4" />
                     </Button>
                   </ActionTooltip>
-                  <span className="inline-flex items-center gap-1.5 ml-1">
-                    <Move className="w-3.5 h-3.5" />
-                    {isBatch && activeBatchItem
-                      ? `Preview (${activeBatchItem.file.name}) · drag box, rotate, resize`
-                      : 'Drag to move · top handle rotates · corner handle resizes'}
-                  </span>
                 </div>
-                <div className="flex items-center gap-2 ml-auto">
-                  <span>
-                    X {cfg.posXPct}% · Y {cfg.posYPct}% · {cfg.rotation}°
-                  </span>
-                  {isBatch && batch.items.length > 1 && (
-                    <ItemPageNavigator
-                      current={safeBatchIdx + 1}
-                      total={batch.items.length}
-                      prevLabel="Previous batch image"
-                      nextLabel="Next batch image"
-                      onChange={(next) => setBatchPreviewIdx(next - 1)}
-                    />
-                  )}
-                  <PrecisionControlsMenu
-                    label="Controls"
-                    title="Placement & Angle"
-                    disabled={busy}
-                  >
-                    <div className="space-y-1.5 pb-2 border-b border-border/60">
-                      <span className="text-[11px] font-mono text-muted-foreground block">
-                        Position presets
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {POSITIONS.map(([id, preset]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            aria-pressed={cfg.position === id}
-                            onClick={() => handlePresetClick(id)}
-                            className={`min-h-[44px] px-2.5 text-[11px] font-mono rounded border transition-colors ${
-                              cfg.position === id
-                                ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                                : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <label className="block space-y-1 text-xs font-mono">
-                      <span className="flex justify-between text-muted-foreground">
-                        <span>Rotation</span>
-                        <strong className="text-foreground">{cfg.rotation}°</strong>
-                      </span>
-                      <input
-                        type="range"
-                        min={-180}
-                        max={180}
-                        step={1}
-                        value={cfg.rotation}
-                        onChange={(e) =>
-                          setLiveConfig((prev) => ({
-                            ...prev,
-                            rotation: normalizeWatermarkAngle(parseInt(e.target.value, 10)),
-                          }))
-                        }
-                        className="w-full accent-lime-600 cursor-pointer"
-                      />
-                    </label>
-                    <label className="block space-y-1 text-xs font-mono">
-                      <span className="flex justify-between text-muted-foreground">
-                        <span>Horizontal (X)</span>
-                        <strong className="text-foreground">{cfg.posXPct}%</strong>
-                      </span>
-                      <input
-                        type="range"
-                        min={4}
-                        max={96}
-                        value={cfg.posXPct}
-                        onChange={(e) =>
-                          setLiveConfig((prev) => ({
-                            ...prev,
-                            position: 'custom',
-                            posXPct: clampWatermarkPct(parseInt(e.target.value, 10), 4, 96),
-                          }))
-                        }
-                        className="w-full accent-lime-600 cursor-pointer"
-                      />
-                    </label>
-                    <label className="block space-y-1 text-xs font-mono">
-                      <span className="flex justify-between text-muted-foreground">
-                        <span>Vertical (Y)</span>
-                        <strong className="text-foreground">{cfg.posYPct}%</strong>
-                      </span>
-                      <input
-                        type="range"
-                        min={4}
-                        max={96}
-                        value={cfg.posYPct}
-                        onChange={(e) =>
-                          setLiveConfig((prev) => ({
-                            ...prev,
-                            position: 'custom',
-                            posYPct: clampWatermarkPct(parseInt(e.target.value, 10), 4, 96),
-                          }))
-                        }
-                        className="w-full accent-lime-600 cursor-pointer"
-                      />
-                    </label>
-                    <label className="block space-y-1 text-xs font-mono">
-                      <span className="flex justify-between text-muted-foreground">
-                        <span>Opacity</span>
-                        <strong className="text-foreground">{cfg.opacityPct}%</strong>
-                      </span>
-                      <input
-                        type="range"
-                        min={10}
-                        max={100}
-                        step={5}
-                        value={cfg.opacityPct}
-                        onChange={(e) =>
-                          setLiveConfig((prev) => ({
-                            ...prev,
-                            opacityPct: Math.max(10, Math.min(100, parseInt(e.target.value, 10) || 10)),
-                          }))
-                        }
-                        className="w-full accent-lime-600 cursor-pointer"
-                      />
-                    </label>
-                    {cfg.mode === 'image' && (
-                      <label className="block space-y-1 text-xs font-mono">
-                        <span className="flex items-center justify-between text-muted-foreground">
-                          <span className="inline-flex items-center gap-1">
-                            Logo width
-                            <HelpTooltip
-                              label="Logo width limits"
-                              text="Supports 5% to 100% of image width. You can also drag the bottom-right corner handle on the preview box."
-                            />
-                          </span>
-                          <strong className="text-foreground">{cfg.logoScale}%</strong>
-                        </span>
-                        <input
-                          type="range"
-                          min={5}
-                          max={100}
-                          value={cfg.logoScale}
-                          onChange={(e) =>
-                            setLiveConfig((prev) => ({
-                              ...prev,
-                              logoScale: clampWatermarkPct(parseInt(e.target.value, 10), 5, 100),
-                            }))
-                          }
-                          className="w-full accent-lime-600 cursor-pointer"
-                        />
-                      </label>
-                    )}
-                  </PrecisionControlsMenu>
-                </div>
-              </div>
 
-              <div className="flex justify-center bg-secondary/40 rounded-md px-4 py-10">
-                <div
-                  ref={stageRef}
-                  onPointerDown={handleStageClick}
-                  onKeyDown={handleOverlayKeyDown}
-                  tabIndex={0}
-                  role="application"
-                  aria-label="Watermark placement preview. Drag watermark to move, drag top handle to rotate, or use arrow keys and [ / ]."
-                  className="relative inline-block rounded border border-border select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-crosshair"
-                >
-                  <img
-                    src={activePreviewUrl}
-                    alt="Watermark live preview"
-                    draggable={false}
-                    onLoad={(e) => {
-                      if (isBatch && e.currentTarget.naturalWidth > 0) {
-                        setBatchPreviewDims({
-                          w: e.currentTarget.naturalWidth,
-                          h: e.currentTarget.naturalHeight,
-                        });
-                      }
-                    }}
-                    className="max-h-[360px] w-auto block rounded pointer-events-none"
-                  />
-                  {hasVisibleWatermark && (
-                    <div
-                      onPointerDown={handleStampPointerDown}
-                      onPointerMove={handleDragPointerMove}
-                      onPointerUp={handleDragPointerUp}
-                      onPointerCancel={handleDragPointerUp}
-                      style={{
-                        left: `${cfg.posXPct}%`,
-                        top: `${cfg.posYPct}%`,
-                        transform: `translate(-50%, -50%) rotate(${cfg.rotation}deg)`,
-                        width: cfg.mode === 'image' ? `${cfg.logoScale}%` : undefined,
-                      }}
-                      className={`group absolute rounded-sm border-2 border-dashed transition-colors ${
-                        isDragging || isRotating || isResizing
-                          ? 'border-primary cursor-grabbing'
-                          : 'border-primary/80 hover:border-primary cursor-grab'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onPointerDown={handleRotatePointerDown}
-                        onPointerMove={handleDragPointerMove}
-                        onPointerUp={handleDragPointerUp}
-                        onPointerCancel={handleDragPointerUp}
-                        title="Drag to rotate (Shift = 15° steps)"
-                        aria-label={`Rotate watermark (${cfg.rotation}°)`}
-                        className="absolute -top-9 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-primary text-primary-foreground border border-foreground shadow flex items-center justify-center cursor-grab active:cursor-grabbing touch-none after:absolute after:-inset-2 after:content-['']"
-                      >
-                        <RotateCw className="w-3.5 h-3.5" />
-                      </button>
-                      {isRotating && (
-                        <span className="absolute -top-16 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-foreground text-background text-[10px] font-mono whitespace-nowrap pointer-events-none">
-                          {cfg.rotation}°
-                        </span>
-                      )}
-                      {isResizing && (
-                        <span className="absolute -bottom-9 -right-2 px-1.5 py-0.5 rounded bg-foreground text-background text-[10px] font-mono whitespace-nowrap pointer-events-none">
-                          {cfg.mode === 'text' ? `${cfg.fontSize}px` : `${cfg.logoScale}%`}
-                        </span>
-                      )}
-                      <span
-                        aria-hidden="true"
-                        className="absolute -top-2 left-1/2 -translate-x-1/2 w-px h-2 bg-primary pointer-events-none"
-                      />
-                      <span
-                        role="slider"
-                        aria-label="Resize watermark"
-                        aria-valuemin={cfg.mode === 'text' ? 4 : 5}
-                        aria-valuemax={cfg.mode === 'text' ? 5000 : 100}
-                        aria-valuenow={cfg.mode === 'text' ? cfg.fontSize : cfg.logoScale}
-                        onPointerDown={handleCornerPointerDown}
-                        onPointerMove={handleDragPointerMove}
-                        onPointerUp={handleDragPointerUp}
-                        onPointerCancel={handleDragPointerUp}
-                        title="Drag corner to resize text or logo"
-                        className="absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-primary border-2 border-foreground shadow cursor-nwse-resize touch-none after:absolute after:-inset-2 after:content-['']"
-                      />
-                      {cfg.mode === 'text' ? (
-                        <span
-                          style={{
-                            color: cfg.textColor,
-                            opacity: cfg.opacityPct / 100,
-                            fontSize: `${previewFontSize}px`,
-                            lineHeight: 1,
-                            textShadow: '0 1px 4px rgba(0,0,0,0.45)',
-                          }}
-                          className="block px-1 py-0.5 font-bold font-sans pointer-events-none whitespace-nowrap"
-                        >
-                          {cfg.text}
-                        </span>
-                      ) : (
-                        <img
-                          src={logoPreviewUrl}
-                          alt="Logo overlay preview"
-                          draggable={false}
-                          style={{ opacity: cfg.opacityPct / 100 }}
-                          className="block w-full h-auto pointer-events-none"
-                        />
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Watermark Controls (flat dividers, no stacked box cards) */}
-          <div className="space-y-4 pt-3 border-t border-border">
-            <div className="inline-flex rounded-md border border-border bg-background p-0.5">
-              {(['text', 'image'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  aria-pressed={cfg.mode === m}
-                  onClick={() => {
-                    commitConfig((prev) => ({ ...prev, mode: m }));
-                    if (error) setError('');
-                  }}
-                  className={`min-h-[40px] px-3.5 py-1.5 text-xs font-mono rounded-sm transition-colors ${
-                    cfg.mode === m
-                      ? 'bg-primary text-primary-foreground font-semibold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {m === 'text' ? 'Text Watermark' : 'Logo Image'}
-                </button>
-              ))}
-            </div>
-
-            {cfg.mode === 'text' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                <div className="sm:col-span-2 space-y-1">
-                  <label htmlFor="img-wm-text" className="text-xs font-mono text-muted-foreground block">
-                    Watermark text
-                  </label>
-                  <input
-                    id="img-wm-text"
-                    type="text"
-                    value={cfg.text}
-                    onChange={(e) => {
-                      setLiveConfig((prev) => ({ ...prev, text: e.target.value }));
-                      if (error) setError('');
-                    }}
-                    className="w-full h-11 px-3 text-sm bg-background border border-border rounded-md"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1">
-                    <label htmlFor="img-wm-size" className="text-xs font-mono text-muted-foreground">
-                      Size (px) &amp; Color
-                    </label>
-                    <HelpTooltip
-                      label="Font size limits"
-                      text="Minimum 4 px, maximum 5000 px. You can also drag the bottom-right corner handle on the preview box to stretch or shrink text directly."
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="img-wm-size"
-                      type="number"
-                      min={4}
-                      max={5000}
-                      value={sizeDraft ?? cfg.fontSize}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        setSizeDraft(raw);
-                        const parsed = parseInt(raw, 10);
-                        if (Number.isFinite(parsed) && parsed >= 1) {
-                          setLiveConfig((prev) => ({
-                            ...prev,
-                            fontSize: clampWatermarkFontPx(parsed, 1, 5000),
-                          }));
-                        }
-                      }}
-                      onBlur={() => {
-                        const parsed = parseInt(sizeDraft ?? '', 10);
-                        setSizeDraft(null);
-                        setLiveConfig((prev) => ({
-                          ...prev,
-                          fontSize: clampWatermarkFontPx(
-                            Number.isFinite(parsed) ? parsed : prev.fontSize,
-                            4,
-                            5000
-                          ),
-                        }));
-                      }}
-                      className="w-full h-11 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
-                    />
-                    <input
-                      type="color"
-                      value={cfg.textColor}
-                      aria-label="Watermark text color"
-                      onChange={(e) => commitConfig((prev) => ({ ...prev, textColor: e.target.value }))}
-                      className="h-11 w-12 p-1 bg-background border border-border rounded-md cursor-pointer"
-                    />
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <label className="text-xs font-mono text-muted-foreground block">
-                  Logo image (PNG recommended)
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => {
-                    setLogoFile(e.target.files?.[0] ?? null);
-                    if (error) setError('');
-                  }}
-                  className="text-xs font-mono file:mr-3 file:px-3 file:py-2 file:rounded file:border file:border-border file:bg-background file:text-foreground cursor-pointer"
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((v) => !v)}
+                  controlsId="img-watermark-customize"
+                  modifiedCount={modifiedCount}
+                  className="ml-auto sm:ml-0"
                 />
+
+                {hasFreshSingleResult && resultBlob && resultSnapshot && sourceFile ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_watermarked.${resultSnapshot.ext}`);
+                      toast.success('Download started');
+                    }}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download {resultSnapshot.ext.toUpperCase()}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={busy}
+                    disabled={busy}
+                    onClick={handleApply}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!busy && <Stamp className="size-4" />}
+                    {isBatch ? `Watermark ${batch.items.length} (ZIP)` : 'Apply Watermark'}
+                  </Button>
+                )}
               </div>
-            )}
-          </div>
-
-          {/* Unboxed Inline Summary */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
-            <span>{cfg.mode === 'text' ? 'Text stamp' : 'Logo image'}</span>
-            <span>
-              Opacity <strong className="text-foreground">{cfg.opacityPct}%</strong> · Angle{' '}
-              <strong className="text-foreground">{cfg.rotation}°</strong>
-            </span>
-            <span>
-              Format:{' '}
-              <strong className="text-foreground">
-                {outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG'}
-              </strong>
-            </span>
-            <span>
-              {isBatch ? `${batch.items.length} images` : dims.w > 0 ? `${dims.w}×${dims.h}` : '—'}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="inline-flex rounded-md border border-border bg-background p-0.5">
-              {([
-                { id: 'image/png', label: 'PNG' },
-                { id: 'image/jpeg', label: 'JPG' },
-                { id: 'image/webp', label: 'WEBP' },
-              ] as const).map((fmt) => (
-                <button
-                  key={fmt.id}
-                  type="button"
-                  aria-pressed={outputMime === fmt.id}
-                  disabled={busy}
-                  onClick={() => setOutputMime(fmt.id)}
-                  className={`min-h-[40px] px-3 py-1.5 text-xs font-mono rounded-sm transition-colors ${
-                    outputMime === fmt.id
-                      ? 'bg-primary text-primary-foreground font-semibold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {fmt.label}
-                </button>
-              ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:ml-auto justify-end">
-              {!isBatch && (
-                <>
-                  <input
-                    ref={promoteInputRef}
-                    type="file"
-                    multiple
-                    accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-                    tabIndex={-1}
-                    aria-hidden="true"
-                    className="sr-only"
-                    onChange={(e) => {
-                      promoteToBatch(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="img-watermark-customize">
+                <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                  {customizeFields}
+                </div>
+              </CollapsiblePanel>
+            )}
+            {isMobile && (
+              <AppDrawer
+                open={customizeOpen}
+                onOpenChange={setCustomizeOpen}
+                title="Customize watermark"
+                description="Presets, position, rotation, opacity, and output format."
+              >
+                {customizeFields}
+              </AppDrawer>
+            )}
+
+            <div className="p-4 sm:p-5 space-y-4">
+              {/* Primary Watermark Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <SegmentedControl
+                  value={cfg.mode}
+                  ariaLabel="Watermark type"
+                  size="sm"
+                  onValueChange={(m) => {
+                    commitConfig((prev) => ({ ...prev, mode: m as 'text' | 'image' }));
+                    if (error) setError('');
+                  }}
+                  options={[
+                    { value: 'text', label: 'Text' },
+                    { value: 'image', label: 'Logo image' },
+                  ]}
+                />
+
+                {!isBatch && (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     disabled={busy}
                     onClick={() => promoteInputRef.current?.click()}
-                    className="min-h-[44px]"
                   >
-                    <Plus className="w-3.5 h-3.5 mr-1" />
-                    Add more for Batch ZIP
+                    <Plus className="size-3.5" />
+                    Add more (ZIP)
                   </Button>
-                </>
+                )}
+              </div>
+
+              {cfg.mode === 'text' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_176px_auto] gap-3 items-end">
+                  <div className="space-y-1">
+                    <label htmlFor="img-wm-text" className="text-xs font-semibold text-foreground block">
+                      Watermark text
+                    </label>
+                    <Input
+                      id="img-wm-text"
+                      type="text"
+                      value={cfg.text}
+                      placeholder="CONFIDENTIAL"
+                      onChange={(e) => {
+                        setLiveConfig((prev) => ({ ...prev, text: e.target.value }));
+                        if (error) setError('');
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-end gap-3 sm:contents">
+                    <div className="space-y-1 flex-1 sm:flex-initial">
+                      <div className="flex items-center gap-1">
+                        <label htmlFor="img-wm-size" className="text-xs font-semibold text-foreground">
+                          Size
+                        </label>
+                        <HelpTooltip
+                          label="Font size limits"
+                          text="4 px to 5000 px. Drag the corner handle on the preview box to resize visually."
+                        />
+                      </div>
+                      <NumberField
+                        id="img-wm-size"
+                        ariaLabel="Watermark font size in pixels"
+                        value={cfg.fontSize}
+                        min={4}
+                        max={5000}
+                        step={2}
+                        unit="px"
+                        className="w-full"
+                        onValueChange={(val) =>
+                          setLiveConfig((prev) => ({
+                            ...prev,
+                            fontSize: clampWatermarkFontPx(val, 4, 5000),
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1 shrink-0">
+                      <span className="text-xs font-semibold text-foreground block">Color</span>
+                      <ColorPicker
+                        value={cfg.textColor}
+                        ariaLabel="Watermark text color"
+                        onValueChange={(hex) =>
+                          commitConfig((prev) => ({ ...prev, textColor: hex }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => logoInputRef.current?.click()}
+                  >
+                    <ImagePlus className="size-4" />
+                    {logoFile ? 'Change logo' : 'Choose logo image'}
+                  </Button>
+                  <span className="font-mono text-xs text-muted-foreground truncate">
+                    {logoFile ? logoFile.name : 'PNG with transparency recommended'}
+                  </span>
+                </div>
               )}
 
-              <Button
-                type="button"
-                disabled={busy}
-                onClick={handleApply}
-                className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-              >
-                <Stamp className="w-4 h-4 mr-1.5" />
-                {busy
-                  ? 'Applying...'
-                  : isBatch
-                    ? `Watermark ${batch.items.length} Images (ZIP)`
-                    : 'Apply Watermark'}
-              </Button>
+              {/* Interactive Preview Stage */}
+              {activePreviewUrl && (
+                <div className="space-y-2">
+                  <div className="relative flex justify-center bg-surface-sunken rounded-lg px-4 py-10">
+                    {isBatch && batch.items.length > 1 && (
+                      <>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          aria-label="Previous image"
+                          disabled={safeBatchIdx <= 0}
+                          onClick={() => setBatchPreviewIdx((i) => Math.max(0, i - 1))}
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 rounded-full bg-card/95 shadow-sm"
+                        >
+                          <ChevronLeft className="size-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          aria-label="Next image"
+                          disabled={safeBatchIdx >= batch.items.length - 1}
+                          onClick={() =>
+                            setBatchPreviewIdx((i) => Math.min(batch.items.length - 1, i + 1))
+                          }
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 rounded-full bg-card/95 shadow-sm"
+                        >
+                          <ChevronRight className="size-4" />
+                        </Button>
+                      </>
+                    )}
+
+                    <div
+                      ref={stageRef}
+                      onPointerDown={handleStageClick}
+                      onKeyDown={handleOverlayKeyDown}
+                      tabIndex={0}
+                      role="application"
+                      aria-label="Watermark placement preview. Drag watermark to move, drag top handle to rotate, or use arrow keys and [ / ]."
+                      className="relative inline-block rounded border border-border-subtle select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-crosshair"
+                    >
+                      <img
+                        src={activePreviewUrl}
+                        alt="Watermark live preview"
+                        draggable={false}
+                        onLoad={(e) => {
+                          if (isBatch && e.currentTarget.naturalWidth > 0) {
+                            setBatchPreviewDims({
+                              w: e.currentTarget.naturalWidth,
+                              h: e.currentTarget.naturalHeight,
+                            });
+                          }
+                        }}
+                        className="max-h-[360px] w-auto block rounded pointer-events-none"
+                      />
+                      {hasVisibleWatermark && (
+                        <div
+                          onPointerDown={handleStampPointerDown}
+                          onPointerMove={handleDragPointerMove}
+                          onPointerUp={handleDragPointerUp}
+                          onPointerCancel={handleDragPointerUp}
+                          style={{
+                            left: `${cfg.posXPct}%`,
+                            top: `${cfg.posYPct}%`,
+                            transform: `translate(-50%, -50%) rotate(${cfg.rotation}deg)`,
+                            width: cfg.mode === 'image' ? `${cfg.logoScale}%` : undefined,
+                          }}
+                          className={`group absolute rounded-sm border-2 border-dashed transition-colors ${
+                            isDragging || isRotating || isResizing
+                              ? 'border-primary cursor-grabbing'
+                              : 'border-primary/80 hover:border-primary cursor-grab'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onPointerDown={handleRotatePointerDown}
+                            onPointerMove={handleDragPointerMove}
+                            onPointerUp={handleDragPointerUp}
+                            onPointerCancel={handleDragPointerUp}
+                            aria-label={`Rotate watermark (${cfg.rotation}°)`}
+                            className="absolute -top-9 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-primary text-primary-foreground border border-border-strong shadow flex items-center justify-center cursor-grab active:cursor-grabbing touch-none after:absolute after:-inset-2 after:content-['']"
+                          >
+                            <RotateCw className="w-3.5 h-3.5" />
+                          </button>
+                          {isRotating && (
+                            <span className="absolute -top-16 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-foreground text-background text-[10px] font-mono whitespace-nowrap pointer-events-none">
+                              {cfg.rotation}°
+                            </span>
+                          )}
+                          {isResizing && (
+                            <span className="absolute -bottom-9 -right-2 px-1.5 py-0.5 rounded bg-foreground text-background text-[10px] font-mono whitespace-nowrap pointer-events-none">
+                              {cfg.mode === 'text' ? `${cfg.fontSize}px` : `${cfg.logoScale}%`}
+                            </span>
+                          )}
+                          <span
+                            aria-hidden="true"
+                            className="absolute -top-2 left-1/2 -translate-x-1/2 w-px h-2 bg-primary pointer-events-none"
+                          />
+                          <span
+                            role="slider"
+                            aria-label="Resize watermark"
+                            aria-valuemin={cfg.mode === 'text' ? 4 : 5}
+                            aria-valuemax={cfg.mode === 'text' ? 5000 : 100}
+                            aria-valuenow={cfg.mode === 'text' ? cfg.fontSize : cfg.logoScale}
+                            onPointerDown={handleCornerPointerDown}
+                            onPointerMove={handleDragPointerMove}
+                            onPointerUp={handleDragPointerUp}
+                            onPointerCancel={handleDragPointerUp}
+                            className="absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-primary border-2 border-card shadow cursor-nwse-resize touch-none after:absolute after:-inset-2 after:content-['']"
+                          />
+                          {cfg.mode === 'text' ? (
+                            <span
+                              style={{
+                                color: cfg.textColor,
+                                opacity: cfg.opacityPct / 100,
+                                fontSize: `${previewFontSize}px`,
+                                lineHeight: 1,
+                                textShadow: '0 1px 4px rgba(0,0,0,0.45)',
+                              }}
+                              className="block px-1 py-0.5 font-bold font-sans pointer-events-none whitespace-nowrap"
+                            >
+                              {cfg.text}
+                            </span>
+                          ) : (
+                            <img
+                              src={logoPreviewUrl}
+                              alt="Logo overlay preview"
+                              draggable={false}
+                              style={{ opacity: cfg.opacityPct / 100 }}
+                              className="block w-full h-auto pointer-events-none"
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {isBatch && batch.items.length > 1 && (
+                      <span className="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-card/95 border border-border-subtle font-mono text-[11px] font-medium text-foreground tabular-nums">
+                        {safeBatchIdx + 1} / {batch.items.length}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-center font-mono text-[11px] text-muted-foreground tabular-nums">
+                    Drag to move, top handle rotates, corner handle resizes · X {cfg.posXPct}% · Y {cfg.posYPct}% · {cfg.rotation}°
+                  </p>
+                </div>
+              )}
+
+              {/* Batch Queue Panel (flat section) */}
+              {isBatch && (
+                <div className="pt-3 border-t border-border-subtle">
+                  <BatchImagePanel
+                    items={batch.items}
+                    results={batch.results}
+                    zipBlob={batch.zipBlob}
+                    zipFilename={batch.zipFilename}
+                    processing={batch.processing}
+                    progress={batch.progress}
+                    isStale={batch.isStale}
+                    accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+                    onAddFiles={batch.addFiles}
+                    onRemoveItem={batch.removeItem}
+                    onReorderItem={batch.reorderItem}
+                    onClearAll={handleReset}
+                  />
+                </div>
+              )}
+
+              {((!isBatch && isResultStale) || (isBatch && batch.isStale)) && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Watermark settings changed. Apply again to update the download.
+                </p>
+              )}
+
+              {activeError && (
+                <ToolErrorBanner
+                  message={activeError}
+                  onRetry={() => (isBatch ? batch.setError('') : setError(''))}
+                />
+              )}
             </div>
           </div>
-        </div>
-      )}
 
-      {((!isBatch && isResultStale) || (isBatch && batch.isStale)) && <StaleResultNotice />}
+          {hasFreshSingleResult && resultBlob && resultUrl && resultSnapshot && sourceFile && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {stripExtension(sourceFile.name)}_watermarked.{resultSnapshot.ext} · {formatBytes(resultSnapshot.size)} · {resultSnapshot.width}×{resultSnapshot.height}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label={`Download ${resultSnapshot.ext.toUpperCase()}`}>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label={`Download ${resultSnapshot.ext.toUpperCase()}`}
+                    onClick={() => {
+                      downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_watermarked.${resultSnapshot.ext}`);
+                      toast.success('Download started');
+                    }}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              <div className="flex justify-center bg-surface-sunken rounded-lg p-3">
+                <img
+                  src={resultUrl}
+                  alt="Watermarked output"
+                  className="max-h-[260px] w-auto rounded border border-border-subtle object-contain"
+                />
+              </div>
+            </div>
+          )}
 
-      {!isBatch && resultBlob && resultUrl && resultSnapshot && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
-            sizeBytes={resultSnapshot.size}
-            onReset={handleReset}
+          <ProcessingStageOverlay
+            open={busy}
+            title={isBatch ? 'Watermarking images…' : 'Applying watermark…'}
+            progress={batchProgressPct}
+            stage="process"
+            detail={
+              isBatch
+                ? `${batch.progress.done} of ${batch.progress.total} complete`
+                : 'Stamping watermark locally in your browser'
+            }
           />
-          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img src={resultUrl} alt="Watermarked preview" className="max-h-[280px] w-auto rounded border border-border" />
-          </div>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() =>
-                downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_watermarked.${resultSnapshot.ext}`)
-              }
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download {resultSnapshot.ext.toUpperCase()}
-            </Button>
-          </div>
         </div>
       )}
     </div>

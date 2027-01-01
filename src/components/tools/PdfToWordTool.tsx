@@ -1,9 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { triggerDownload } from '@/lib/utils';
-import { AlertTriangle, Download, FileText } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FilePlus2,
+  FileText,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { Checkbox } from '@/components/ui/checkbox';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { stripExtension } from '@/lib/imageUtils';
 import { loadPdfJs, renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
 import {
@@ -30,15 +48,12 @@ import {
   type WordTextSpan,
 } from '@/lib/pdfToWordUtils';
 import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
-import { PdfPageNavigator, PdfPageScopeSelector } from './PdfPreviewBar';
+import { PdfPageScopeSelector } from './PdfPreviewBar';
 import {
-  ImageFileHeader,
-  MediaDropzone,
   ProcessingStatusBar,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -208,10 +223,13 @@ const PdfToWordTool = () => {
   const [previewTab, setPreviewTab] = useState<'word' | 'pdf'>('word');
   const [wordFitPage, setWordFitPage] = useState(true);
   const [pdfThumbLoading, setPdfThumbLoading] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
 
   const pdfThumb = useObjectUrl();
   const sheetWrapRef = useRef<HTMLDivElement | null>(null);
   const sheetInnerRef = useRef<HTMLDivElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const [fitScale, setFitScale] = useState(0.62);
   const [sheetHeight, setSheetHeight] = useState(842);
   const thumbSeqRef = useRef(0);
@@ -632,19 +650,107 @@ const PdfToWordTool = () => {
   const handleDownload = () => {
     if (!job.snapshot || job.isStale) return;
     triggerDownload(job.snapshot.url, job.snapshot.filename);
+    toast.success('Download started');
   };
 
+  const hasFreshResult = Boolean(job.snapshot && !job.isStale);
+  const modifiedCount =
+    (detectHeadings ? 0 : 1) +
+    (includePageBreaks ? 0 : 1) +
+    (pageScope.mode !== 'all' ? 1 : 0);
+
+  const customizeFields = (
+    <div className="space-y-4">
+      <div className="divide-y divide-border-subtle">
+        <div className="flex items-center justify-between gap-2 py-2.5">
+          <label
+            htmlFor="pdf-word-headings"
+            className="flex items-center gap-2.5 min-h-[36px] text-sm text-foreground cursor-pointer flex-1 min-w-0"
+          >
+            <Checkbox
+              id="pdf-word-headings"
+              checked={detectHeadings}
+              disabled={job.processing}
+              onCheckedChange={(checked) => setDetectHeadings(checked === true)}
+            />
+            <span>Detect headings</span>
+          </label>
+          <HelpTooltip
+            label="About heading detection"
+            text="Promotes larger PDF lines into Word Heading 1 and Heading 2 styles automatically."
+          />
+        </div>
+        <div className="flex items-center justify-between gap-2 py-2.5">
+          <label
+            htmlFor="pdf-word-page-breaks"
+            className="flex items-center gap-2.5 min-h-[36px] text-sm text-foreground cursor-pointer flex-1 min-w-0"
+          >
+            <Checkbox
+              id="pdf-word-page-breaks"
+              checked={includePageBreaks}
+              disabled={job.processing}
+              onCheckedChange={(checked) => setIncludePageBreaks(checked === true)}
+            />
+            <span>Page breaks between pages</span>
+          </label>
+          <HelpTooltip
+            label="About Word page breaks"
+            text="Inserts a Word page break after each PDF page so sections stay on separate pages."
+          />
+        </div>
+      </div>
+
+      <PdfPageScopeSelector
+        pageCount={pages.length}
+        scope={pageScope}
+        onChange={setPageScope}
+        onClearError={() => job.setError('')}
+      />
+
+      {modifiedCount > 0 && (
+        <div className="flex justify-end pt-2 border-t border-border-subtle">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setDetectHeadings(true);
+              setIncludePageBreaks(true);
+              setPageScope(createInitialPdfPageScope(pages.length));
+            }}
+          >
+            Reset defaults
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
       {!sourceFile && !inspecting && (
         <div className="space-y-3">
-          <MediaDropzone
+          <FileDropzone
             kind="pdf"
             accept=".pdf,application/pdf"
-            title="Drop a PDF file to convert selectable text into Word (.docx)"
-            formatsLabel="PDF · Headings, tables, lists, and text extracted locally"
-            maxSizeLabel={`Up to 50 MB · Up to ${MAX_WORD_CONVERT_PAGES} pages per run`}
-            onFileSelected={handleFileSelected}
+            title="Drop a PDF to convert to Word (.docx)"
+            formatsHint="PDF · headings, tables, lists, and images"
+            limitHint={`Max 50 MB · ${MAX_WORD_CONVERT_PAGES} pages`}
+            onFiles={(files) => {
+              if (files[0]) void handleFileSelected(files[0]);
+            }}
           />
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
@@ -658,81 +764,186 @@ const PdfToWordTool = () => {
       )}
 
       {sourceFile && pages.length > 0 && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${pages.length} ${pages.length === 1 ? 'page' : 'pages'} · ${totalWords.toLocaleString()} words selected`}
-            onReset={handleReset}
-            accept=".pdf,application/pdf"
-            onFileSelected={handleFileSelected}
-          />
-
-          {hasZeroText && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>
-                No selectable text was found in this PDF (scanned images only). Try{' '}
-                <Link to="/tools/ocr" className="font-semibold underline">
-                  OCR: Image &amp; Scanned PDF to Text
-                </Link>{' '}
-                first.
-              </span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Word Output Preview / Original PDF Comparison */}
-            <div className="lg:col-span-7 border border-border rounded-md bg-secondary/40 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded border border-border bg-card p-0.5">
-                    {([
-                      { id: 'word', label: 'Word page' },
-                      { id: 'pdf', label: 'Original PDF' },
-                    ] as const).map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        aria-pressed={previewTab === t.id}
-                        onClick={() => setPreviewTab(t.id)}
-                        className={`min-h-[44px] px-3 text-xs font-mono rounded-sm transition-colors ${
-                          previewTab === t.id
-                            ? 'bg-primary text-primary-foreground font-semibold'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                  {previewTab === 'word' && (
-                    <button
-                      type="button"
-                      aria-pressed={!wordFitPage}
-                      onClick={() => setWordFitPage((v) => !v)}
-                      className="min-h-[44px] px-3 text-xs font-mono rounded border border-border bg-card text-muted-foreground hover:text-foreground"
-                    >
-                      {wordFitPage ? 'Zoom in' : 'Fit page'}
-                    </button>
-                  )}
-                </div>
-                {selectedPages.length > 0 && (
-                  <PdfPageNavigator
-                    page={safePreviewIdx + 1}
-                    pageCount={selectedPages.length}
-                    loading={previewTab === 'pdf' && pdfThumbLoading}
-                    onChangePage={(p) => setPreviewIdx(p - 1)}
-                  />
-                )}
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={job.processing || undefined}
+            aria-hidden={job.processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified flat single-row toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {selectedPages.length}/{pages.length}p · {totalWords.toLocaleString()} words
+                </p>
               </div>
 
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace PDF"
+                      disabled={job.processing}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={job.processing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((v) => !v)}
+                  controlsId="pdf-to-word-customize"
+                  modifiedCount={modifiedCount}
+                  className="ml-auto sm:ml-0"
+                />
+
+                {hasFreshResult ? (
+                  <Button
+                    type="button"
+                    onClick={handleDownload}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download DOCX
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={job.processing}
+                    disabled={job.processing || Boolean(scopeResult.error) || selectedPages.length === 0}
+                    onClick={handleExportDocx}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!job.processing && <FileText className="size-4" />}
+                    Convert to Word
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {/* Customize — Collapsible on desktop, Drawer on mobile */}
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="pdf-to-word-customize">
+                <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                  {customizeFields}
+                </div>
+              </CollapsiblePanel>
+            )}
+            {isMobile && (
+              <AppDrawer
+                open={customizeOpen}
+                onOpenChange={setCustomizeOpen}
+                title="Customize Word export"
+                description="Choose headings, page breaks, and page selection."
+              >
+                {customizeFields}
+              </AppDrawer>
+            )}
+
+            {/* Preview stage — single flat bar + sunken sheet */}
+            <div className="p-4 sm:p-5 space-y-3">
+              {hasZeroText && (
+                <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    No selectable text found (scanned images only). Try{' '}
+                    <Link to="/tools/ocr" className="font-semibold underline">
+                      OCR
+                    </Link>{' '}
+                    first.
+                  </span>
+                </p>
+              )}
+
+              <div className="flex items-center justify-between gap-2">
+                <SegmentedControl
+                  value={previewTab}
+                  onValueChange={setPreviewTab}
+                  ariaLabel="Preview mode"
+                  size="sm"
+                  options={[
+                    { value: 'word', label: 'Word' },
+                    { value: 'pdf', label: 'Original' },
+                  ]}
+                />
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {selectedPages.length > 0 && (
+                    <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums shrink-0">
+                      {safePreviewIdx + 1} / {selectedPages.length}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="relative rounded-lg bg-surface-sunken overflow-hidden">
+                {previewTab === 'word' && (
+                  <ActionTooltip label={wordFitPage ? 'Zoom in' : 'Fit page'}>
+                    <button
+                      type="button"
+                      aria-label={wordFitPage ? 'Zoom in' : 'Fit page'}
+                      aria-pressed={!wordFitPage}
+                      onClick={() => setWordFitPage((v) => !v)}
+                      className={`absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-full text-[11px] font-mono font-semibold backdrop-blur-md transition-colors cursor-pointer shadow-sm ${
+                        !wordFitPage
+                          ? 'bg-primary/90 text-primary-foreground hover:bg-primary'
+                          : 'bg-black/45 text-white hover:bg-black/65'
+                      }`}
+                    >
+                      {wordFitPage ? <ZoomIn className="size-3.5" /> : <ZoomOut className="size-3.5" />}
+                      <span>{wordFitPage ? '2×' : '1×'}</span>
+                    </button>
+                  </ActionTooltip>
+                )}
+                {selectedPages.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={(previewTab === 'pdf' && pdfThumbLoading) || safePreviewIdx <= 0}
+                    onClick={() => setPreviewIdx((i) => Math.max(0, i - 1))}
+                    aria-label="Previous page"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <ChevronLeft className="size-4 sm:size-5" />
+                  </button>
+                )}
+                {selectedPages.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={(previewTab === 'pdf' && pdfThumbLoading) || safePreviewIdx >= selectedPages.length - 1}
+                    onClick={() => setPreviewIdx((i) => Math.min(selectedPages.length - 1, i + 1))}
+                    aria-label="Next page"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <ChevronRight className="size-4 sm:size-5" />
+                  </button>
+                )}
               {previewTab === 'pdf' ? (
-                <div className="rounded border border-border bg-background min-h-[360px] max-h-[540px] flex items-center justify-center p-4 overflow-hidden">
+                <div className="min-h-[340px] max-h-[540px] flex items-center justify-center px-12 sm:px-14 py-5 overflow-hidden">
                   {pdfThumb.url ? (
                     <img
                       src={pdfThumb.url}
                       alt={`Original PDF page ${activePreviewPage?.pageNum ?? 1}`}
-                      className="max-h-[500px] w-auto object-contain rounded border border-border shadow-sm bg-white transition-opacity"
+                      className="max-h-[490px] w-auto object-contain rounded border border-border shadow-sm bg-white transition-opacity"
                       style={{ opacity: pdfThumbLoading ? 0.6 : 1 }}
                     />
                   ) : (
@@ -744,7 +955,7 @@ const PdfToWordTool = () => {
               ) : (
                 <div
                   ref={sheetWrapRef}
-                  className="rounded border border-border bg-background min-h-[360px] max-h-[580px] overflow-auto p-3 flex justify-center items-start"
+                  className="min-h-[340px] max-h-[560px] overflow-auto px-12 sm:px-14 py-4 flex justify-center items-start"
                 >
                   <div
                     style={
@@ -976,126 +1187,71 @@ const PdfToWordTool = () => {
                   </div>
                 </div>
               )}
-
-              <p className="text-[11px] font-mono text-muted-foreground">
-                {previewTab === 'word'
-                  ? `Showing editable Word page ${activePreviewPage?.pageNum ?? 1}${
-                      includePageBreaks && selectedPages.length > 1 ? ' (page break follows)' : ''
-                    }.`
-                  : `Showing original PDF page ${activePreviewPage?.pageNum ?? 1} for visual comparison.`}
-              </p>
-            </div>
-
-            {/* Conversion settings */}
-            <div className="lg:col-span-5 space-y-4">
-              <div className="divide-y divide-border border-y border-border">
-                <div className="flex items-center justify-between gap-2 py-1.5">
-                  <label
-                    htmlFor="pdf-word-headings"
-                    className="flex items-center gap-2.5 min-h-[44px] text-sm text-foreground cursor-pointer flex-1 min-w-0"
-                  >
-                    <input
-                      id="pdf-word-headings"
-                      type="checkbox"
-                      checked={detectHeadings}
-                      disabled={job.processing}
-                      onChange={(e) => setDetectHeadings(e.target.checked)}
-                      className="w-4 h-4 accent-primary"
-                    />
-                    <span>Detect headings</span>
-                  </label>
-                  <HelpTooltip
-                    label="About heading detection"
-                    text="Promotes larger PDF lines into Word Heading 1 and Heading 2 styles automatically."
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-2 py-1.5">
-                  <label
-                    htmlFor="pdf-word-page-breaks"
-                    className="flex items-center gap-2.5 min-h-[44px] text-sm text-foreground cursor-pointer flex-1 min-w-0"
-                  >
-                    <input
-                      id="pdf-word-page-breaks"
-                      type="checkbox"
-                      checked={includePageBreaks}
-                      disabled={job.processing}
-                      onChange={(e) => setIncludePageBreaks(e.target.checked)}
-                      className="w-4 h-4 accent-primary"
-                    />
-                    <span>Page breaks between pages</span>
-                  </label>
-                  <HelpTooltip
-                    label="About Word page breaks"
-                    text="Inserts a Word page break after each PDF page so sections stay on separate pages."
-                  />
-                </div>
               </div>
 
-              <div className="pt-1">
-                <PdfPageScopeSelector
-                  pageCount={pages.length}
-                  scope={pageScope}
-                  onChange={setPageScope}
-                  onClearError={() => job.setError('')}
-                />
-              </div>
-
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Converts mostly text, headings, simple tables, and lists. Multi-column magazine layouts and embedded drawings may not match the original PDF pixel-for-pixel.
-              </p>
+              {job.isStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Export settings changed. Convert again to update the download.
+                </p>
+              )}
+              {job.error && <ToolErrorBanner message={job.error} onRetry={handleExportDocx} />}
             </div>
           </div>
 
-          {job.processing && (
-            <ProcessingStatusBar
-              status={job.statusText || 'Building .docx file...'}
-              progress={job.progress}
-              onCancel={() => job.cancel()}
-            />
+          {hasFreshResult && job.snapshot && (
+            <div className="px-4 py-4 sm:px-5 space-y-2 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {job.snapshot.filename} · {formatBytes(job.snapshot.size)} · {job.snapshot.meta?.exportedPages ?? selectedPages.length}p
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label="Download DOCX">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Download DOCX"
+                    onClick={handleDownload}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              <p className="text-xs text-muted-foreground pl-10">
+                Editable in Microsoft Word, Google Docs, and LibreOffice.
+              </p>
+            </div>
           )}
 
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              disabled={job.processing || Boolean(scopeResult.error) || selectedPages.length === 0}
-              onClick={handleExportDocx}
-              className="w-full sm:w-auto min-h-[44px] font-semibold"
-            >
-              <FileText className="w-4 h-4 mr-2" />
-              {job.processing
-                ? 'Creating Word file...'
-                : `Convert ${selectedPages.length} ${selectedPages.length === 1 ? 'Page' : 'Pages'} to Word (.docx)`}
-            </Button>
-          </div>
-          {job.error && <ToolErrorBanner message={job.error} onRetry={handleExportDocx} />}
-        </div>
-      )}
-
-      {job.snapshot && job.isStale && <StaleResultNotice />}
-
-      {job.snapshot && !job.isStale && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={job.snapshot.formatLabel}
-            sizeBytes={job.snapshot.size}
-            durationLabel={`${job.snapshot.meta?.exportedPages ?? selectedPages.length} pages`}
-            onReset={handleReset}
-            resetLabel="Convert another PDF"
+          <ProcessingStageOverlay
+            open={job.processing}
+            title={job.statusText || 'Building Word file…'}
+            progress={job.progress}
+            stage="process"
+            detail={`Converting ${selectedPages.length} ${selectedPages.length === 1 ? 'page' : 'pages'}`}
+            onCancel={() => {
+              job.cancel();
+              toast.info('Conversion cancelled');
+            }}
           />
-          <p className="text-xs text-muted-foreground">
-            Ready to edit in Microsoft Word, Google Docs, or LibreOffice.
-          </p>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={handleDownload}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-2" />
-              Download DOCX
-            </Button>
-          </div>
         </div>
       )}
     </div>

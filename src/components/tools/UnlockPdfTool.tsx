@@ -1,21 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { triggerDownload } from '@/lib/utils';
-import { AlertTriangle, Download, Eye, EyeOff, Info, KeyRound, Unlock } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Eye,
+  EyeOff,
+  FilePlus2,
+  Info,
+  KeyRound,
+  RotateCcw,
+  Unlock,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { Input } from '@/components/ui/input';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { stripExtension } from '@/lib/imageUtils';
 import { assemblePdfFromJpegPages, type PdfPageImage } from '@/lib/pdfBuilder';
 import { loadPdfJs, MAX_PDF_PAGES, validatePdfFile } from '@/lib/pdfJsLoader';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
 import { PdfOutputPreview } from './PdfPreviewBar';
 import {
-  ImageFileHeader,
-  MediaDropzone,
-  ProcessingStatusBar,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -28,6 +42,9 @@ const UnlockPdfTool = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [qualityMode, setQualityMode] = useState<QualityMode>('print');
   const [checking, setChecking] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
 
   const job = useToolJob<{ pageCount: number }>();
   const { syncSettingsKey } = job;
@@ -179,178 +196,298 @@ const UnlockPdfTool = () => {
     setPassword('');
   };
 
-  return (
-    <div className="space-y-5">
-      {!sourceFile && !checking && (
-        <MediaDropzone
-          kind="pdf"
-          accept=".pdf,application/pdf"
-          title="Drop a password-protected PDF to unlock it locally"
-          formatsLabel="PDF · Decrypted locally in browser (known password required)"
-          maxSizeLabel="Max 50 MB · Password never leaves your device"
-          onFileSelected={handleFileSelected}
+  const hasFreshResult = Boolean(job.snapshot && !job.isStale);
+  const modifiedCount = qualityMode !== 'print' ? 1 : 0;
+
+  const customizeFields = (
+    <div className="space-y-3">
+      <div className="flex items-center gap-1.5">
+        <span className="text-xs font-semibold text-foreground">Output render clarity</span>
+        <HelpTooltip
+          label="About output render clarity"
+          text="2× keeps print text crisp, while 1.5× produces a smaller file. Unlocked encrypted pages save as flat images."
         />
-      )}
+      </div>
+      <SegmentedControl
+        value={qualityMode}
+        onValueChange={setQualityMode}
+        ariaLabel="Output render clarity"
+        size="sm"
+        options={[
+          { value: 'print', label: '2× High Clarity' },
+          { value: 'standard', label: '1.5× Compact' },
+        ]}
+      />
+    </div>
+  );
 
-      {checking && <ProcessingStatusBar status="Inspecting PDF encryption..." progress={null} />}
-      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+  return (
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
 
-      {sourceFile && isEncrypted !== null && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-4">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${isEncrypted ? 'Password protected' : 'Unencrypted'}`}
-            onReset={handleReset}
+      {!sourceFile && (
+        <div className="relative space-y-3">
+          <FileDropzone
+            kind="pdf"
             accept=".pdf,application/pdf"
-            onFileSelected={handleFileSelected}
+            title="Drop a locked PDF to unlock it locally"
+            formatsHint="PDF · requires known password"
+            limitHint="Max 50 MB · password stays local"
+            disabled={checking}
+            onFiles={(files) => {
+              if (files[0]) void handleFileSelected(files[0]);
+            }}
           />
-
-          {isEncrypted && (
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <label htmlFor="pdf-password" className="text-xs font-mono text-muted-foreground flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Current PDF password</span>
-                  </label>
-                  <HelpTooltip
-                    label="Why is the current password needed?"
-                    text="Your browser needs the existing password to open the file and save a new copy without the lock."
-                  />
-                </div>
-                <div className="relative">
-                  <input
-                    id="pdf-password"
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                      if (job.error) job.setError('');
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleUnlock();
-                    }}
-                    placeholder="Enter document password..."
-                    className="w-full h-11 pl-3 pr-11 text-sm font-mono bg-background border border-border rounded-md"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    onClick={() => setShowPassword((s) => !s)}
-                    className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-mono text-muted-foreground">Output render clarity</span>
-                  <HelpTooltip
-                    label="About output render clarity"
-                    text="2x keeps print text crisp, while 1.5x produces a smaller file. Unlocked pages save as images, so text cannot be selected."
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {([
-                    { id: 'print', label: 'High Clarity (2× DPI)' },
-                    { id: 'standard', label: 'Standard & Compact (1.5× DPI)' },
-                  ] as const).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={qualityMode === opt.id}
-                      onClick={() => setQualityMode(opt.id)}
-                      className={`min-h-[44px] px-3 text-xs font-mono rounded border transition-colors ${
-                        qualityMode === opt.id
-                          ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                          : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <p className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-700 dark:text-amber-300">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span>Encrypted PDFs rebuild unlocked pages as images, so text will not be selectable.</span>
-              </p>
-            </div>
-          )}
-
-          <div
-            className={`flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono text-muted-foreground ${
-              isEncrypted ? 'py-2.5 border-y border-border/70' : 'pb-3 border-b border-border/70'
-            }`}
-          >
-            <span>
-              Encryption: <strong className="text-foreground">{isEncrypted ? 'Protected' : 'None'}</strong>
-            </span>
-            <span>
-              Clarity:{' '}
-              <strong className="text-foreground">
-                {isEncrypted ? (qualityMode === 'print' ? '2× Image' : '1.5× Image') : 'Original vectors kept'}
-              </strong>
-            </span>
-            <span>
-              Text layer:{' '}
-              <strong className="text-foreground">{isEncrypted ? 'Non-selectable images' : 'Preserved'}</strong>
-            </span>
-            <span>Unlocked PDF</span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            {!isEncrypted && (
-              <p className="inline-flex items-center gap-1.5 text-xs font-mono text-muted-foreground">
-                <Info className="w-3.5 h-3.5 shrink-0 text-primary" />
-                <span>This PDF has no password lock. You can still export a clean copy.</span>
-              </p>
-            )}
-            <Button
-              type="button"
-              disabled={job.processing || (isEncrypted && !password)}
-              onClick={handleUnlock}
-              className="w-full sm:w-auto sm:ml-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Unlock className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Unlocking PDF...' : 'Unlock & Export PDF'}
-            </Button>
-          </div>
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+          <ProcessingStageOverlay
+            open={checking}
+            title="Checking PDF encryption…"
+            progress={null}
+            stage="process"
+            detail="Inspecting security dictionary locally"
+          />
         </div>
       )}
 
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel()}
-        />
-      )}
+      {sourceFile && isEncrypted !== null && (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={job.processing || undefined}
+            aria-hidden={job.processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified flat single-row toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {isEncrypted ? 'Password protected' : 'Unencrypted'}
+                </p>
+              </div>
 
-      {job.snapshot && job.isStale && <StaleResultNotice />}
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace PDF"
+                      disabled={job.processing}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={job.processing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
 
-      {job.snapshot && !job.isStale && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={job.snapshot.formatLabel}
-            sizeBytes={job.snapshot.size}
-            onReset={handleReset}
-          />
-          <PdfOutputPreview blob={job.snapshot.blob} label="Unlocked PDF preview" />
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() => job.snapshot && triggerDownload(job.snapshot.url, job.snapshot.filename)}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download Unlocked PDF
-            </Button>
+                {isEncrypted && (
+                  <CustomizeToggle
+                    open={customizeOpen}
+                    onToggle={() => setCustomizeOpen((v) => !v)}
+                    controlsId="unlock-pdf-customize"
+                    modifiedCount={modifiedCount}
+                    className="ml-auto sm:ml-0"
+                  />
+                )}
+
+                {hasFreshResult ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      if (!job.snapshot) return;
+                      triggerDownload(job.snapshot.url, job.snapshot.filename);
+                      toast.success('Download started');
+                    }}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download PDF
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={job.processing}
+                    disabled={job.processing || (isEncrypted && !password)}
+                    onClick={handleUnlock}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!job.processing && <Unlock className="size-4" />}
+                    Unlock PDF
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {isEncrypted && (
+              <>
+                {!isMobile && (
+                  <CollapsiblePanel open={customizeOpen} id="unlock-pdf-customize">
+                    <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                      {customizeFields}
+                    </div>
+                  </CollapsiblePanel>
+                )}
+                {isMobile && (
+                  <AppDrawer
+                    open={customizeOpen}
+                    onOpenChange={setCustomizeOpen}
+                    title="Customize render clarity"
+                    description="Balance sharpness and output file size."
+                  >
+                    {customizeFields}
+                  </AppDrawer>
+                )}
+              </>
+            )}
+
+            <div className="p-4 sm:p-5 space-y-4">
+              {isEncrypted ? (
+                <>
+                  <div className="space-y-1.5 max-w-md">
+                    <div className="flex items-center gap-1.5">
+                      <label
+                        htmlFor="pdf-password"
+                        className="text-xs font-semibold text-foreground inline-flex items-center gap-1.5"
+                      >
+                        <KeyRound className="size-3.5 text-muted-foreground" />
+                        Current PDF password
+                      </label>
+                      <HelpTooltip
+                        label="Why is the current password needed?"
+                        text="Your browser needs the existing password to open the file and save a new copy without the lock."
+                      />
+                    </div>
+                    <div className="relative">
+                      <Input
+                        id="pdf-password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          if (job.error) job.setError('');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleUnlock();
+                        }}
+                        placeholder="Enter document password..."
+                        className="pr-11 font-mono"
+                      />
+                      <button
+                        type="button"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        onClick={() => setShowPassword((s) => !s)}
+                        className="absolute right-0.5 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                      >
+                        {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                    <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      Encrypted PDFs rebuild unlocked pages as flat images ({qualityMode === 'print' ? '2× DPI' : '1.5× DPI'}), so text will not be selectable.
+                    </span>
+                  </p>
+                </>
+              ) : (
+                <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Info className="size-3.5 shrink-0 text-primary" />
+                  <span>This PDF has no password lock. You can still export a clean copy with original vectors intact.</span>
+                </p>
+              )}
+
+              {job.isStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Settings changed. Unlock again to update the download.
+                </p>
+              )}
+              {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+            </div>
           </div>
+
+          {hasFreshResult && job.snapshot && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {job.snapshot.filename} · {formatBytes(job.snapshot.size)}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label="Download unlocked PDF">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Download unlocked PDF"
+                    onClick={() => {
+                      if (!job.snapshot) return;
+                      triggerDownload(job.snapshot.url, job.snapshot.filename);
+                      toast.success('Download started');
+                    }}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              <PdfOutputPreview blob={job.snapshot.blob} label="Unlocked PDF preview" />
+            </div>
+          )}
+
+          <ProcessingStageOverlay
+            open={job.processing}
+            title={job.statusText || 'Unlocking PDF…'}
+            progress={job.progress}
+            stage="process"
+            detail={isEncrypted ? 'Decrypting and rebuilding pages locally' : 'Saving clean copy'}
+            onCancel={() => {
+              job.cancel();
+              toast.info('Unlock cancelled');
+            }}
+          />
         </div>
       )}
     </div>

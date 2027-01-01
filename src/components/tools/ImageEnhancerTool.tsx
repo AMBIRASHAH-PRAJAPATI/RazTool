@@ -1,8 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowRight, ChevronDown, Download, Sparkles } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FilePlus2,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { SliderField } from '@/components/ui/slider';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import {
   MAX_PREVIEW_SIDE,
   renderEnhancedImage,
@@ -13,15 +26,11 @@ import {
   stripExtension,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import { ImageCompareStage } from './ImageCompareStage';
 import {
-  EstimatePanel,
-  ImageFileHeader,
-  MediaDropzone,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -106,9 +115,11 @@ const ImageEnhancerTool = () => {
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
   const [quality, setQuality] = useState(0.92);
   const [comparePct, setComparePct] = useState(50);
-  const [controlsOpen, setControlsOpen] = useState(true);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const isMobile = useIsMobile();
 
   const settingsKey = sourceFile
     ? `${sourceFile.name}:${sourceFile.size}:${settings.smoothness}:${settings.smoothSkinOnly}:${settings.clarity}:${settings.sharpen}:${settings.autoContrast}:${settings.exposure}:${settings.vibrance}:${settings.denoise}:${outputMime}:${outputMime === 'image/png' ? 'lossless' : quality.toFixed(2)}`
@@ -182,279 +193,330 @@ const ImageEnhancerTool = () => {
       settingsKey
     );
 
-  const activePresetLabel =
-    preset === 'custom' ? 'Custom' : (PRESETS.find((p) => p.id === preset)?.label ?? 'Original Color');
   const outputLabel = outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG';
+  const hasFreshResult = Boolean(resultBlob && resultUrl && resultSnapshot && !isResultStale);
+  const modifiedCount =
+    (preset !== 'original' ? 1 : 0) +
+    (!settings.smoothSkinOnly ? 1 : 0) +
+    (outputMime !== 'image/png' ? 1 : 0);
+
+  const presetButtons = (
+    <div className="flex flex-wrap gap-1.5">
+      {PRESETS.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          aria-pressed={preset === item.id}
+          onClick={() => handlePreset(item.id)}
+          className={`min-h-[38px] px-3 text-xs font-medium rounded-md border transition-colors ${
+            preset === item.id
+              ? 'border-primary bg-primary-soft text-primary-ink'
+              : 'border-border-control bg-card text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const customizeFields = (
+    <div className="space-y-4">
+      {isMobile && (
+        <div className="space-y-1.5 pb-3 border-b border-border-subtle">
+          <span className="text-xs font-semibold text-foreground block">Presets</span>
+          {presetButtons}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <span>Smoothing area</span>
+          <HelpTooltip
+            label="Skin vs Full smoothing"
+            text="Skin mode softens spots on skin tones while keeping hair, eyes, and clothes sharp. Switch to Full to smooth the entire photo."
+          />
+        </div>
+        <SegmentedControl
+          value={settings.smoothSkinOnly ? 'skin' : 'full'}
+          onValueChange={(v) => setSettings((prev) => ({ ...prev, smoothSkinOnly: v === 'skin' }))}
+          ariaLabel="Smoothing area"
+          size="sm"
+          options={[
+            { value: 'skin', label: 'Skin only' },
+            { value: 'full', label: 'Full image' },
+          ]}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <SliderField
+          label="Skin smoothness"
+          value={settings.smoothness}
+          unit="%"
+          min={0}
+          max={100}
+          onValueChange={(v) => updateSlider('smoothness', v)}
+        />
+        {[
+          { key: 'clarity' as const, label: 'Clarity', min: 0, max: 100, val: settings.clarity },
+          { key: 'sharpen' as const, label: 'Sharpen', min: 0, max: 100, val: settings.sharpen },
+          { key: 'autoContrast' as const, label: 'Auto contrast', min: 0, max: 100, val: settings.autoContrast },
+          { key: 'exposure' as const, label: 'Exposure', min: -30, max: 30, val: settings.exposure },
+          { key: 'vibrance' as const, label: 'Vibrance', min: -40, max: 60, val: settings.vibrance },
+          { key: 'denoise' as const, label: 'Noise reduction', min: 0, max: 100, val: settings.denoise },
+        ].map((item) => (
+          <SliderField
+            key={item.key}
+            label={item.label}
+            value={item.val}
+            formatValue={(v) => `${v > 0 && (item.key === 'exposure' || item.key === 'vibrance') ? '+' : ''}${v}%`}
+            min={item.min}
+            max={item.max}
+            onValueChange={(v) => updateSlider(item.key, v)}
+          />
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-border-subtle">
+        <div className="flex flex-wrap items-center gap-4">
+          <SegmentedControl
+            value={outputMime}
+            onValueChange={setOutputMime}
+            ariaLabel="Output format"
+            size="sm"
+            options={[
+              { value: 'image/png', label: 'PNG' },
+              { value: 'image/jpeg', label: 'JPG' },
+              { value: 'image/webp', label: 'WEBP' },
+            ]}
+          />
+          {outputMime !== 'image/png' && (
+            <div className="min-w-[160px]">
+              <SliderField
+                label="Quality"
+                value={Math.round(quality * 100)}
+                unit="%"
+                min={60}
+                max={100}
+                step={2}
+                onValueChange={(v) => setQuality(v / 100)}
+              />
+            </div>
+          )}
+        </div>
+        {modifiedCount > 0 && (
+          <Button type="button" variant="ghost" size="sm" onClick={handleResetSettings}>
+            Reset defaults
+          </Button>
+        )}
+      </div>
+    </div>
+  );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
       {!sourceFile && (
-        <MediaDropzone
-          kind="image"
-          accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-          title="Drop a photo to smooth skin, boost clarity, or balance tone"
-          formatsLabel="PNG, JPG, WebP, GIF, BMP"
-          maxSizeLabel="Recommended max: 50 MB"
-          onFileSelected={handleFileSelected}
-        />
-      )}
-
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
-
-      {sourceFile && previewUrl && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-4">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
-            onReset={handleReset}
-            onResetSettings={handleResetSettings}
+        <div className="space-y-3">
+          <FileDropzone
+            kind="image"
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-            onFileSelected={handleFileSelected}
+            title="Drop a photo to enhance clarity & tone"
+            formatsHint="PNG, JPG, WebP, GIF, BMP"
+            limitHint="Max 50 MB"
+            onFiles={(files) => {
+              if (files[0]) void handleFileSelected(files[0]);
+            }}
           />
-
-          <ImageCompareStage
-            beforeUrl={previewUrl}
-            canvasRef={previewCanvasRef}
-            beforeLabel="Original"
-            afterLabel="Enhanced"
-            caption="Drag divider to compare Original vs Enhanced (use 2× Inspect for fine detail)"
-            comparePct={comparePct}
-            onComparePctChange={setComparePct}
-          />
-
-          {/* Presets & Sliders Accordion */}
-          <div className="rounded-md border border-border bg-background/60 overflow-hidden">
-            <button
-              type="button"
-              aria-expanded={controlsOpen}
-              onClick={() => setControlsOpen((o) => !o)}
-              className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-secondary/40 transition-colors cursor-pointer"
-            >
-              <span className="flex flex-wrap items-center gap-2 text-xs font-mono min-w-0">
-                <span className="text-muted-foreground">Preset</span>
-                <span className="px-2 py-0.5 rounded bg-accent text-accent-foreground border border-foreground/15 font-semibold shrink-0">
-                  {activePresetLabel}
-                </span>
-                <span className="text-[11px] text-muted-foreground truncate">
-                  Skin {settings.smoothness}% · Clarity {settings.clarity}% · Sharpen {settings.sharpen}%
-                </span>
-              </span>
-              <ChevronDown
-                className={`w-4 h-4 text-muted-foreground shrink-0 transition-transform ${
-                  controlsOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {controlsOpen && (
-              <div className="p-3 space-y-3 border-t border-border">
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                  {PRESETS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-pressed={preset === item.id}
-                      onClick={() => handlePreset(item.id)}
-                      className={`min-h-[48px] px-3 py-2 text-left rounded-md border transition-colors ${
-                        preset === item.id
-                          ? 'bg-primary text-primary-foreground border-foreground/20'
-                          : 'bg-background text-foreground border-border hover:border-foreground/40'
-                      }`}
-                    >
-                      <div className="text-xs font-mono font-semibold">{item.label}</div>
-                      <div
-                        className={`text-[11px] ${
-                          preset === item.id ? 'text-primary-foreground/80' : 'text-muted-foreground'
-                        }`}
-                      >
-                        {item.hint}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  <div className="p-3 rounded-md bg-background border border-border space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                      <span className="text-muted-foreground inline-flex items-center gap-1">
-                        <span>Skin Smoothness</span>
-                        <HelpTooltip
-                          label="Skin vs Full smoothing"
-                          text="Skin mode softens spots on skin tones while keeping hair, eyes, and clothes sharp. Switch to Full to smooth the entire photo."
-                        />
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <div className="inline-flex rounded border border-border bg-card p-0.5">
-                          {[
-                            { id: true, label: 'Skin' },
-                            { id: false, label: 'Full' },
-                          ].map((opt) => (
-                            <button
-                              key={String(opt.id)}
-                              type="button"
-                              aria-pressed={settings.smoothSkinOnly === opt.id}
-                              onClick={() => setSettings((prev) => ({ ...prev, smoothSkinOnly: opt.id }))}
-                              className={`px-1.5 py-0.5 text-[10px] font-mono rounded-sm transition-colors ${
-                                settings.smoothSkinOnly === opt.id
-                                  ? 'bg-accent text-accent-foreground font-semibold'
-                                  : 'text-muted-foreground hover:text-foreground'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                        <span className="font-semibold text-foreground">{settings.smoothness}%</span>
-                      </div>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={settings.smoothness}
-                      aria-label="Skin Smoothness"
-                      onChange={(e) => updateSlider('smoothness', parseInt(e.target.value, 10))}
-                      className="w-full accent-lime-600 cursor-pointer"
-                    />
-                  </div>
-
-                  {[
-                    { key: 'clarity' as const, label: 'HD Clarity', min: 0, max: 100, unit: '%', val: settings.clarity },
-                    { key: 'sharpen' as const, label: 'Sharpen', min: 0, max: 100, unit: '%', val: settings.sharpen },
-                    { key: 'autoContrast' as const, label: 'Auto Contrast', min: 0, max: 100, unit: '%', val: settings.autoContrast },
-                    { key: 'exposure' as const, label: 'Exposure', min: -30, max: 30, unit: '%', val: settings.exposure },
-                    { key: 'vibrance' as const, label: 'Vibrance', min: -40, max: 60, unit: '%', val: settings.vibrance },
-                    { key: 'denoise' as const, label: 'Noise Reduction', min: 0, max: 100, unit: '%', val: settings.denoise },
-                  ].map((item) => (
-                    <div key={item.key} className="p-3 rounded-md bg-background border border-border space-y-1.5">
-                      <div className="flex justify-between text-xs font-mono">
-                        <span className="text-muted-foreground">{item.label}</span>
-                        <span className="font-semibold text-foreground">
-                          {item.val > 0 && (item.key === 'exposure' || item.key === 'vibrance') ? '+' : ''}
-                          {item.val}
-                          {item.unit}
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={item.min}
-                        max={item.max}
-                        value={item.val}
-                        aria-label={item.label}
-                        onChange={(e) => updateSlider(item.key, parseInt(e.target.value, 10))}
-                        className="w-full accent-lime-600 cursor-pointer"
-                      />
-                    </div>
-                  ))}
-                </div>
-
-                <EstimatePanel
-                  items={[
-                    { label: 'Format', value: outputLabel },
-                    { label: 'Dimensions', value: dims.w > 0 ? `${dims.w}×${dims.h}` : '-' },
-                    { label: 'Clarity / Sharp', value: `${settings.clarity}% / ${settings.sharpen}%` },
-                    {
-                      label: 'Skin Smooth',
-                      value: `${settings.smoothness}% (${settings.smoothSkinOnly ? 'Skin only' : 'Full'})`,
-                    },
-                  ]}
-                />
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-2 text-[11px] font-mono text-muted-foreground">
-            <Link
-              to="/tools/image-upscaler"
-              className="inline-flex items-center gap-1 text-foreground font-semibold hover:underline"
-            >
-              <span>Need 1.5×–4× resolution upscale? Image Upscaler</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2 border-t border-border">
-            <div className="flex flex-wrap items-end gap-4">
-              <div className="space-y-1.5">
-                <span className="text-xs font-mono text-muted-foreground block">Output format</span>
-                <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
-                  {([
-                    { id: 'image/png', label: 'PNG' },
-                    { id: 'image/jpeg', label: 'JPG' },
-                    { id: 'image/webp', label: 'WEBP' },
-                  ] as const).map((fmt) => (
-                    <button
-                      key={fmt.id}
-                      type="button"
-                      aria-pressed={outputMime === fmt.id}
-                      onClick={() => setOutputMime(fmt.id)}
-                      className={`min-h-[40px] px-3 text-xs font-mono rounded-sm transition-colors ${
-                        outputMime === fmt.id
-                          ? 'bg-primary text-primary-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {fmt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {outputMime !== 'image/png' && (
-                <div className="space-y-1 min-w-[140px]">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">Quality</span>
-                    <span className="font-semibold text-foreground">{Math.round(quality * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.6}
-                    max={1}
-                    step={0.02}
-                    value={quality}
-                    aria-label="Export quality"
-                    onChange={(e) => setQuality(parseFloat(e.target.value))}
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-              )}
-            </div>
-
-            <Button
-              type="button"
-              disabled={isProcessing}
-              onClick={handleEnhance}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Sparkles className="w-4 h-4 mr-1.5" />
-              {isProcessing ? 'Enhancing...' : 'Enhance & Export'}
-            </Button>
-          </div>
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
       )}
 
-      {isResultStale && <StaleResultNotice />}
+      {sourceFile && previewUrl && (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={isProcessing || undefined}
+            aria-hidden={isProcessing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {dims.w}×{dims.h} · {outputLabel}
+                </p>
+              </div>
 
-      {resultBlob && resultUrl && resultSnapshot && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
-            sizeBytes={resultSnapshot.size}
-            onReset={handleReset}
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace image">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace image"
+                      disabled={isProcessing}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={isProcessing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((v) => !v)}
+                  controlsId="img-enhance-customize"
+                  modifiedCount={modifiedCount}
+                  className="ml-auto sm:ml-0"
+                />
+
+                {hasFreshResult && resultBlob && resultSnapshot ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_enhanced.${resultSnapshot.ext}`);
+                      toast.success('Download started');
+                    }}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download {resultSnapshot.ext.toUpperCase()}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={isProcessing}
+                    disabled={isProcessing}
+                    onClick={handleEnhance}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!isProcessing && <Sparkles className="size-4" />}
+                    Enhance photo
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="img-enhance-customize">
+                <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                  {customizeFields}
+                </div>
+              </CollapsiblePanel>
+            )}
+            {isMobile && (
+              <AppDrawer
+                open={customizeOpen}
+                onOpenChange={setCustomizeOpen}
+                title="Customize enhancement"
+                description="Fine-tune skin smoothing, tone sliders, and format."
+              >
+                {customizeFields}
+              </AppDrawer>
+            )}
+
+            <div className="p-4 sm:p-5 space-y-4">
+              {!isMobile && presetButtons}
+
+              <ImageCompareStage
+                beforeUrl={previewUrl}
+                canvasRef={previewCanvasRef}
+                beforeLabel="Original"
+                afterLabel="Enhanced"
+                caption="Drag divider to compare Original vs Enhanced"
+                comparePct={comparePct}
+                onComparePctChange={setComparePct}
+              />
+
+              {isResultStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Enhancement settings changed. Enhance again to update the download.
+                </p>
+              )}
+              {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+            </div>
+          </div>
+
+          {hasFreshResult && resultBlob && resultUrl && resultSnapshot && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {stripExtension(sourceFile.name)}_enhanced.{resultSnapshot.ext} · {formatBytes(resultSnapshot.size)} · {resultSnapshot.width}×{resultSnapshot.height}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label={`Download ${resultSnapshot.ext.toUpperCase()}`}>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label={`Download ${resultSnapshot.ext.toUpperCase()}`}
+                    onClick={() => {
+                      downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_enhanced.${resultSnapshot.ext}`);
+                      toast.success('Download started');
+                    }}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              <div className="flex justify-center bg-surface-sunken rounded-lg p-3">
+                <img src={resultUrl} alt="Enhanced output preview" className="max-h-[280px] w-auto rounded border border-border-subtle object-contain" />
+              </div>
+            </div>
+          )}
+
+          <ProcessingStageOverlay
+            open={isProcessing}
+            title="Enhancing photo…"
+            progress={null}
+            stage="process"
+            detail="Balancing tone, clarity, and edge sharpness locally"
           />
-          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img src={resultUrl} alt="Enhanced output preview" className="max-h-[320px] w-auto rounded border border-border" />
-          </div>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_enhanced.${resultSnapshot.ext}`)}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download {resultSnapshot.ext.toUpperCase()}
-            </Button>
-          </div>
         </div>
       )}
     </div>

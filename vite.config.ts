@@ -12,6 +12,9 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'],
   },
+  ssr: {
+    noExternal: ['@atlaskit/pragmatic-drag-and-drop'],
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

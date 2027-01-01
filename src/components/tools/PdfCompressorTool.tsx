@@ -1,7 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FilePlus2,
+  Minimize2,
+  RotateCcw,
+} from 'lucide-react';
 import { triggerDownload } from '@/lib/utils';
-import { Download, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { SliderField } from '@/components/ui/slider';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay, type ProcessingStage } from '@/components/ui/processing-overlay';
+import { ActionTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { assemblePdfFromJpegPages, type PdfPageImage } from '@/lib/pdfBuilder';
 import {
   MAX_PDF_PAGES,
@@ -9,28 +26,26 @@ import {
   validatePdfFile,
 } from '@/lib/pdfJsLoader';
 import { computePerPageBudgetBytes, findBlobUnderTargetBytes } from '@/lib/targetSizeSearch';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
 import { PdfOutputPreview } from './PdfPreviewBar';
-import {
-  EstimatePanel,
-  ImageFileHeader,
-  MediaDropzone,
-  ProcessingStatusBar,
-  StaleResultNotice,
-  ToolErrorBanner,
-  ToolResultHeader,
-  WarningBanner,
-  formatBytes,
-} from './ToolWorkspaceShell';
+import { ToolErrorBanner, formatBytes } from './ToolWorkspaceShell';
 
 const MAX_PAGE_WIDTH_OPTIONS = [
-  { label: 'Crisp (1800 px)', value: 1800 },
-  { label: 'Standard (1400 px)', value: 1400 },
-  { label: 'Compact (1000 px)', value: 1000 },
-  { label: 'Light (800 px)', value: 800 },
+  { value: '1800', label: '1800 px' },
+  { value: '1400', label: '1400 px' },
+  { value: '1000', label: '1000 px' },
+  { value: '800', label: '800 px' },
 ];
 
 const TARGET_KB_PRESETS = [200, 500, 1000, 2000];
+
+const DEFAULT_QUALITY = 0.75;
+const DEFAULT_MAX_WIDTH = 1400;
+
+function plural(n: number, singular: string, pluralWord = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : pluralWord}`;
+}
 
 const PdfCompressorTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
@@ -39,14 +54,22 @@ const PdfCompressorTool = () => {
   const [inspecting, setInspecting] = useState(false);
 
   const [compressMode, setCompressMode] = useState<'quality' | 'target'>('quality');
-  const [quality, setQuality] = useState(0.75);
+  const [quality, setQuality] = useState(DEFAULT_QUALITY);
   const [targetKb, setTargetKb] = useState(500);
   const [targetKbDraft, setTargetKbDraft] = useState('500');
-  const [maxPageWidth, setMaxPageWidth] = useState(1400);
+  const [maxPageWidth, setMaxPageWidth] = useState(DEFAULT_MAX_WIDTH);
 
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const [processingStage, setProcessingStage] = useState<ProcessingStage>('engine');
+
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const compressBtnRef = useRef<HTMLButtonElement | null>(null);
+  const downloadBtnRef = useRef<HTMLButtonElement | null>(null);
   const cancelledRef = useRef(false);
   const loadSeqRef = useRef(0);
   const job = useToolJob<{ pageCount: number; targetBytes?: number }>();
+  const { syncSettingsKey } = job;
 
   useEffect(() => {
     return () => {
@@ -61,13 +84,26 @@ const PdfCompressorTool = () => {
     : '';
 
   useEffect(() => {
-    job.syncSettingsKey(settingsKey);
-  }, [job.syncSettingsKey, settingsKey]);
+    syncSettingsKey(settingsKey);
+  }, [syncSettingsKey, settingsKey]);
+
+  const modifiedCustomCount = useMemo(() => {
+    let n = 0;
+    if (compressMode !== 'quality') n += 1;
+    else if (Math.abs(quality - DEFAULT_QUALITY) > 0.001) n += 1;
+    if (maxPageWidth !== DEFAULT_MAX_WIDTH) n += 1;
+    return n;
+  }, [compressMode, quality, maxPageWidth]);
+
+  const busy = job.processing || inspecting;
+  const hasFreshResult = Boolean(job.snapshot && !job.isStale);
 
   const handleFileSelected = async (file: File) => {
     const err = validatePdfFile(file);
     if (err) {
-      job.setError(`"${file.name}": ${err}`);
+      const msg = `"${file.name}": ${err}`;
+      job.setError(msg);
+      toast.error(msg, { id: 'compress-error' });
       return;
     }
 
@@ -75,7 +111,7 @@ const PdfCompressorTool = () => {
     job.setError('');
     setInspecting(true);
 
-    let loadingTask: { promise: Promise<any>; destroy: () => Promise<void> } | null = null;
+    let loadingTask: { promise: Promise<PDFDocumentProxy>; destroy: () => Promise<void> } | null = null;
     try {
       const data = new Uint8Array(await file.arrayBuffer());
       const pdfjs = await loadPdfJs();
@@ -83,16 +119,15 @@ const PdfCompressorTool = () => {
       const doc = await loadingTask.promise;
       if (loadSeqRef.current !== mySeq) return;
       if (doc.numPages > MAX_PDF_PAGES) {
-        job.setError(
-          `"${file.name}": PDF has ${doc.numPages} pages (max ${MAX_PDF_PAGES} pages supported in browser memory).`
-        );
+        const msg = `"${file.name}": PDF has ${doc.numPages} pages (max ${MAX_PDF_PAGES} pages supported).`;
+        job.setError(msg);
+        toast.error(msg, { id: 'compress-error' });
         return;
       }
 
-      // Render page 1 preview thumbnail before replacing active workspace
       const firstPage = await doc.getPage(1);
       const rawVp = firstPage.getViewport({ scale: 1 });
-      const thumbScale = Math.min(1, 520 / Math.max(rawVp.width, rawVp.height));
+      const thumbScale = Math.min(1, 560 / Math.max(rawVp.width, rawVp.height));
       const vp = firstPage.getViewport({ scale: thumbScale });
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(vp.width));
@@ -105,21 +140,23 @@ const PdfCompressorTool = () => {
       firstPage.cleanup();
 
       const thumbBlob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob(resolve, 'image/jpeg', 0.8)
+        canvas.toBlob(resolve, 'image/jpeg', 0.82)
       );
       if (loadSeqRef.current !== mySeq) return;
 
       job.clearResult();
+      toast.dismiss('compress-error');
       setSourceFile(file);
       setPageCount(doc.numPages);
       setPreviewThumbUrl(thumbBlob ? URL.createObjectURL(thumbBlob) : '');
     } catch (err) {
       if (loadSeqRef.current === mySeq) {
-        job.setError(
+        const msg =
           err instanceof Error
-            ? `"${file.name}": Could not read PDF (${err.message}). Encrypted or password-protected PDFs are not supported.`
-            : `"${file.name}": Failed to load PDF.`
-        );
+            ? `"${file.name}": Could not read PDF (${err.message}). Encrypted PDFs are not supported.`
+            : `"${file.name}": Failed to load PDF.`;
+        job.setError(msg);
+        toast.error(msg, { id: 'compress-error' });
       }
     } finally {
       await loadingTask?.destroy();
@@ -143,17 +180,19 @@ const PdfCompressorTool = () => {
   const handleCompress = async () => {
     if (!sourceFile) return;
     cancelledRef.current = false;
+    setProcessingStage('engine');
     const base = sourceFile.name.replace(/\.[^.]+$/, '');
     const targetBytes = compressMode === 'target' ? targetKb * 1024 : undefined;
 
-    await job.runJob({
+    const snap = await job.runJob({
       settingsKey,
       ext: 'pdf',
-      formatLabel: `PDF · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`,
+      formatLabel: `PDF · ${plural(pageCount, 'page')}`,
       filename: `${base}_compressed.pdf`,
       verifyKind: 'pdf',
       meta: { pageCount, targetBytes },
       execute: async ({ setStatus, setProgress }) => {
+        setStatus('Loading PDF engine…');
         const data = new Uint8Array(await sourceFile.arrayBuffer());
         const pdfjs = await loadPdfJs();
         const loadingTask = pdfjs.getDocument({ data });
@@ -161,11 +200,12 @@ const PdfCompressorTool = () => {
         let spentImageBytes = 0;
 
         try {
+          setProcessingStage('process');
           const doc = await loadingTask.promise;
           const total = doc.numPages;
           for (let i = 1; i <= total; i++) {
-            if (cancelledRef.current) throw new Error('Job cancelled.');
-            setStatus(`Compressing page ${i} of ${total} locally...`);
+            if (cancelledRef.current) throw new Error('Processing cancelled.');
+            setStatus(`Compressing page ${i} of ${total}…`);
 
             const page = await doc.getPage(i);
             const baseVp = page.getViewport({ scale: 1 });
@@ -209,30 +249,39 @@ const PdfCompressorTool = () => {
               boxWidthPt: baseVp.width,
               boxHeightPt: baseVp.height,
             });
-            setProgress(Math.round((i / total) * 100));
+            setProgress(Math.round((i / total) * 90));
           }
         } finally {
           await loadingTask.destroy();
         }
 
-        setStatus('Assembling compressed PDF...');
-        return assemblePdfFromJpegPages(encodedPages, 'fit');
+        setProcessingStage('verify');
+        setStatus('Assembling compressed PDF…');
+        const outBlob = await assemblePdfFromJpegPages(encodedPages, 'fit');
+        setProgress(100);
+        return outBlob;
       },
     });
+
+    if (snap) {
+      toast.success('Compressed PDF ready');
+    }
   };
 
   const handleResetSettings = () => {
     setCompressMode('quality');
-    setQuality(0.75);
+    setQuality(DEFAULT_QUALITY);
     setTargetKb(500);
     setTargetKbDraft('500');
-    setMaxPageWidth(1400);
+    setMaxPageWidth(DEFAULT_MAX_WIDTH);
+    toast.info('Reset options to defaults');
   };
 
   const handleReset = () => {
     cancelledRef.current = true;
     job.clearResult();
     job.setError('');
+    toast.dismiss('compress-error');
     setSourceFile(null);
     setPageCount(0);
     setPreviewThumbUrl('');
@@ -241,6 +290,7 @@ const PdfCompressorTool = () => {
   const handleDownload = () => {
     if (!job.snapshot || job.isStale) return;
     triggerDownload(job.snapshot.url, job.snapshot.filename);
+    toast.success('Download started');
   };
 
   const snapshotTarget = job.snapshot?.meta?.targetBytes;
@@ -251,252 +301,361 @@ const PdfCompressorTool = () => {
       ? Math.round(((sourceFile.size - job.snapshot.size) / sourceFile.size) * 100)
       : 0;
 
-  return (
-    <div className="space-y-5">
-      {!sourceFile && (
-        <MediaDropzone
-          kind="pdf"
-          accept="application/pdf,.pdf"
-          title={inspecting ? 'Reading PDF pages locally...' : 'Drop a PDF file to compress by quality or target KB'}
-          formatsLabel="PDF"
-          maxSizeLabel={`Max 50 MB · up to ${MAX_PDF_PAGES} pages`}
-          disabled={inspecting || job.processing}
-          onFileSelected={handleFileSelected}
-        />
-      )}
+  const lastOutcome: 'success' | 'cancelled' | 'error' | null =
+    job.snapshot && !job.isStale
+      ? 'success'
+      : job.error === 'Processing cancelled.'
+        ? 'cancelled'
+        : job.error
+          ? 'error'
+          : null;
 
-      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+  const modeSummary =
+    compressMode === 'target' ? `≤ ${targetKb} KB` : `${Math.round(quality * 100)}%`;
 
-      {sourceFile && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`}
-            onReset={handleReset}
-            onResetSettings={handleResetSettings}
-            accept="application/pdf,.pdf"
-            onFileSelected={handleFileSelected}
-          />
+  const customizeContent = (
+    <div className="space-y-4">
+      <div className="grid gap-5 md:grid-cols-2">
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <span className="text-xs font-semibold text-foreground block">Compression mode</span>
+            <SegmentedControl
+              value={compressMode}
+              onValueChange={setCompressMode}
+              ariaLabel="Compression mode"
+              size="sm"
+              options={[
+                { value: 'quality', label: 'Quality (%)' },
+                { value: 'target', label: 'Target size (KB)' },
+              ]}
+            />
+          </div>
 
-          {previewThumbUrl && (
-            <div className="flex flex-col items-center gap-1.5 bg-secondary/40 rounded-md p-3">
-              <img
-                src={previewThumbUrl}
-                alt="PDF page 1 preview"
-                className="max-h-[240px] w-auto rounded border border-border shadow-xs"
-              />
-              <span className="text-[11px] font-mono text-muted-foreground">
-                Page 1 of {pageCount}
-              </span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-md bg-background border border-border space-y-3">
-              <div className="grid grid-cols-2 gap-1 rounded border border-border bg-card p-1">
-                {[
-                  { id: 'quality' as const, label: 'Quality (%)' },
-                  { id: 'target' as const, label: 'Target Size (KB)' },
-                ].map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    aria-pressed={compressMode === m.id}
-                    disabled={job.processing}
-                    onClick={() => setCompressMode(m.id)}
-                    className={`min-h-[36px] text-xs font-mono rounded-sm transition-colors ${
-                      compressMode === m.id
-                        ? 'bg-primary text-primary-foreground font-semibold'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-
-              {compressMode === 'quality' ? (
-                <div className="space-y-2">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">JPEG quality</span>
-                    <span className="font-semibold text-foreground">{Math.round(quality * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.3}
-                    max={0.92}
-                    step={0.04}
-                    disabled={job.processing}
-                    value={quality}
-                    onChange={(e) => setQuality(parseFloat(e.target.value))}
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Lower quality shrinks scanned PDFs and image-heavy pages sharply.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {TARGET_KB_PRESETS.map((kb) => (
-                      <button
-                        key={kb}
-                        type="button"
-                        aria-pressed={targetKb === kb}
-                        disabled={job.processing}
-                        onClick={() => {
-                          setTargetKb(kb);
-                          setTargetKbDraft(String(kb));
-                        }}
-                        className={`min-h-[36px] text-xs font-mono rounded border transition-colors ${
-                          targetKb === kb
-                            ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                            : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                        }`}
-                      >
-                        {kb >= 1000 ? `${kb / 1000} MB` : `${kb} KB`}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <label htmlFor="pdf-compress-target-kb" className="text-xs font-mono text-muted-foreground shrink-0">
-                      Max KB:
-                    </label>
-                    <input
-                      id="pdf-compress-target-kb"
-                      type="number"
-                      inputMode="numeric"
-                      min={50}
-                      max={20480}
-                      disabled={job.processing}
-                      value={targetKbDraft}
-                      onChange={(e) => setTargetKbDraft(e.target.value)}
-                      onBlur={(e) => commitTargetKb(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          commitTargetKb(e.currentTarget.value);
-                        }
+          {compressMode === 'quality' ? (
+            <SliderField
+              id="pdf-compress-quality"
+              label="JPEG quality"
+              min={30}
+              max={92}
+              step={4}
+              value={Math.round(quality * 100)}
+              unit="%"
+              disabled={busy}
+              onValueChange={(pct) => setQuality(pct / 100)}
+              hint="Lower quality shrinks scanned PDFs and image-heavy pages sharply."
+            />
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                {TARGET_KB_PRESETS.map((kb) => {
+                  const active = targetKb === kb;
+                  return (
+                    <button
+                      key={kb}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={busy}
+                      onClick={() => {
+                        setTargetKb(kb);
+                        setTargetKbDraft(String(kb));
                       }}
-                      className="w-full h-10 px-3 text-xs font-mono bg-card border border-border rounded-md"
-                    />
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Auto-fits per-page compression so the output PDF targets ≤ {targetKb} KB.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="p-4 rounded-md bg-background border border-border space-y-2">
-              <span className="text-xs font-mono text-muted-foreground block">
-                Page resolution limit
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {MAX_PAGE_WIDTH_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    aria-pressed={maxPageWidth === opt.value}
-                    disabled={job.processing}
-                    onClick={() => setMaxPageWidth(opt.value)}
-                    className={`min-h-[40px] px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
-                      maxPageWidth === opt.value
-                        ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                        : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+                      className={`min-h-[36px] px-2.5 font-mono text-xs tabular-nums rounded-md border transition-colors ${
+                        active
+                          ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                          : 'bg-card text-foreground border-border-control/60 hover:border-border-strong'
+                      }`}
+                    >
+                      {kb >= 1000 ? `${kb / 1000} MB` : `${kb} KB`}
+                    </button>
+                  );
+                })}
               </div>
-              <p className="text-[11px] text-muted-foreground pt-1">
-                Lower pixel width helps multi-page PDFs meet tight portal upload caps (e.g. 200 KB–500 KB).
+              <div className="flex items-center gap-2">
+                <label htmlFor="pdf-compress-target-kb" className="text-xs font-medium text-muted-foreground shrink-0">
+                  Max KB
+                </label>
+                <Input
+                  id="pdf-compress-target-kb"
+                  type="number"
+                  inputMode="numeric"
+                  min={50}
+                  max={20480}
+                  disabled={busy}
+                  value={targetKbDraft}
+                  onChange={(e) => setTargetKbDraft(e.target.value)}
+                  onBlur={(e) => commitTargetKb(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitTargetKb(e.currentTarget.value);
+                    }
+                  }}
+                  className="font-mono text-xs tabular-nums"
+                />
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Auto-fits per-page compression to target ≤ {targetKb} KB.
               </p>
             </div>
-          </div>
+          )}
+        </div>
 
-          <EstimatePanel
-            items={[
-              { label: 'Format', value: 'PDF' },
-              { label: 'Pages', value: `${pageCount}` },
-              {
-                label: 'Compression',
-                value: compressMode === 'target' ? `Target ≤ ${targetKb} KB` : `Quality ${Math.round(quality * 100)}%`,
-              },
-              { label: 'Page width limit', value: `${maxPageWidth} px` },
-            ]}
+        <div className="space-y-2">
+          <span className="text-xs font-semibold text-foreground block">Page resolution limit</span>
+          <SegmentedControl
+            value={String(maxPageWidth)}
+            onValueChange={(v) => setMaxPageWidth(Number(v))}
+            ariaLabel="Page resolution limit"
+            size="sm"
+            options={MAX_PAGE_WIDTH_OPTIONS}
+            className="flex-wrap"
           />
+          <p className="text-[11px] text-muted-foreground">
+            Lower pixel width helps multi-page PDFs meet tight portal limits (200 KB to 500 KB).
+          </p>
+        </div>
+      </div>
 
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              disabled={job.processing || inspecting}
-              onClick={handleCompress}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Minimize2 className="w-4 h-4 mr-1.5" />
-              {job.processing
-                ? 'Compressing PDF...'
-                : compressMode === 'target'
-                  ? `Compress PDF ≤ ${targetKb} KB`
-                  : 'Compress PDF'}
-            </Button>
-          </div>
+      <div className="flex justify-end pt-2 border-t border-border-subtle">
+        <Button type="button" variant="ghost" size="sm" onClick={handleResetSettings}>
+          Reset defaults
+        </Button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-5">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        disabled={busy}
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
+      {!sourceFile ? (
+        <div className="space-y-3">
+          <FileDropzone
+            kind="pdf"
+            accept="application/pdf,.pdf"
+            title={inspecting ? 'Reading PDF pages…' : 'Drop a PDF file here or click to browse'}
+            formatsHint="PDF"
+            limitHint={`Max 50 MB · up to ${MAX_PDF_PAGES} pages`}
+            disabled={busy}
+            onFiles={(files) => {
+              if (files[0]) handleFileSelected(files[0]);
+            }}
+          />
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
-      )}
+      ) : (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={job.processing || undefined}
+            aria-hidden={job.processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {plural(pageCount, 'page')} · {modeSummary} · {maxPageWidth} px
+                </p>
+              </div>
 
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => {
-            cancelledRef.current = true;
-            job.cancel();
-          }}
-        />
-      )}
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace PDF"
+                      disabled={busy}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={busy}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
 
-      {job.snapshot && job.isStale && (
-        <StaleResultNotice message="Compression settings changed. Compress again to update the PDF." />
-      )}
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((o) => !o)}
+                  controlsId="compress-customize-panel"
+                  modifiedCount={modifiedCustomCount}
+                  className="ml-auto sm:ml-0"
+                />
 
-      {job.snapshot && !job.isStale && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={job.snapshot.formatLabel}
-            sizeBytes={job.snapshot.size}
-            onReset={handleReset}
-          />
-          <p className="text-xs font-mono text-muted-foreground">
-            Original: {formatBytes(sourceFile.size)} → Compressed: {formatBytes(job.snapshot.size)}{' '}
-            <span className="font-semibold text-foreground">
-              ({deltaPct >= 0 ? `${deltaPct}% smaller` : `${Math.abs(deltaPct)}% larger`})
-            </span>
-          </p>
-          {missedTarget && (
-            <WarningBanner
-              message={`Smallest size at ${maxPageWidth}px page limit is ${formatBytes(job.snapshot.size)} (above ${targetKb} KB). Switch Page resolution limit to 800 px or 1000 px.`}
-            />
-          )}
-          {outputIsLarger && !missedTarget && (
-            <WarningBanner
-              message="Compressed PDF ended up larger than your vector/compact original because pages were rasterized to images. Lower quality/resolution or keep your original PDF."
-            />
-          )}
-          <PdfOutputPreview blob={job.snapshot.blob} label="Compressed PDF preview" />
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={handleDownload}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download Compressed PDF
-            </Button>
+                {hasFreshResult ? (
+                  <Button
+                    ref={downloadBtnRef}
+                    type="button"
+                    onClick={handleDownload}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download PDF
+                  </Button>
+                ) : (
+                  <Button
+                    ref={compressBtnRef}
+                    type="button"
+                    loading={job.processing}
+                    disabled={busy}
+                    onClick={handleCompress}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!job.processing && <Minimize2 className="size-4" />}
+                    {compressMode === 'target' ? `Compress ≤ ${targetKb} KB` : 'Compress PDF'}
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="compress-customize-panel">
+                <div className="px-4 py-4 sm:px-5 bg-surface-subtle/45">{customizeContent}</div>
+              </CollapsiblePanel>
+            )}
+
+            {(job.error || (job.snapshot && job.isStale) || (previewThumbUrl && !hasFreshResult)) && (
+              <div className="bg-surface-sunken/55 p-4 sm:p-5 space-y-3">
+                {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+
+                {job.snapshot && job.isStale && (
+                  <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    Compression settings changed. Compress again to refresh the download.
+                  </p>
+                )}
+
+                {previewThumbUrl && !hasFreshResult && (
+                  <div className="flex flex-col items-center gap-2 py-2">
+                    <img
+                      src={previewThumbUrl}
+                      alt="PDF page 1 preview"
+                      className="max-h-[300px] w-auto rounded-[4px] bg-white shadow-[var(--shadow-bench)]"
+                    />
+                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      Page 1 of {pageCount}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {hasFreshResult && job.snapshot && (
+              <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M5 13l4 4L19 7"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="rb-check-path"
+                        />
+                      </svg>
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                      <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                        {formatBytes(sourceFile.size)} → {formatBytes(job.snapshot.size)} ·{' '}
+                        <span className="font-semibold text-foreground">
+                          {deltaPct >= 0 ? `${deltaPct}% smaller` : `${Math.abs(deltaPct)}% larger`}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <ActionTooltip label="Download compressed PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Download compressed PDF"
+                      onClick={handleDownload}
+                      className="shrink-0"
+                    >
+                      <Download className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                {missedTarget && (
+                  <p className="inline-flex items-start gap-1.5 text-xs font-medium text-warning-ink">
+                    <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      Smallest size at {maxPageWidth} px limit is {formatBytes(job.snapshot.size)} (above {targetKb} KB). Try 800 px or 1000 px under Customize.
+                    </span>
+                  </p>
+                )}
+
+                {outputIsLarger && !missedTarget && (
+                  <p className="inline-flex items-start gap-1.5 text-xs font-medium text-warning-ink">
+                    <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      Compressed PDF ended up larger because pages were rasterized to images. Lower quality or resolution, or keep your original file.
+                    </span>
+                  </p>
+                )}
+
+                <PdfOutputPreview blob={job.snapshot.blob} label="Compressed PDF preview" />
+              </div>
+            )}
           </div>
+
+          <ProcessingStageOverlay
+            open={job.processing}
+            title={job.statusText || 'Compressing PDF…'}
+            progress={job.progress}
+            stage={processingStage}
+            detail={`Optimizing ${plural(pageCount, 'page')} in your browser`}
+            onCancel={() => {
+              cancelledRef.current = true;
+              job.cancel();
+              toast.info('Compression cancelled');
+            }}
+            returnFocusRef={compressBtnRef}
+            successFocusRef={downloadBtnRef}
+            lastOutcome={lastOutcome}
+          />
         </div>
+      )}
+
+      {isMobile && (
+        <AppDrawer
+          open={customizeOpen}
+          onOpenChange={setCustomizeOpen}
+          title="Customize compression"
+          description="Choose quality or target KB and page resolution."
+        >
+          {customizeContent}
+        </AppDrawer>
       )}
     </div>
   );

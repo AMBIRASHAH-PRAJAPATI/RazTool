@@ -1,6 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
 import { formatExtForMime, loadImageElement, renderImageToBlob, validateImageFile, type ImageOutputMime } from './imageUtils';
-import { captureEvent, logToPosthog, sanitizeTelemetryError } from './posthog';
+import {
+  buildTelemetryErrorContext,
+  captureEvent,
+  logToPosthog,
+  sanitizeTelemetryError,
+} from './posthog';
 import { useObjectUrl } from './useObjectUrl';
 
 interface ImageLoadedInfo {
@@ -110,12 +115,14 @@ export function useImageWorkspace() {
       result.clear();
       setResultSnapshot(null);
 
+      let stage = 'render';
       try {
         const blob = await renderImageToBlob(sourceFile, outputMime, quality, draw, targetBytes);
         if (runIdRef.current !== thisRun) return null;
         if (!blob || blob.size === 0) {
           throw new Error('Exported image is empty (0 bytes).');
         }
+        stage = 'verify';
         const checkUrl = URL.createObjectURL(blob);
         let outDims = { w: 0, h: 0 };
         try {
@@ -165,16 +172,19 @@ export function useImageWorkspace() {
         if (runIdRef.current === thisRun) {
           const message = e instanceof Error ? e.message : fallbackError;
           const safeError = sanitizeTelemetryError(message);
+          const ctx = buildTelemetryErrorContext(e, 'image-single', stage, message);
           captureEvent('tool_processing_failed', {
             output_format: ext,
             error_message: safeError,
             mode: 'single',
+            ...ctx,
           });
           logToPosthog('error', 'tool processing failed', {
             output_format: ext,
             error_message: safeError,
             processing_time_ms: Math.round(performance.now() - startedAt),
             mode: 'single',
+            ...ctx,
           });
           setError(message);
         }

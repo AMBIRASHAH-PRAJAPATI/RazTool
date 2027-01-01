@@ -414,22 +414,22 @@ const SingleAudioFilterWorkspace: React.FC<SingleAudioFilterWorkspaceProps> = ({
               type="button"
               onClick={handleProcess}
               disabled={job.processing}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              loading={job.processing}
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              {actionIcon}
-              {job.processing ? 'Processing...' : actionLabel}
+              {!job.processing && actionIcon}
+              {job.processing ? 'Processing…' : actionLabel}
             </Button>
           </div>
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Processing audio locally…'}
+              progress={job.progress}
+              onCancel={() => job.cancel(resetFFmpeg)}
+            />
+          )}
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel(resetFFmpeg)}
-        />
       )}
 
       {job.snapshot && job.isStale && <StaleResultNotice />}

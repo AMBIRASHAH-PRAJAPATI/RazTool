@@ -573,7 +573,7 @@ const AudioMergerTool = () => {
           </div>
 
           {/* Unboxed Inline Summary */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-4 sm:gap-x-5 gap-y-1.5 py-2.5 border-y border-border-subtle text-xs font-mono text-muted-foreground tabular-nums">
             <span>
               <strong className="text-foreground">{tracks.length}</strong>{' '}
               {tracks.length === 1 ? 'track' : 'tracks'} ({formatBytes(totalInputBytes)})
@@ -597,24 +597,24 @@ const AudioMergerTool = () => {
           <div className="flex justify-end pt-1">
             <Button
               type="button"
+              loading={job.processing}
               onClick={handleMerge}
               disabled={job.processing || tracks.length < 2}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <ListMusic className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Merging...' : `Merge ${tracks.length} ${trackLabel}`}
+              {!job.processing && <ListMusic className="w-4 h-4" />}
+              {job.processing ? 'Merging…' : `Merge ${tracks.length} ${trackLabel}`}
             </Button>
           </div>
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Merging audio locally…'}
+              progress={job.progress}
+              onCancel={() => job.cancel(resetFFmpeg)}
+            />
+          )}
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel(resetFFmpeg)}
-        />
       )}
 
       {tracks.length > 0 && job.snapshot && job.isStale && <StaleResultNotice />}

@@ -17,15 +17,20 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { SegmentedControl } from '@/components/ui/segmented';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { ItemPageNavigator } from './PdfPreviewBar';
 import {
-  MediaDropzone,
   ProcessingStatusBar,
   ToolErrorBanner,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import {
   MAX_COMPARE_BYTES,
@@ -59,7 +64,7 @@ function getStatusBadge(status: DiffSectionStatus, addedCount: number, removedCo
   if (status === 'added') {
     return {
       text: `Added (+${addedCount} ${unit})`,
-      cls: 'bg-lime-500/15 text-lime-900 dark:text-lime-200 border-lime-500/35',
+      cls: 'bg-success-soft text-success-ink border-success/35',
     };
   }
   if (status === 'removed') {
@@ -92,7 +97,7 @@ const UnifiedSectionBody: React.FC<{
             return (
               <ins
                 key={idx}
-                className="no-underline bg-lime-500/25 text-lime-950 dark:text-lime-100 rounded px-0.5 font-semibold"
+                className="no-underline bg-success/20 text-success-ink rounded px-0.5 font-semibold"
               >
                 {part.value}
               </ins>
@@ -120,12 +125,12 @@ const UnifiedSectionBody: React.FC<{
         const lines = splitDiffLines(part.value);
         const marker = part.added ? '+' : part.removed ? '-' : ' ';
         const rowCls = part.added
-          ? 'bg-lime-500/15 text-lime-950 dark:text-lime-100'
+          ? 'bg-success-soft text-success-ink'
           : part.removed
             ? 'bg-destructive/12 text-destructive'
             : 'text-foreground/85';
         const markerCls = part.added
-          ? 'text-lime-700 dark:text-lime-300 font-bold'
+          ? 'text-success-ink font-bold'
           : part.removed
             ? 'text-destructive font-bold'
             : 'text-muted-foreground';
@@ -155,7 +160,7 @@ const SideBySideSectionBody: React.FC<{
   const renderPane = (side: 'a' | 'b', emptyLabel: string, present: boolean) => {
     if (!present) {
       return (
-        <div className="p-3.5 text-xs font-mono text-muted-foreground italic bg-secondary/20 h-full">
+        <div className="px-3.5 py-2.5 text-xs font-mono text-muted-foreground italic bg-secondary/20 md:h-full">
           {emptyLabel}
         </div>
       );
@@ -163,7 +168,7 @@ const SideBySideSectionBody: React.FC<{
 
     if (granularity === 'word') {
       return (
-        <div className="p-3.5 text-xs font-mono leading-relaxed whitespace-pre-wrap break-words bg-background h-full">
+        <div className="p-3.5 text-xs font-mono leading-relaxed whitespace-pre-wrap break-words bg-background md:h-full">
           {changes.map((part, idx) => {
             if (side === 'a') {
               if (part.added) return null;
@@ -184,7 +189,7 @@ const SideBySideSectionBody: React.FC<{
               return (
                 <ins
                   key={idx}
-                  className="no-underline bg-lime-500/25 text-lime-950 dark:text-lime-100 rounded px-0.5 font-semibold"
+                  className="no-underline bg-success/20 text-success-ink rounded px-0.5 font-semibold"
                 >
                   {part.value}
                 </ins>
@@ -198,14 +203,14 @@ const SideBySideSectionBody: React.FC<{
 
     const filteredParts = changes.filter((part) => (side === 'a' ? !part.added : !part.removed));
     return (
-      <div className="text-xs font-mono leading-relaxed bg-background h-full overflow-x-auto">
+      <div className="text-xs font-mono leading-relaxed bg-background md:h-full overflow-x-auto">
         {filteredParts.map((part, partIdx) => {
           const lines = splitDiffLines(part.value);
           const highlighted = side === 'a' ? part.removed : part.added;
           const rowCls = highlighted
             ? side === 'a'
               ? 'bg-destructive/12 text-destructive'
-              : 'bg-lime-500/15 text-lime-950 dark:text-lime-100'
+              : 'bg-success-soft text-success-ink'
             : 'text-foreground/85';
           const marker = highlighted ? (side === 'a' ? '-' : '+') : ' ';
 
@@ -272,14 +277,16 @@ const PdfCompareSlot: React.FC<SlotCardProps> = ({
   if (!slot) {
     return (
       <div className="space-y-2">
-        <span className="text-xs font-mono font-semibold text-foreground block">{label}</span>
-        <MediaDropzone
+        <span className="text-xs font-semibold text-foreground block">{label}</span>
+        <FileDropzone
           kind="pdf"
+          compact
           accept=".pdf,application/pdf"
           title={`Drop ${label.toLowerCase()} here`}
-          formatsLabel="PDF · Text layer"
-          maxSizeLabel={`Max 50 MB · ${MAX_COMPARE_PAGES} pages`}
-          onFileSelected={onSelect}
+          formatsHint={`PDF · max ${MAX_COMPARE_PAGES} pages`}
+          onFiles={(files) => {
+            if (files[0]) onSelect(files[0]);
+          }}
         />
       </div>
     );
@@ -332,18 +339,16 @@ const PdfCompareSlot: React.FC<SlotCardProps> = ({
             <Upload className="w-4 h-4" />
           </Button>
         </ActionTooltip>
-        <ActionTooltip label={`Remove ${label}`}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={`Remove ${label}`}
-            onClick={onClear}
-            className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-destructive"
-          >
-            <X className="w-4 h-4" />
-          </Button>
-        </ActionTooltip>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`Remove ${label}`}
+          onClick={onClear}
+          className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-destructive"
+        >
+          <X className="w-4 h-4" />
+        </Button>
       </div>
     </div>
   );
@@ -362,6 +367,8 @@ const ComparePdfTool: React.FC = () => {
   const [ignoreCase, setIgnoreCase] = useState(false);
   const [ignoreWhitespace, setIgnoreWhitespace] = useState(true);
   const [onlyChangedPages, setOnlyChangedPages] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
   const [activeSectionIdx, setActiveSectionIdx] = useState(0);
 
   const [summary, setSummary] = useState<PdfCompareSummary | null>(null);
@@ -488,6 +495,7 @@ const ComparePdfTool: React.FC = () => {
       const report = buildPdfDiffReport(summary, 'txt', slotA.file.name, slotB.file.name);
       await navigator.clipboard.writeText(report);
       setCopied(true);
+      toast.success('Copied diff report');
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setError('Clipboard copy failed in this browser. Download as .TXT instead.');
@@ -507,11 +515,106 @@ const ComparePdfTool: React.FC = () => {
   const totalSections = summary?.sections.length ?? 0;
   const clampedIdx = totalSections > 0 ? Math.min(activeSectionIdx, totalSections - 1) : 0;
   const activeSection = summary?.sections[clampedIdx] ?? null;
+  const modifiedCustomCount =
+    (mode !== 'per-page' ? 1 : 0) +
+    (granularity !== 'line' ? 1 : 0) +
+    (!ignoreWhitespace ? 1 : 0) +
+    (ignoreCase ? 1 : 0) +
+    (mode === 'per-page' && onlyChangedPages ? 1 : 0);
+
+  const customizeContent = (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1">
+            <span className="text-xs font-semibold text-foreground">Compare scope</span>
+            <HelpTooltip
+              label="How compare scope works"
+              text="Page by page matches Page 1 with Page 1. Whole document joins all pages first, which helps when edited paragraphs wrap onto later pages."
+            />
+          </div>
+          <SegmentedControl
+            value={mode}
+            onValueChange={(nextMode) => {
+              setMode(nextMode);
+              setActiveSectionIdx(0);
+            }}
+            ariaLabel="Compare scope"
+            size="sm"
+            options={[
+              { value: 'per-page', label: 'Page by page' },
+              { value: 'whole-doc', label: 'Whole document' },
+            ]}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1">
+            <span className="text-xs font-semibold text-foreground">Diff detail</span>
+            <HelpTooltip
+              label="Line diff vs Word diff"
+              text="Line diff marks full changed lines for contracts and clauses. Word diff highlights only changed words inside each paragraph."
+            />
+          </div>
+          <SegmentedControl
+            value={granularity}
+            onValueChange={setGranularity}
+            ariaLabel="Diff detail"
+            size="sm"
+            options={[
+              { value: 'line', label: 'Line diff' },
+              { value: 'word', label: 'Word diff' },
+            ]}
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-3 border-t border-border-subtle">
+        <div className="inline-flex items-center gap-2 min-h-[36px] text-xs">
+          <Checkbox
+            id="cmp-ignore-ws"
+            checked={ignoreWhitespace}
+            onCheckedChange={(c) => setIgnoreWhitespace(c === true)}
+          />
+          <label htmlFor="cmp-ignore-ws" className="text-foreground cursor-pointer">
+            Ignore extra spaces
+          </label>
+        </div>
+
+        <div className="inline-flex items-center gap-2 min-h-[36px] text-xs">
+          <Checkbox
+            id="cmp-ignore-case"
+            checked={ignoreCase}
+            onCheckedChange={(c) => setIgnoreCase(c === true)}
+          />
+          <label htmlFor="cmp-ignore-case" className="text-foreground cursor-pointer">
+            Ignore letter case
+          </label>
+        </div>
+
+        {mode === 'per-page' && (
+          <div className="inline-flex items-center gap-2 min-h-[36px] text-xs">
+            <Checkbox
+              id="cmp-only-changed"
+              checked={onlyChangedPages}
+              onCheckedChange={(c) => {
+                setOnlyChangedPages(c === true);
+                setActiveSectionIdx(0);
+              }}
+            />
+            <label htmlFor="cmp-only-changed" className="text-foreground cursor-pointer">
+              Only changed pages
+            </label>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-5">
-      {/* Input Pair Row with Centered Icon Swap */}
-      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+      {/* Input Pair Row: equal-width w-full slots, Swap centered vertically against the boxes */}
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-3 md:gap-4">
         <PdfCompareSlot
           label="Original PDF (A)"
           slot={slotA}
@@ -524,7 +627,7 @@ const ComparePdfTool: React.FC = () => {
           }}
         />
 
-        <div className="flex justify-center">
+        <div className="flex items-center justify-center md:pt-6">
           <ActionTooltip label="Swap Original (A) and Revised (B)">
             <Button
               type="button"
@@ -533,7 +636,7 @@ const ComparePdfTool: React.FC = () => {
               aria-label="Swap Original (A) and Revised (B)"
               disabled={(!slotA && !slotB) || progressA !== null || progressB !== null}
               onClick={handleSwap}
-              className="h-11 w-11 rounded-full bg-card border-border hover:bg-secondary/80 transition-transform active:scale-95"
+              className="h-10 w-10 rounded-full bg-card border-border-control hover:bg-surface-subtle transition-transform active:scale-95 shrink-0"
             >
               <ArrowLeftRight className="w-4 h-4 hidden md:block" />
               <ArrowUpDown className="w-4 h-4 md:hidden" />
@@ -554,360 +657,231 @@ const ComparePdfTool: React.FC = () => {
         />
       </div>
 
-      {/* Comparison Input Options (unboxed toolbar strip on canvas, distinct from Output card) */}
-      {slotA && slotB && (
-        <div className="py-3 border-y border-border/70 space-y-3">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1 min-w-0">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1">
-                  <span className="text-xs font-mono font-semibold text-foreground">
-                    Compare scope
-                  </span>
-                  <HelpTooltip
-                    label="How compare scope works"
-                    text="Page by page matches Page 1 with Page 1. Whole document joins all pages first, which helps when edited paragraphs wrap onto later pages."
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-1 rounded-md border border-border bg-background p-1">
-                  {(
-                    [
-                      { id: 'per-page', label: 'Page by page' },
-                      { id: 'whole-doc', label: 'Whole document' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={mode === opt.id}
-                      onClick={() => {
-                        setMode(opt.id);
-                        setActiveSectionIdx(0);
-                      }}
-                      className={`min-h-[38px] px-2.5 rounded-sm text-xs font-mono transition-colors ${
-                        mode === opt.id
-                          ? 'bg-accent text-accent-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1">
-                  <span className="text-xs font-mono font-semibold text-foreground">
-                    Diff detail
-                  </span>
-                  <HelpTooltip
-                    label="Line diff vs Word diff"
-                    text="Line diff marks full changed lines for contracts and clauses. Word diff highlights only changed words inside each paragraph."
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-1 rounded-md border border-border bg-background p-1">
-                  {(
-                    [
-                      { id: 'line', label: 'Line diff' },
-                      { id: 'word', label: 'Word diff' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={granularity === opt.id}
-                      onClick={() => setGranularity(opt.id)}
-                      className={`min-h-[38px] px-2.5 rounded-sm text-xs font-mono transition-colors ${
-                        granularity === opt.id
-                          ? 'bg-accent text-accent-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <ActionTooltip label="Clear both PDFs">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label="Clear both PDFs"
-                onClick={handleResetAll}
-                className="min-h-[44px] min-w-[44px] shrink-0 text-muted-foreground hover:text-foreground"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </Button>
-            </ActionTooltip>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-2.5 border-t border-border/60">
-            <label className="inline-flex items-center gap-2 min-h-[40px] text-xs font-mono text-foreground cursor-pointer">
-              <input
-                type="checkbox"
-                checked={ignoreWhitespace}
-                onChange={(e) => setIgnoreWhitespace(e.target.checked)}
-                className="w-4 h-4 accent-lime-600"
-              />
-              <span>Ignore extra spaces</span>
-              <HelpTooltip
-                label="Ignore extra spaces"
-                text="Collapses spacing differences from PDF column gaps or line padding while keeping actual wording changes visible."
-              />
-            </label>
-
-            <label className="inline-flex items-center gap-2 min-h-[40px] text-xs font-mono text-foreground cursor-pointer">
-              <input
-                type="checkbox"
-                checked={ignoreCase}
-                onChange={(e) => setIgnoreCase(e.target.checked)}
-                className="w-4 h-4 accent-lime-600"
-              />
-              <span>Ignore letter case</span>
-              <HelpTooltip
-                label="Ignore letter case"
-                text="Treats uppercase and lowercase versions of the same word as unchanged."
-              />
-            </label>
-
-            {mode === 'per-page' && (
-              <label className="inline-flex items-center gap-2 min-h-[40px] text-xs font-mono text-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={onlyChangedPages}
-                  onChange={(e) => {
-                    setOnlyChangedPages(e.target.checked);
-                    setActiveSectionIdx(0);
-                  }}
-                  className="w-4 h-4 accent-lime-600"
-                />
-                <span>Only changed pages</span>
-                <HelpTooltip
-                  label="Only changed pages"
-                  text="Hides pages with matching text so you can step straight through edited pages."
-                />
-              </label>
-            )}
-          </div>
-        </div>
-      )}
-
       {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
 
       {scannedFiles.length > 0 && (
-        <WarningBanner
-          message={
-            <span>
-              No selectable text layer was found in {scannedFiles.join(' and ')}. If this PDF contains
-              scanned page images, run{' '}
-              <Link to="/tools/ocr/" className="underline font-semibold text-foreground">
-                OCR PDF to Text
-              </Link>{' '}
-              before comparing.
-            </span>
-          }
-        />
+        <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+          <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+          <span>
+            No selectable text layer was found in {scannedFiles.join(' and ')}. If this PDF contains
+            scanned page images, run{' '}
+            <Link to="/tools/ocr/" className="underline font-semibold text-foreground">
+              OCR PDF to Text
+            </Link>{' '}
+            before comparing.
+          </span>
+        </p>
       )}
 
       {comparing && <ProcessingStatusBar status="Comparing extracted PDF text..." progress={null} />}
 
-      {/* Output Card */}
+      {/* Unified Output Card */}
       {slotA && slotB && summary && !comparing && (
-        <div className="border border-border rounded-lg bg-card p-4 sm:p-5 space-y-4">
-          {/* Output Top Bar: Colored page-count warning text on left + Icon-only layout toggle on right */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              {slotA.pages.length !== slotB.pages.length && (
-                <p className="inline-flex items-start gap-2 text-xs font-mono font-medium text-amber-700 dark:text-amber-300">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>
-                    Page count differs: Original has {slotA.pages.length}{' '}
-                    {slotA.pages.length === 1 ? 'page' : 'pages'} and Revised has{' '}
-                    {slotB.pages.length} {slotB.pages.length === 1 ? 'page' : 'pages'}.
-                  </span>
-                </p>
-              )}
-            </div>
-
-            <div
-              className="inline-flex items-center gap-1 rounded-md border border-border bg-background p-1 shrink-0"
-              role="group"
-              aria-label="Diff view layout"
-            >
-              <ActionTooltip label="Unified view">
-                <button
-                  type="button"
-                  aria-label="Unified view"
-                  aria-pressed={viewLayout === 'unified'}
-                  onClick={() => setViewLayout('unified')}
-                  className={`h-9 w-9 inline-flex items-center justify-center rounded-sm transition-colors ${
-                    viewLayout === 'unified'
-                      ? 'bg-primary text-primary-foreground font-semibold'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
-                  }`}
-                >
-                  <Rows2 className="w-4 h-4" />
-                </button>
-              </ActionTooltip>
-              <ActionTooltip label="Side-by-side view">
-                <button
-                  type="button"
-                  aria-label="Side-by-side view"
-                  aria-pressed={viewLayout === 'side-by-side'}
-                  onClick={() => setViewLayout('side-by-side')}
-                  className={`h-9 w-9 inline-flex items-center justify-center rounded-sm transition-colors ${
-                    viewLayout === 'side-by-side'
-                      ? 'bg-primary text-primary-foreground font-semibold'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-secondary/60'
-                  }`}
-                >
-                  <Columns2 className="w-4 h-4" />
-                </button>
-              </ActionTooltip>
-            </div>
-          </div>
-
-          {/* Inline Summary (No surrounding box) */}
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 pb-3 border-b border-border text-xs font-mono">
-            <span className="text-foreground">
-              {summary.mode === 'whole-doc' ? (
-                <>
-                  Status:{' '}
-                  <strong className="font-semibold">
-                    {summary.identical ? 'Identical text' : 'Differences found'}
-                  </strong>
-                </>
-              ) : (
-                <>
-                  Changed pages:{' '}
-                  <strong className="font-semibold">
-                    {summary.changedUnits} of {summary.comparedUnits}
-                  </strong>
-                </>
-              )}
-            </span>
-            <span className="text-lime-700 dark:text-lime-400 font-semibold">
-              +{summary.totalAdded} added {unitLabel}
-            </span>
-            <span className="text-destructive font-semibold">
-              -{summary.totalRemoved} removed {unitLabel}
-            </span>
-            <span className="text-muted-foreground">
-              Pages: {summary.pagesACount} vs {summary.pagesBCount}
-            </span>
-          </div>
-
-          {/* Identical Confirmation OR Single Paginated Difference Box */}
-          {summary.identical ? (
-            <p className="inline-flex items-center gap-2 text-sm font-medium text-lime-800 dark:text-lime-300 py-1">
-              <FileCheck2 className="w-4 h-4 shrink-0" />
-              <span>
-                No text differences found across {summary.pagesACount}{' '}
-                {summary.pagesACount === 1 ? 'page' : 'pages'} with the active options.
+        <div className="rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden divide-y divide-border-subtle">
+          {/* Flat single-row toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+            <div className="flex items-center gap-3 sm:gap-4 text-xs font-mono tabular-nums min-w-0">
+              <span className="font-semibold text-foreground whitespace-nowrap">
+                {summary.mode === 'whole-doc'
+                  ? summary.identical
+                    ? 'Identical'
+                    : 'Changed'
+                  : `${summary.changedUnits}/${summary.comparedUnits} changed`}
               </span>
-            </p>
-          ) : activeSection ? (
-            <section
-              className="border border-border rounded-md bg-background overflow-hidden"
-              aria-label={activeSection.label}
-            >
-              {(() => {
-                const badge = getStatusBadge(
-                  activeSection.status,
-                  activeSection.addedCount,
-                  activeSection.removedCount,
-                  unitLabel
-                );
+              <span className="text-success-ink font-semibold whitespace-nowrap">+{summary.totalAdded}</span>
+              <span className="text-destructive font-semibold whitespace-nowrap">-{summary.totalRemoved}</span>
+              <span className="text-muted-foreground whitespace-nowrap">
+                {summary.pagesACount} vs {summary.pagesBCount}p
+              </span>
+            </div>
 
-                return (
-                  <>
-                    <div className="px-3.5 py-2 border-b border-border bg-secondary/40 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <span className="text-xs font-mono font-semibold text-foreground">
-                          {activeSection.label}
-                        </span>
-                        <span className={`text-[11px] font-mono px-2 py-0.5 rounded border ${badge.cls}`}>
-                          {badge.text}
-                        </span>
-                      </div>
+            <div className="flex items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+              <div
+                className="inline-flex items-center gap-0.5 rounded-md border border-border-control/45 bg-surface-subtle p-0.5 shrink-0"
+                role="group"
+                aria-label="Diff view layout"
+              >
+                <ActionTooltip label="Unified view">
+                  <button
+                    type="button"
+                    aria-label="Unified view"
+                    aria-pressed={viewLayout === 'unified'}
+                    onClick={() => setViewLayout('unified')}
+                    className={`h-8 w-8 inline-flex items-center justify-center rounded-[5px] transition-colors ${
+                      viewLayout === 'unified'
+                        ? 'bg-card text-foreground shadow-[var(--shadow-bench)]'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Rows2 className="w-3.5 h-3.5" />
+                  </button>
+                </ActionTooltip>
+                <ActionTooltip label="Side-by-side view">
+                  <button
+                    type="button"
+                    aria-label="Side-by-side view"
+                    aria-pressed={viewLayout === 'side-by-side'}
+                    onClick={() => setViewLayout('side-by-side')}
+                    className={`h-8 w-8 inline-flex items-center justify-center rounded-[5px] transition-colors ${
+                      viewLayout === 'side-by-side'
+                        ? 'bg-card text-foreground shadow-[var(--shadow-bench)]'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Columns2 className="w-3.5 h-3.5" />
+                  </button>
+                </ActionTooltip>
+              </div>
 
-                      {totalSections > 1 && (
-                        <ItemPageNavigator
-                          current={clampedIdx + 1}
-                          total={totalSections}
-                          prevLabel="Previous page"
-                          nextLabel="Next page"
-                          onChange={(next) => setActiveSectionIdx(next - 1)}
-                        />
-                      )}
-                    </div>
+              <ActionTooltip label="Clear both PDFs">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Clear both PDFs"
+                  onClick={handleResetAll}
+                  className="text-muted-foreground hover:text-destructive-ink"
+                >
+                  <RotateCcw className="size-4" />
+                </Button>
+              </ActionTooltip>
 
-                    {activeSection.status === 'unchanged' ? (
-                      <p className="p-4 text-xs font-mono text-muted-foreground">
-                        Extracted text matches on this page.
-                      </p>
-                    ) : (
-                      <div className="ph-no-capture">
-                        {viewLayout === 'unified' ? (
-                          <UnifiedSectionBody changes={activeSection.changes} granularity={granularity} />
-                        ) : (
-                          <SideBySideSectionBody
-                            changes={activeSection.changes}
-                            granularity={granularity}
-                            hasPageA={activeSection.hasPageA}
-                            hasPageB={activeSection.hasPageB}
+              <CustomizeToggle
+                open={customizeOpen}
+                onToggle={() => setCustomizeOpen((o) => !o)}
+                controlsId="compare-customize-panel"
+                modifiedCount={modifiedCustomCount}
+                className="ml-auto sm:ml-0"
+              />
+            </div>
+          </div>
+
+          {!isMobile && (
+            <CollapsiblePanel open={customizeOpen} id="compare-customize-panel">
+              <div className="px-4 py-4 sm:px-5 bg-surface-subtle/45">{customizeContent}</div>
+            </CollapsiblePanel>
+          )}
+
+          <div className="p-4 sm:p-5 space-y-4">
+            {slotA.pages.length !== slotB.pages.length && (
+              <p className="inline-flex items-start gap-2 text-xs font-medium text-warning-ink">
+                <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                <span>
+                  Page count differs: Original has {slotA.pages.length}{' '}
+                  {slotA.pages.length === 1 ? 'page' : 'pages'} and Revised has{' '}
+                  {slotB.pages.length} {slotB.pages.length === 1 ? 'page' : 'pages'}.
+                </span>
+              </p>
+            )}
+
+            {/* Identical Confirmation OR Single Paginated Difference Box */}
+            {summary.identical ? (
+              <p className="inline-flex items-center gap-2 text-sm font-medium text-success-ink py-1">
+                <FileCheck2 className="w-4 h-4 shrink-0" />
+                <span>
+                  No text differences found across {summary.pagesACount}{' '}
+                  {summary.pagesACount === 1 ? 'page' : 'pages'} with the active options.
+                </span>
+              </p>
+            ) : activeSection ? (
+              <section
+                className="border border-border-subtle rounded-lg bg-background overflow-hidden"
+                aria-label={activeSection.label}
+              >
+                {(() => {
+                  const badge = getStatusBadge(
+                    activeSection.status,
+                    activeSection.addedCount,
+                    activeSection.removedCount,
+                    unitLabel
+                  );
+
+                  return (
+                    <>
+                      <div className="px-3 py-2 border-b border-border-subtle bg-surface-subtle/60 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-mono font-semibold text-foreground whitespace-nowrap shrink-0">
+                            {activeSection.label}
+                          </span>
+                          <span className={`text-[11px] font-mono px-2 py-0.5 rounded border whitespace-nowrap ${badge.cls}`}>
+                            {activeSection.status === 'added'
+                              ? `+${activeSection.addedCount}`
+                              : activeSection.status === 'removed'
+                                ? `-${activeSection.removedCount}`
+                                : activeSection.status === 'unchanged'
+                                  ? 'Same'
+                                  : `+${activeSection.addedCount} / -${activeSection.removedCount}`}
+                            <span className="hidden sm:inline"> {unitLabel}</span>
+                          </span>
+                        </div>
+
+                        {totalSections > 1 && (
+                          <ItemPageNavigator
+                            current={clampedIdx + 1}
+                            total={totalSections}
+                            prevLabel="Previous page"
+                            nextLabel="Next page"
+                            onChange={(next) => setActiveSectionIdx(next - 1)}
                           />
                         )}
                       </div>
-                    )}
-                  </>
-                );
-              })()}
-            </section>
-          ) : (
-            <p className="text-xs font-mono text-muted-foreground">
-              No changed pages to show under the current filter.
-            </p>
-          )}
 
-          {/* Export Actions */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border/70">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleCopyReport}
-              className="min-h-[44px]"
-            >
-              {copied ? (
-                <Check className="w-4 h-4 mr-1.5 text-lime-600" />
-              ) : (
-                <Copy className="w-4 h-4 mr-1.5" />
-              )}
-              {copied ? 'Copied Report' : 'Copy Report'}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => handleDownloadReport('md')}
-              className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download .MD
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => handleDownloadReport('txt')}
-              className="min-h-[44px]"
-            >
-              <FileText className="w-4 h-4 mr-1.5" />
-              Download .TXT
-            </Button>
+                      {activeSection.status === 'unchanged' ? (
+                        <p className="p-4 text-xs font-mono text-muted-foreground">
+                          Extracted text matches on this page.
+                        </p>
+                      ) : (
+                        <div className="ph-no-capture">
+                          {viewLayout === 'unified' ? (
+                            <UnifiedSectionBody changes={activeSection.changes} granularity={granularity} />
+                          ) : (
+                            <SideBySideSectionBody
+                              changes={activeSection.changes}
+                              granularity={granularity}
+                              hasPageA={activeSection.hasPageA}
+                              hasPageB={activeSection.hasPageB}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </section>
+            ) : (
+              <p className="text-xs font-mono text-muted-foreground">
+                No changed pages to show under the current filter.
+              </p>
+            )}
+
+            {/* Export Actions */}
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-border-subtle">
+              <Button type="button" variant="outline" size="sm" onClick={handleCopyReport} className="min-h-[40px]">
+                {copied ? <Check className="size-4 text-success-ink" /> : <Copy className="size-4" />}
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => handleDownloadReport('txt')} className="min-h-[40px]">
+                <FileText className="size-4" />
+                .TXT
+              </Button>
+              <Button type="button" size="sm" onClick={() => handleDownloadReport('md')} className="min-h-[40px]">
+                <Download className="size-4" />
+                Download .MD
+              </Button>
+            </div>
           </div>
         </div>
+      )}
+
+      {isMobile && (
+        <AppDrawer
+          open={customizeOpen}
+          onOpenChange={setCustomizeOpen}
+          title="Customize comparison"
+          description="Choose compare scope, diff detail, and matching filters."
+        >
+          {customizeContent}
+        </AppDrawer>
       )}
     </div>
   );

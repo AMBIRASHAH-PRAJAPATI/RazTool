@@ -1,11 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Download, Languages, ScanText, Search } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Download,
+  FilePlus2,
+  FileText,
+  Languages,
+  RotateCcw,
+  ScanText,
+  Search,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { AppSelect } from '@/components/ui/select';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview } from '@/lib/pdfJsLoader';
 import { createInitialPdfPageScope, type PdfPageScopeState } from '@/lib/pdfPageRanges';
 import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useIsMobile } from '@/lib/useIsMobile';
 import {
   MAX_OCR_PDF_PAGES,
   OCR_LANGUAGES,
@@ -17,14 +37,7 @@ import {
 } from '@/lib/ocrUtils';
 import { PdfPageScopeSelector } from './PdfPreviewBar';
 import {
-  EstimatePanel,
-  ImageFileHeader,
-  MediaDropzone,
-  ProcessingStatusBar,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -45,8 +58,11 @@ const OcrTool = () => {
   const [copied, setCopied] = useState(false);
   const [result, setResult] = useState<OcrRunResult | null>(null);
   const [resultKey, setResultKey] = useState('');
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
 
   const previewUrl = useObjectUrl();
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const seqRef = useRef(0);
   const abortFnRef = useRef<(() => Promise<void>) | null>(null);
 
@@ -220,6 +236,7 @@ const OcrTool = () => {
     try {
       await navigator.clipboard.writeText(combinedText);
       setCopied(true);
+      toast.success('OCR text copied');
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setError('Clipboard copy failed in this browser. Download as .TXT instead.');
@@ -235,226 +252,339 @@ const OcrTool = () => {
         : `${combinedText}\n`;
     const mime = ext === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
     downloadBlob(new Blob([body], { type: mime }), `${base}_ocr.${ext}`);
+    toast.success(`Downloaded .${ext.toUpperCase()}`);
   };
 
+  const hasFreshResult = Boolean(result && !isStale);
+  const modifiedCount =
+    (fileKind === 'pdf' && pageScope.mode !== 'all' ? 1 : 0) +
+    (fileKind === 'pdf' && !includeHeaders ? 1 : 0);
+
+  const customizeFields = (
+    <div className="space-y-4">
+      {fileKind === 'pdf' && (
+        <>
+          <PdfPageScopeSelector
+            pageCount={pdfPageCount}
+            scope={pageScope}
+            onChange={setPageScope}
+            onClearError={() => setError('')}
+          />
+          <div className="flex items-center gap-2.5 pt-2 border-t border-border-subtle">
+            <Checkbox
+              id="ocr-include-headers"
+              checked={includeHeaders}
+              onCheckedChange={(checked) => setIncludeHeaders(checked === true)}
+            />
+            <label htmlFor="ocr-include-headers" className="text-sm text-foreground cursor-pointer">
+              Include page headers
+            </label>
+          </div>
+        </>
+      )}
+    </div>
+  );
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.pdf,image/*,application/pdf"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
       {!sourceFile ? (
-        <div className="space-y-4">
-          <MediaDropzone
+        <div className="space-y-3">
+          <FileDropzone
             kind="pdf"
             accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.pdf,image/*,application/pdf"
-            title="Drop a photo, screenshot, or scanned PDF to extract text"
-            formatsLabel="PNG, JPG, WebP, GIF, BMP, PDF"
-            maxSizeLabel="Max 50 MB · Up to 20 PDF pages per run"
-            onFileSelected={handleFileSelected}
+            title="Drop an image or scanned PDF for OCR"
+            formatsHint="PNG, JPG, WebP, GIF, BMP, PDF"
+            limitHint={`Max 50 MB · ${MAX_OCR_PDF_PAGES} PDF pages`}
+            onFiles={(files) => {
+              if (files[0]) void handleFileSelected(files[0]);
+            }}
           />
-          <WarningBanner message="Works best on clean printed text or typed scans. Accuracy drops on cursive handwriting, and the first run fetches about 4 to 15 MB of language data while your file stays on your device." />
+          <p className="inline-flex items-start gap-1.5 text-xs text-muted-foreground">
+            <AlertTriangle className="size-3.5 shrink-0 mt-0.5 text-warning-ink" />
+            <span>
+              Works best on printed text. First run fetches ~4–15 MB of language data while your file stays in your browser.
+            </span>
+          </p>
           {error && <ToolErrorBanner message={error} />}
         </div>
       ) : (
-        <div className="border border-border rounded-lg bg-card p-5 sm:p-6 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={
-              fileKind === 'pdf'
-                ? `${formatBytes(sourceFile.size)} · PDF (${pdfPageCount} ${pdfPageCount === 1 ? 'page' : 'pages'})`
-                : `${formatBytes(sourceFile.size)} · Image`
-            }
-            accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.pdf,image/*,application/pdf"
-            onFileSelected={handleFileSelected}
-            onReset={handleReset}
-          />
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={processing || undefined}
+            aria-hidden={processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified flat single-row toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {fileKind === 'pdf' ? `${pdfPageCount}p` : 'Image'} · {selectedLangLabel.split(' ')[0]}
+                </p>
+              </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Visual source preview */}
-            {previewUrl.url && (
-              <div className="lg:col-span-5 border border-border rounded-md bg-secondary/40 p-3 space-y-2">
-                <div className="text-[11px] font-mono text-muted-foreground flex items-center justify-between">
-                  <span>{fileKind === 'pdf' ? 'Page 1 preview' : 'Source image preview'}</span>
-                  <span>{fileKind.toUpperCase()}</span>
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace file">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace file"
+                      disabled={processing}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={processing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
                 </div>
-                <div className="bg-background border border-border rounded overflow-hidden flex items-center justify-center max-h-[260px]">
+
+                {fileKind === 'pdf' && (
+                  <CustomizeToggle
+                    open={customizeOpen}
+                    onToggle={() => setCustomizeOpen((v) => !v)}
+                    controlsId="ocr-customize"
+                    modifiedCount={modifiedCount}
+                    className="ml-auto sm:ml-0"
+                  />
+                )}
+
+                <Button
+                  type="button"
+                  loading={processing}
+                  disabled={processing || Boolean(rangeError)}
+                  onClick={handleRunOcr}
+                  className="w-full sm:w-auto sm:min-w-[140px]"
+                >
+                  {!processing && <ScanText className="size-4" />}
+                  Run OCR
+                </Button>
+              </div>
+            </div>
+
+            {fileKind === 'pdf' && (
+              <>
+                {!isMobile && (
+                  <CollapsiblePanel open={customizeOpen} id="ocr-customize">
+                    <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                      {customizeFields}
+                    </div>
+                  </CollapsiblePanel>
+                )}
+                {isMobile && (
+                  <AppDrawer
+                    open={customizeOpen}
+                    onOpenChange={setCustomizeOpen}
+                    title="Customize OCR pages"
+                    description={`Max ${MAX_OCR_PDF_PAGES} PDF pages per run.`}
+                  >
+                    {customizeFields}
+                  </AppDrawer>
+                )}
+              </>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-border-subtle items-start">
+              {previewUrl.url && (
+                <div className="lg:col-span-5 bg-surface-sunken/55 p-4 sm:p-5 flex items-center justify-center">
                   <img
                     src={previewUrl.url}
                     alt={`Preview of ${sourceFile.name}`}
-                    className="max-h-[250px] w-auto object-contain"
+                    className="max-h-[260px] w-auto object-contain rounded border border-border bg-white shadow-sm"
                   />
-                </div>
-              </div>
-            )}
-
-            {/* Controls */}
-            <div className={`${previewUrl.url ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-4`}>
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <label
-                    htmlFor="ocr-language"
-                    className="text-xs font-mono text-muted-foreground inline-flex items-center gap-1.5"
-                  >
-                    <Languages className="w-3.5 h-3.5" />
-                    Document language
-                  </label>
-                  <HelpTooltip
-                    label="About OCR language packs"
-                    text="Matches the main language in your document. First use downloads 4 to 15 MB of language data once, and works best on clear printed text rather than handwriting."
-                  />
-                </div>
-                <select
-                  id="ocr-language"
-                  value={language}
-                  disabled={processing}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-md border border-input bg-background text-sm text-foreground font-sans focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {OCR_LANGUAGES.map((lang) => (
-                    <option key={lang.code} value={lang.code}>
-                      {lang.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {fileKind === 'pdf' && (
-                <div className="space-y-2 p-3.5 rounded-md border border-border bg-background">
-                  <p className="text-[11px] font-mono text-muted-foreground">
-                    Select All, Custom pages, or a Page range (max {MAX_OCR_PDF_PAGES} pages per run).
-                  </p>
-                  <PdfPageScopeSelector
-                    pageCount={pdfPageCount}
-                    scope={pageScope}
-                    onChange={setPageScope}
-                    onClearError={() => setError('')}
-                  />
-                  {rangeError && (
-                    <p className="text-xs font-mono text-destructive" role="alert">
-                      {rangeError}
-                    </p>
-                  )}
                 </div>
               )}
 
-              <EstimatePanel
-                items={[
-                  { label: 'Input type', value: fileKind === 'pdf' ? `PDF (${pdfPageCount}p)` : 'Raster image' },
-                  { label: 'Language', value: selectedLangLabel.split(' ')[0] },
-                  {
-                    label: 'Scope',
-                    value: fileKind === 'pdf' ? (rangeError ? 'Invalid range' : `Pages ${resolvedScope.summary}`) : 'Full image',
-                  },
-                  { label: 'Execution', value: 'Browser worker' },
-                ]}
-              />
+              <div className={`${previewUrl.url ? 'lg:col-span-7' : 'lg:col-span-12'} p-4 sm:p-5 space-y-4`}>
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <label
+                      htmlFor="ocr-language"
+                      className="text-xs font-semibold text-foreground inline-flex items-center gap-1.5"
+                    >
+                      <Languages className="size-3.5 text-muted-foreground" />
+                      Document language
+                    </label>
+                    <HelpTooltip
+                      label="About OCR language packs"
+                      text="Matches the main language in your document. First use downloads 4 to 15 MB of language data once."
+                    />
+                  </div>
+                  <AppSelect
+                    id="ocr-language"
+                    ariaLabel="Document language"
+                    value={language}
+                    disabled={processing}
+                    className="w-full"
+                    onValueChange={setLanguage}
+                    options={OCR_LANGUAGES.map((lang) => ({
+                      value: lang.code,
+                      label: lang.label,
+                    }))}
+                  />
+                </div>
+
+                {fileKind === 'pdf' && rangeError && (
+                  <p className="text-xs font-medium text-destructive-ink" role="alert">
+                    {rangeError}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-x-4 gap-y-1 pt-2 border-t border-border-subtle font-mono text-xs text-muted-foreground tabular-nums">
+                  <span>
+                    Scope:{' '}
+                    <strong className="text-foreground">
+                      {fileKind === 'pdf' ? (rangeError ? 'Invalid' : resolvedScope.summary) : 'Full image'}
+                    </strong>
+                  </span>
+                  <span>
+                    <strong className="text-foreground">{fileKind === 'pdf' ? 'PDF' : 'Image'}</strong>
+                  </span>
+                </div>
+
+                {isStale && (
+                  <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    Language or pages changed. Run OCR again to refresh output.
+                  </p>
+                )}
+                {error && <ToolErrorBanner message={error} onRetry={!rangeError ? handleRunOcr : undefined} />}
+              </div>
             </div>
           </div>
 
-          {isStale && <StaleResultNotice />}
-          {processing && (
-            <ProcessingStatusBar
-              status={statusText || 'Running OCR...'}
-              progress={progress}
-              onCancel={handleCancel}
-            />
-          )}
+          {hasFreshResult && result && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Text recognized</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {result.pages.length}p · ~{result.averageConfidence}% confidence · {formatBytes(outputBytes)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <ActionTooltip label="Copy text">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Copy OCR text"
+                      disabled={!combinedText}
+                      onClick={handleCopy}
+                    >
+                      {copied ? <Check className="size-4 text-success-ink" /> : <Copy className="size-4" />}
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Download .MD">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Download Markdown"
+                      disabled={!combinedText}
+                      onClick={() => handleDownload('md')}
+                    >
+                      <FileText className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Download .TXT">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Download .TXT"
+                      disabled={!combinedText}
+                      onClick={() => handleDownload('txt')}
+                    >
+                      <Download className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+              </div>
 
-          <div className="flex flex-col sm:flex-row gap-3">
-            <Button
-              type="button"
-              disabled={processing || Boolean(rangeError)}
-              onClick={handleRunOcr}
-              className="min-h-[44px] flex-1 font-semibold"
-            >
-              <ScanText className="w-4 h-4 mr-2" />
-              Recognize Text (OCR)
-            </Button>
-          </div>
+              {!combinedText && !searchQuery && (
+                <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>No readable text detected. Check the language or try upscaling low-resolution scans first.</span>
+                </p>
+              )}
 
-          {error && <ToolErrorBanner message={error} onRetry={!rangeError ? handleRunOcr : undefined} />}
-        </div>
-      )}
-
-      {result && !isStale && (
-        <div className="border border-border rounded-lg bg-card p-5 sm:p-6 space-y-4">
-          <ToolResultHeader
-            formatLabel="TEXT"
-            sizeBytes={outputBytes}
-            durationLabel={`${result.pages.length} ${result.pages.length === 1 ? 'page' : 'pages'} · ~${result.averageConfidence}% confidence`}
-            onReset={handleReset}
-            resetLabel="Scan another file"
-          />
-
-          {!combinedText && !searchQuery && (
-            <WarningBanner message="No readable text was detected. Check that the document language matches, or try cropping/upscaling low-resolution scans first." />
-          )}
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
               {result.pages.length > 1 && (
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
+                <div className="relative">
+                  <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Filter pages by keyword..."
                     aria-label="Filter OCR output pages by keyword"
-                    className="w-full min-h-[44px] pl-9 pr-3 rounded-md border border-input bg-background text-sm text-foreground"
+                    className="pl-9"
                   />
                 </div>
               )}
-              {fileKind === 'pdf' && (
-                <label className="inline-flex items-center gap-2 min-h-[44px] px-3 rounded-md border border-border bg-background text-xs font-mono cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeHeaders}
-                    onChange={(e) => setIncludeHeaders(e.target.checked)}
-                    className="w-4 h-4 accent-primary"
-                  />
-                  <span>Include page headers</span>
-                </label>
-              )}
-            </div>
 
-            <div className="flex flex-wrap gap-2 shrink-0">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!combinedText}
-                onClick={handleCopy}
-                className="min-h-[44px] flex-1 sm:flex-none"
-              >
-                {copied ? <Check className="w-4 h-4 mr-1.5" /> : <Copy className="w-4 h-4 mr-1.5" />}
-                {copied ? 'Copied' : 'Copy text'}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!combinedText}
-                onClick={() => handleDownload('md')}
-                className="min-h-[44px] flex-1 sm:flex-none"
-              >
-                <Download className="w-4 h-4 mr-1.5" />
-                .MD
-              </Button>
-              <Button
-                type="button"
-                disabled={!combinedText}
-                onClick={() => handleDownload('txt')}
-                className="min-h-[44px] flex-1 sm:flex-none font-semibold"
-              >
-                <Download className="w-4 h-4 mr-1.5" />
-                Download .TXT
-              </Button>
+              <textarea
+                readOnly
+                value={combinedText}
+                rows={10}
+                aria-label="Recognized OCR text output"
+                placeholder="Recognized text appears here..."
+                className="w-full rounded-lg border border-border-subtle bg-surface-sunken px-3.5 py-3 text-xs font-mono text-foreground leading-relaxed focus-visible:outline-2 focus-visible:outline-ring"
+              />
             </div>
-          </div>
+          )}
 
-          <textarea
-            readOnly
-            value={combinedText}
-            rows={10}
-            aria-label="Recognized OCR text output"
-            placeholder="Recognized text appears here..."
-            className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm font-mono text-foreground leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          <ProcessingStageOverlay
+            open={processing}
+            title={statusText || 'Running OCR…'}
+            progress={progress}
+            stage="process"
+            detail={`Language: ${selectedLangLabel}`}
+            onCancel={() => {
+              void handleCancel();
+              toast.info('OCR cancelled');
+            }}
           />
         </div>
       )}

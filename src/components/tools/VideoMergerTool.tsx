@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { AppSelect } from '@/components/ui/select';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
 import { MAX_MEDIA_FILE_BYTES, formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
@@ -498,18 +499,16 @@ const VideoMergerTool = () => {
                 <span className="text-foreground font-semibold truncate" title={previewClip.file.name}>
                   Previewing: {previewClip.file.name}
                 </span>
-                <ActionTooltip label="Close preview">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Close preview"
-                    onClick={() => setPreviewClipId(null)}
-                    className="h-9 w-9 text-muted-foreground hover:text-foreground shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </Button>
-                </ActionTooltip>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Close preview"
+                  onClick={() => setPreviewClipId(null)}
+                  className="h-9 w-9 text-muted-foreground hover:text-foreground shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
               </div>
               <div className="flex justify-center bg-black rounded-md overflow-hidden">
                 <video
@@ -661,22 +660,22 @@ const VideoMergerTool = () => {
                   text="Automatically matches your largest added clip (capped at 720p). Clips with a different aspect ratio are padded cleanly without stretching."
                 />
               </div>
-              <select
+              <AppSelect
                 id="merger-resolution"
+                ariaLabel="Output resolution"
                 value={resolutionId}
                 disabled={job.processing}
-                onChange={(e) => {
+                mono
+                className="w-full"
+                onValueChange={(val) => {
                   setUserPickedResolution(true);
-                  setResolutionId(e.target.value as VideoMergeResolutionPreset['id']);
+                  setResolutionId(val as VideoMergeResolutionPreset['id']);
                 }}
-                className="w-full h-11 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
-              >
-                {VIDEO_MERGE_RESOLUTIONS.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
+                options={VIDEO_MERGE_RESOLUTIONS.map((r) => ({
+                  value: r.id,
+                  label: r.label,
+                }))}
+              />
             </div>
 
             <div className="text-xs font-mono space-y-1">
@@ -712,7 +711,7 @@ const VideoMergerTool = () => {
           </div>
 
           {/* Unboxed Inline Summary & Colored Upscale Notice */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-4 sm:gap-x-5 gap-y-1.5 py-2.5 border-y border-border-subtle text-xs font-mono text-muted-foreground tabular-nums">
             <span>
               <strong className="text-foreground">{clips.length}</strong>{' '}
               {clips.length === 1 ? 'clip' : 'clips'} ({formatBytes(totalInputBytes)})
@@ -743,23 +742,23 @@ const VideoMergerTool = () => {
           <div className="flex justify-end pt-1">
             <Button
               type="button"
+              loading={job.processing}
               onClick={handleMerge}
               disabled={job.processing || clips.length < 2}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <Film className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Merging clips...' : `Merge ${clips.length} ${clipLabel}`}
+              {!job.processing && <Film className="w-4 h-4" />}
+              {job.processing ? 'Merging clips…' : `Merge ${clips.length} ${clipLabel}`}
             </Button>
           </div>
+          {job.processing && (
+            <ProcessingStatusBar
+              status={job.statusText || 'Merging videos locally…'}
+              progress={job.progress}
+              onCancel={() => job.cancel(resetFFmpeg)}
+            />
+          )}
         </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel(resetFFmpeg)}
-        />
       )}
 
       {clips.length > 0 && job.snapshot && job.isStale && <StaleResultNotice />}

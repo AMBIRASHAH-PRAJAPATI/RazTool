@@ -96,28 +96,30 @@ export const ImageCompareStage: React.FC<ImageCompareStageProps> = ({
           {!pickMode && (
             <span>{Math.round(comparePct)}% {afterLabel.toLowerCase()}</span>
           )}
-          <ActionTooltip label={zoomed ? 'Fit preview to panel' : 'Zoom in 2× to inspect edges'}>
-            <button
-              type="button"
-              aria-pressed={zoomed}
-              onClick={() => setZoomed((z) => !z)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-mono transition-colors min-h-[44px] ${
-                zoomed
-                  ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                  : 'bg-background text-foreground border-border hover:border-foreground/40'
-              }`}
-            >
-              {zoomed ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
-              <span>{zoomed ? 'Fit' : '2× Inspect'}</span>
-            </button>
-          </ActionTooltip>
         </div>
       </div>
-      <div
-        className={`flex bg-secondary/40 rounded-md p-3 ${
-          zoomed ? 'overflow-auto max-h-[420px] items-start justify-start' : 'justify-center'
-        }`}
-      >
+      <div className="relative rounded-lg bg-surface-sunken overflow-hidden">
+        <ActionTooltip label={zoomed ? 'Fit preview to panel' : 'Zoom in 2× to inspect edges'}>
+          <button
+            type="button"
+            aria-pressed={zoomed}
+            aria-label={zoomed ? 'Fit preview' : 'Zoom 2×'}
+            onClick={() => setZoomed((z) => !z)}
+            className={`absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-full text-[11px] font-mono font-semibold backdrop-blur-md transition-colors cursor-pointer shadow-sm ${
+              zoomed
+                ? 'bg-primary/90 text-primary-foreground hover:bg-primary'
+                : 'bg-black/45 text-white hover:bg-black/65'
+            }`}
+          >
+            {zoomed ? <ZoomOut className="size-3.5" /> : <ZoomIn className="size-3.5" />}
+            <span>{zoomed ? '1×' : '2×'}</span>
+          </button>
+        </ActionTooltip>
+        <div
+          className={`flex p-3 ${
+            zoomed ? 'overflow-auto max-h-[420px] items-start justify-start' : 'justify-center'
+          }`}
+        >
         <div
           ref={stageRef}
           role={pickMode ? 'button' : 'slider'}
@@ -137,7 +139,7 @@ export const ImageCompareStage: React.FC<ImageCompareStageProps> = ({
           onKeyDown={handleKeyDown}
           style={zoomed ? { width: '180%', maxWidth: 'none' } : undefined}
           className={`relative inline-block leading-none overflow-hidden rounded border select-none touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-            pickMode ? 'border-primary cursor-crosshair' : 'border-border cursor-ew-resize'
+            pickMode ? 'border-primary cursor-crosshair' : 'border-border-subtle cursor-ew-resize'
           }`}
         >
           <img
@@ -163,7 +165,7 @@ export const ImageCompareStage: React.FC<ImageCompareStageProps> = ({
                 style={{ left: `${comparePct}%` }}
                 className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.5)] pointer-events-none"
               >
-                <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-primary border border-foreground text-primary-foreground flex items-center justify-center shadow">
+                <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-primary border-2 border-card text-primary-foreground flex items-center justify-center shadow">
                   <ArrowLeftRight className="w-3.5 h-3.5" />
                 </span>
               </div>
@@ -180,6 +182,7 @@ export const ImageCompareStage: React.FC<ImageCompareStageProps> = ({
               Click backdrop pixel
             </span>
           )}
+        </div>
         </div>
       </div>
     </div>

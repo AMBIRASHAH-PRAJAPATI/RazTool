@@ -1,11 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { AlertTriangle, Download, FileText } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FilePlus2,
+  FileText,
+  RotateCcw,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { Checkbox } from '@/components/ui/checkbox';
+import { NumberField } from '@/components/ui/number-field';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { stripExtension } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview } from '@/lib/pdfJsLoader';
 import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
 import {
   WORD_PAPER_DIMS,
@@ -16,14 +34,10 @@ import {
   type WordPdfMarginPreset,
   type WordPdfPaper,
 } from '@/lib/wordToPdfUtils';
-import { PdfOutputPreview, PdfPageNavigator } from './PdfPreviewBar';
+import { PdfOutputPreview } from './PdfPreviewBar';
 import {
-  ImageFileHeader,
-  MediaDropzone,
   ProcessingStatusBar,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -35,15 +49,17 @@ const WordToPdfTool = () => {
   const [paper, setPaper] = useState<WordPdfPaper>('a4');
   const [margin, setMargin] = useState<WordPdfMarginPreset>('normal');
   const [baseFontSize, setBaseFontSize] = useState<number>(11);
-  const [fontDraft, setFontDraft] = useState<string | null>(null);
   const [includeImages, setIncludeImages] = useState(true);
   const [substitutedChars, setSubstitutedChars] = useState(0);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
 
   const [previewPage, setPreviewPage] = useState(1);
   const [previewPageCount, setPreviewPageCount] = useState(1);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewSubstituted, setPreviewSubstituted] = useState(0);
   const previewThumb = useObjectUrl();
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const previewSeqRef = useRef(0);
   const cachedPdfRef = useRef<{
     key: string;
@@ -191,19 +207,146 @@ const WordToPdfTool = () => {
   const handleDownload = () => {
     if (!job.snapshot || job.isStale) return;
     triggerDownload(job.snapshot.url, job.snapshot.filename);
+    toast.success('Download started');
   };
 
+  const hasFreshResult = Boolean(job.snapshot && !job.isStale);
+  const modifiedCount =
+    (paper !== 'a4' ? 1 : 0) +
+    (margin !== 'normal' ? 1 : 0) +
+    (baseFontSize !== 11 ? 1 : 0) +
+    (!includeImages ? 1 : 0);
+
+  const customizeFields = parsedDoc ? (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-foreground">Paper size</span>
+            <HelpTooltip
+              label="About paper size"
+              text="A4 is standard outside North America. US Letter is standard in the US and Canada."
+            />
+          </div>
+          <SegmentedControl
+            value={paper}
+            onValueChange={setPaper}
+            ariaLabel="Paper size"
+            size="sm"
+            options={[
+              { value: 'a4', label: WORD_PAPER_DIMS.a4.label },
+              { value: 'letter', label: WORD_PAPER_DIMS.letter.label },
+            ]}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-foreground">Page margins</span>
+            <HelpTooltip
+              label="About page margins"
+              text="Controls blank space around your text and tables on each PDF page."
+            />
+          </div>
+          <SegmentedControl
+            value={margin}
+            onValueChange={setMargin}
+            ariaLabel="Page margins"
+            size="sm"
+            options={[
+              { value: 'narrow', label: 'Narrow' },
+              { value: 'normal', label: 'Normal' },
+              { value: 'wide', label: 'Wide' },
+            ]}
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-border-subtle">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="word-base-font-size" className="text-xs font-semibold text-foreground">
+              Body font size
+            </label>
+            <HelpTooltip
+              label="About body font size"
+              text="Supports 6 pt to 36 pt. Headings scale automatically above this base size."
+            />
+          </div>
+          <NumberField
+            id="word-base-font-size"
+            value={baseFontSize}
+            onValueChange={setBaseFontSize}
+            min={6}
+            max={36}
+            step={1}
+            unit="pt"
+            ariaLabel="Body font size"
+            disabled={job.processing}
+          />
+        </div>
+
+        {parsedDoc.imageCount > 0 && (
+          <label
+            htmlFor="word-include-images"
+            className="flex items-center gap-2.5 min-h-[40px] text-sm text-foreground cursor-pointer"
+          >
+            <Checkbox
+              id="word-include-images"
+              checked={includeImages}
+              disabled={job.processing}
+              onCheckedChange={(checked) => setIncludeImages(checked === true)}
+            />
+            <span>Include images ({parsedDoc.imageCount})</span>
+          </label>
+        )}
+      </div>
+
+      {modifiedCount > 0 && (
+        <div className="flex justify-end pt-2 border-t border-border-subtle">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setPaper('a4');
+              setMargin('normal');
+              setBaseFontSize(11);
+              setIncludeImages(true);
+            }}
+          >
+            Reset defaults
+          </Button>
+        </div>
+      )}
+    </div>
+  ) : null;
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
       {!sourceFile && !inspecting && (
         <div className="space-y-3">
-          <MediaDropzone
+          <FileDropzone
             kind="pdf"
             accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            title="Drop a Word document (.docx) to convert to PDF"
-            formatsLabel="DOCX · Selectable text and embedded images stay local"
-            maxSizeLabel="Up to 50 MB · Best on clean headings, paragraphs, lists & tables"
-            onFileSelected={handleFileSelected}
+            title="Drop a Word file (.docx) to convert to PDF"
+            formatsHint="DOCX · text, tables, and images stay local"
+            limitHint="Max 50 MB"
+            onFiles={(files) => {
+              if (files[0]) void handleFileSelected(files[0]);
+            }}
           />
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
@@ -212,35 +355,132 @@ const WordToPdfTool = () => {
       {inspecting && <ProcessingStatusBar status="Reading .docx structure locally..." progress={null} />}
 
       {sourceFile && parsedDoc && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${parsedDoc.wordCount.toLocaleString()} words · ${parsedDoc.imageCount} ${parsedDoc.imageCount === 1 ? 'image' : 'images'} · ${previewPageCount} ${previewPageCount === 1 ? 'PDF page' : 'PDF pages'}`}
-            onReset={handleReset}
-            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            onFileSelected={handleFileSelected}
-          />
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Live Rendered PDF Page Preview */}
-            <div className="lg:col-span-7 border border-border rounded-md bg-secondary/40 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-                <span>
-                  Live PDF preview ({WORD_PAPER_DIMS[paper].label} · {margin} · {baseFontSize} pt)
-                </span>
-                <PdfPageNavigator
-                  page={Math.min(previewPage, previewPageCount)}
-                  pageCount={previewPageCount}
-                  loading={previewLoading}
-                  onChangePage={(p) => setPreviewPage(p)}
-                />
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={job.processing || undefined}
+            aria-hidden={job.processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified flat single-row toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {parsedDoc.wordCount.toLocaleString()} words · {previewPageCount}p
+                </p>
               </div>
-              <div className="bg-background border border-border rounded min-h-[340px] max-h-[440px] flex items-center justify-center p-3 overflow-hidden relative">
+
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace document">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace document"
+                      disabled={job.processing}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={job.processing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((v) => !v)}
+                  controlsId="word-to-pdf-customize"
+                  modifiedCount={modifiedCount}
+                  className="ml-auto sm:ml-0"
+                />
+
+                {hasFreshResult ? (
+                  <Button
+                    type="button"
+                    onClick={handleDownload}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download PDF
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={job.processing}
+                    disabled={job.processing}
+                    onClick={handleConvert}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!job.processing && <FileText className="size-4" />}
+                    Convert to PDF
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="word-to-pdf-customize">
+                <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                  {customizeFields}
+                </div>
+              </CollapsiblePanel>
+            )}
+            {isMobile && (
+              <AppDrawer
+                open={customizeOpen}
+                onOpenChange={setCustomizeOpen}
+                title="Customize PDF layout"
+                description="Choose paper size, margins, font size, and images."
+              >
+                {customizeFields}
+              </AppDrawer>
+            )}
+
+            {/* Live PDF preview stage */}
+            <div className="p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground font-mono">
+                  {WORD_PAPER_DIMS[paper].label} · {margin} · {baseFontSize} pt
+                </span>
+                {previewPageCount > 0 && (
+                  <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums shrink-0">
+                    {Math.min(previewPage, previewPageCount)} / {previewPageCount}
+                  </span>
+                )}
+              </div>
+
+              <div className="relative bg-surface-sunken rounded-lg min-h-[340px] max-h-[480px] flex items-center justify-center px-12 sm:px-14 py-5 overflow-hidden">
+                {previewPageCount > 1 && (
+                  <button
+                    type="button"
+                    disabled={previewLoading || previewPage <= 1}
+                    onClick={() => setPreviewPage((p) => Math.max(1, p - 1))}
+                    aria-label="Previous page"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <ChevronLeft className="size-4 sm:size-5" />
+                  </button>
+                )}
                 {previewThumb.url ? (
                   <img
                     src={previewThumb.url}
                     alt={`Live preview page ${previewPage} of ${sourceFile.name}`}
-                    className={`max-h-[410px] w-auto object-contain rounded shadow-sm border border-border transition-opacity ${
+                    className={`max-h-[440px] w-auto object-contain rounded shadow-sm border border-border bg-white transition-opacity ${
                       previewLoading ? 'opacity-60' : 'opacity-100'
                     }`}
                   />
@@ -249,189 +489,110 @@ const WordToPdfTool = () => {
                     Rendering live PDF page...
                   </span>
                 )}
+                {previewPageCount > 1 && (
+                  <button
+                    type="button"
+                    disabled={previewLoading || previewPage >= previewPageCount}
+                    onClick={() => setPreviewPage((p) => Math.min(previewPageCount, p + 1))}
+                    aria-label="Next page"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <ChevronRight className="size-4 sm:size-5" />
+                  </button>
+                )}
               </div>
-              {previewSubstituted > 0 && (
-                <p className="text-[11px] font-mono text-amber-800 dark:text-amber-300">
-                  {previewSubstituted} unsupported symbols or non-Latin characters display as ? in standard PDF fonts.
+
+              {(previewSubstituted > 0 || parsedDoc.warnings.length > 0) && (
+                <div className="space-y-1">
+                  {previewSubstituted > 0 && (
+                    <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                      <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        {previewSubstituted} unsupported symbols or non-Latin characters display as ? in standard PDF fonts.
+                      </span>
+                    </p>
+                  )}
+                  {parsedDoc.warnings.length > 0 && (
+                    <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                      <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        {parsedDoc.warnings[0]}
+                        {parsedDoc.warnings.length > 1 ? ` (+${parsedDoc.warnings.length - 1} more)` : ''}
+                      </span>
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {job.isStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Layout changed. Convert again to update the download.
                 </p>
               )}
+              {job.error && <ToolErrorBanner message={job.error} onRetry={handleConvert} />}
             </div>
+          </div>
 
-            {/* Layout Options */}
-            <div className="lg:col-span-5 space-y-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-medium text-foreground">Paper size</span>
-                  <HelpTooltip
-                    label="About paper size"
-                    text="A4 is standard outside North America. US Letter is standard in the US and Canada."
-                  />
+          {hasFreshResult && job.snapshot && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {job.snapshot.filename} · {formatBytes(job.snapshot.size)}
+                    </p>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 rounded-md border border-border bg-background p-1">
-                  {(['a4', 'letter'] as WordPdfPaper[]).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      aria-pressed={paper === p}
-                      disabled={job.processing}
-                      onClick={() => setPaper(p)}
-                      className={`min-h-[44px] px-3 text-xs font-mono rounded-sm transition-colors ${
-                        paper === p
-                          ? 'bg-primary text-primary-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {WORD_PAPER_DIMS[p].label}
-                    </button>
-                  ))}
-                </div>
+                <ActionTooltip label="Download PDF">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Download PDF"
+                    onClick={handleDownload}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
               </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-medium text-foreground">Page margins</span>
-                  <HelpTooltip
-                    label="About page margins"
-                    text="Controls blank space around your text and tables on each PDF page."
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-1.5 rounded-md border border-border bg-background p-1">
-                  {(['narrow', 'normal', 'wide'] as WordPdfMarginPreset[]).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      aria-pressed={margin === m}
-                      disabled={job.processing}
-                      onClick={() => setMargin(m)}
-                      className={`min-h-[44px] px-2 text-xs font-mono rounded-sm capitalize transition-colors ${
-                        margin === m
-                          ? 'bg-accent text-accent-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1.5">
-                  <label htmlFor="word-base-font-size" className="text-sm font-medium text-foreground">
-                    Body font size (pt)
-                  </label>
-                  <HelpTooltip
-                    label="About body font size"
-                    text="Supports 6 pt to 36 pt. Headings scale automatically above this base size."
-                  />
-                </div>
-                <input
-                  id="word-base-font-size"
-                  type="number"
-                  min={6}
-                  max={36}
-                  disabled={job.processing}
-                  value={fontDraft ?? baseFontSize}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    setFontDraft(raw);
-                    const parsed = parseInt(raw, 10);
-                    if (Number.isFinite(parsed) && parsed >= 1) {
-                      setBaseFontSize(Math.max(1, Math.min(36, parsed)));
-                    }
-                  }}
-                  onBlur={() => {
-                    const parsed = parseInt(fontDraft ?? '', 10);
-                    setFontDraft(null);
-                    setBaseFontSize(
-                      Math.max(6, Math.min(36, Number.isFinite(parsed) ? parsed : baseFontSize))
-                    );
-                  }}
-                  className="w-full h-11 px-3 text-sm font-mono bg-background border border-border rounded-md"
-                />
-              </div>
-
-              {parsedDoc.imageCount > 0 && (
-                <label className="flex items-center gap-2.5 min-h-[44px] px-3 rounded-md border border-border bg-background text-sm text-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeImages}
-                    disabled={job.processing}
-                    onChange={(e) => setIncludeImages(e.target.checked)}
-                    className="w-4 h-4 accent-primary"
-                  />
-                  <span>Include embedded images ({parsedDoc.imageCount})</span>
-                </label>
+              {substitutedChars > 0 && (
+                <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    {substitutedChars} non-Latin characters or symbols could not fit built-in PDF fonts and were shown as ?.
+                  </span>
+                </p>
               )}
-
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Cleanly converts headings, paragraphs, lists, simple tables, and photos. Complex multi-column layouts, headers/footers, and charts may look different from desktop Word.
-              </p>
-            </div>
-          </div>
-
-          {parsedDoc.warnings.length > 0 && (
-            <div className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                Document notes: {parsedDoc.warnings[0]}
-                {parsedDoc.warnings.length > 1 ? ` (+${parsedDoc.warnings.length - 1} more)` : ''}
-              </span>
+              <PdfOutputPreview blob={job.snapshot.blob} label="Converted PDF preview" />
             </div>
           )}
 
-          {job.processing && (
-            <ProcessingStatusBar
-              status={job.statusText || 'Converting to PDF...'}
-              progress={job.progress}
-              onCancel={() => job.cancel()}
-            />
-          )}
-
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              disabled={job.processing}
-              onClick={handleConvert}
-              className="w-full sm:w-auto min-h-[44px] font-semibold"
-            >
-              <FileText className="w-4 h-4 mr-2" />
-              {job.processing ? 'Creating PDF...' : 'Convert Word to PDF'}
-            </Button>
-          </div>
-          {job.error && <ToolErrorBanner message={job.error} onRetry={handleConvert} />}
-        </div>
-      )}
-
-      {job.snapshot && job.isStale && <StaleResultNotice />}
-
-      {job.snapshot && !job.isStale && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={job.snapshot.formatLabel}
-            sizeBytes={job.snapshot.size}
-            onReset={handleReset}
-            resetLabel="Convert another document"
+          <ProcessingStageOverlay
+            open={job.processing}
+            title={job.statusText || 'Converting to PDF…'}
+            progress={job.progress}
+            stage="process"
+            detail={`Building ${previewPageCount} ${previewPageCount === 1 ? 'page' : 'pages'}`}
+            onCancel={() => {
+              job.cancel();
+              toast.info('Conversion cancelled');
+            }}
           />
-          {substitutedChars > 0 && (
-            <div className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                {substitutedChars} non-Latin characters or symbols could not fit built-in PDF fonts and were shown as ?.
-              </span>
-            </div>
-          )}
-          <PdfOutputPreview blob={job.snapshot.blob} label="Converted PDF preview" />
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={handleDownload}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-2" />
-              Download PDF
-            </Button>
-          </div>
         </div>
       )}
     </div>

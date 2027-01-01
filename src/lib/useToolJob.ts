@@ -1,6 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
 import { useObjectUrl } from './useObjectUrl';
-import { captureEvent, logToPosthog, sanitizeTelemetryError } from './posthog';
+import {
+  buildTelemetryErrorContext,
+  captureEvent,
+  logToPosthog,
+  sanitizeTelemetryError,
+} from './posthog';
 
 export interface ToolOutputSnapshot<TMeta = Record<string, unknown>> {
   blob: Blob;
@@ -190,6 +195,7 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
       const thisRun = ++runIdRef.current;
       const isCancelled = () => runIdRef.current !== thisRun;
       const startedAt = performance.now();
+      let lastStage = 'processing';
 
       setError('');
       setProcessing(true);
@@ -198,7 +204,10 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
       try {
         const blob = await execute({
           setStatus: (text) => {
-            if (!isCancelled()) setStatusText(text);
+            if (!isCancelled()) {
+              lastStage = text;
+              setStatusText(text);
+            }
           },
           setProgress: (pct) => {
             if (!isCancelled()) setProgress(pct);
@@ -208,7 +217,8 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
 
         if (isCancelled()) return null;
 
-        setStatusText('Verifying output file...');
+        lastStage = 'Verifying output file...';
+        setStatusText(lastStage);
         const verified = await verifyMediaBlob(blob, verifyKind);
         if (isCancelled()) return null;
 
@@ -243,17 +253,21 @@ export function useToolJob<TMeta = Record<string, unknown>>() {
         return snap;
       } catch (err) {
         if (!isCancelled()) {
-          const safeError = sanitizeTelemetryError(formatFriendlyProcessingError(err));
+          const friendlyMessage = formatFriendlyProcessingError(err);
+          const safeError = sanitizeTelemetryError(friendlyMessage);
+          const ctx = buildTelemetryErrorContext(err, 'tool-job', lastStage, friendlyMessage);
           captureEvent('tool_processing_failed', {
             output_format: ext,
             error_message: safeError,
+            ...ctx,
           });
           logToPosthog('error', 'tool processing failed', {
             output_format: ext,
             error_message: safeError,
             processing_time_ms: Math.round(performance.now() - startedAt),
+            ...ctx,
           });
-          setError(formatFriendlyProcessingError(err));
+          setError(friendlyMessage);
         }
         return null;
       } finally {
