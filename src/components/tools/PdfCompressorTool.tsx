@@ -26,6 +26,7 @@ import {
   validatePdfFile,
 } from '@/lib/pdfJsLoader';
 import { computePerPageBudgetBytes, findBlobUnderTargetBytes } from '@/lib/targetSizeSearch';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
 import { PdfOutputPreview } from './PdfPreviewBar';
 import { ToolErrorBanner, formatBytes } from './ToolWorkspaceShell';
@@ -59,7 +60,7 @@ const PdfCompressorTool = () => {
   const [maxPageWidth, setMaxPageWidth] = useState(DEFAULT_MAX_WIDTH);
 
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const isMobile = useIsMobile();
   const [processingStage, setProcessingStage] = useState<ProcessingStage>('engine');
 
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
@@ -69,14 +70,6 @@ const PdfCompressorTool = () => {
   const loadSeqRef = useRef(0);
   const job = useToolJob<{ pageCount: number; targetBytes?: number }>();
   const { syncSettingsKey } = job;
-
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    const sync = () => setIsMobile(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
 
   useEffect(() => {
     return () => {

@@ -44,39 +44,35 @@ export function ItemPageNavigator({
   }
 
   return (
-    <div className="inline-flex items-center gap-1.5 shrink-0">
+    <div className="inline-flex items-center gap-1 shrink-0">
       {current > 1 && (
-        <ActionTooltip label={prevLabel}>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={loading}
-            onClick={() => onChange(Math.max(1, current - 1))}
-            aria-label={prevLabel}
-            className="h-11 w-11 p-0"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </Button>
-        </ActionTooltip>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={loading}
+          onClick={() => onChange(Math.max(1, current - 1))}
+          aria-label={prevLabel}
+          className="h-9 w-9 p-0 relative after:content-[''] after:absolute after:-inset-1"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </Button>
       )}
-      <span className="text-xs font-mono text-foreground min-w-[68px] text-center px-1">
+      <span className="text-xs font-mono text-foreground min-w-[44px] text-center px-1 tabular-nums whitespace-nowrap">
         {labelPrefix ? `${labelPrefix} ${current} / ${total}` : `${current} / ${total}`}
       </span>
       {current < total && (
-        <ActionTooltip label={nextLabel}>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={loading}
-            onClick={() => onChange(Math.min(total, current + 1))}
-            aria-label={nextLabel}
-            className="h-11 w-11 p-0"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </Button>
-        </ActionTooltip>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={loading}
+          onClick={() => onChange(Math.min(total, current + 1))}
+          aria-label={nextLabel}
+          className="h-9 w-9 p-0 relative after:content-[''] after:absolute after:-inset-1"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </Button>
       )}
     </div>
   );
@@ -328,17 +324,15 @@ export function PdfOutputPreview({ blob, label = 'Output preview' }: PdfOutputPr
 
       <div className="relative flex items-center justify-center rounded-lg bg-surface-sunken px-12 sm:px-14 py-4 min-h-[240px]">
         {pageCount > 1 && (
-          <ActionTooltip label="Previous page">
-            <button
-              type="button"
-              disabled={loading || page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              aria-label="Previous page"
-              className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color,background-color] hover:border-border-strong hover:bg-card active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <ChevronLeft className="size-4 sm:size-5" />
-            </button>
-          </ActionTooltip>
+          <button
+            type="button"
+            disabled={loading || page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            aria-label="Previous page"
+            className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color,background-color] hover:border-border-strong hover:bg-card active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <ChevronLeft className="size-4 sm:size-5" />
+          </button>
         )}
 
         {preview.url ? (
@@ -354,17 +348,15 @@ export function PdfOutputPreview({ blob, label = 'Output preview' }: PdfOutputPr
         )}
 
         {pageCount > 1 && (
-          <ActionTooltip label="Next page">
-            <button
-              type="button"
-              disabled={loading || page >= pageCount}
-              onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
-              aria-label="Next page"
-              className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color,background-color] hover:border-border-strong hover:bg-card active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <ChevronRight className="size-4 sm:size-5" />
-            </button>
-          </ActionTooltip>
+          <button
+            type="button"
+            disabled={loading || page >= pageCount}
+            onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+            aria-label="Next page"
+            className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color,background-color] hover:border-border-strong hover:bg-card active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <ChevronRight className="size-4 sm:size-5" />
+          </button>
         )}
       </div>
     </div>

@@ -776,35 +776,31 @@ const ExtractPdfImagesTool = () => {
               <div className="flex items-center gap-1 shrink-0">
                 {items.length > 1 && (
                   <>
-                    <ActionTooltip label="Previous image">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label="Previous image"
-                        disabled={inspectIdx <= 0}
-                        onClick={() => setInspectIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
-                      >
-                        <ChevronLeft className="size-4" />
-                      </Button>
-                    </ActionTooltip>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Previous image"
+                      disabled={inspectIdx <= 0}
+                      onClick={() => setInspectIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
+                    >
+                      <ChevronLeft className="size-4" />
+                    </Button>
                     <span className="px-1 font-mono text-xs text-foreground tabular-nums">
                       {inspectIdx + 1} / {items.length}
                     </span>
-                    <ActionTooltip label="Next image">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label="Next image"
-                        disabled={inspectIdx >= items.length - 1}
-                        onClick={() =>
-                          setInspectIdx((i) => (i !== null && i < items.length - 1 ? i + 1 : i))
-                        }
-                      >
-                        <ChevronRight className="size-4" />
-                      </Button>
-                    </ActionTooltip>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Next image"
+                      disabled={inspectIdx >= items.length - 1}
+                      onClick={() =>
+                        setInspectIdx((i) => (i !== null && i < items.length - 1 ? i + 1 : i))
+                      }
+                    >
+                      <ChevronRight className="size-4" />
+                    </Button>
                   </>
                 )}
                 <ActionTooltip label="Download image">
@@ -818,17 +814,15 @@ const ExtractPdfImagesTool = () => {
                     <Download className="size-4" />
                   </Button>
                 </ActionTooltip>
-                <ActionTooltip label="Close preview">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Close preview"
-                    onClick={() => setInspectIdx(null)}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </ActionTooltip>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Close preview"
+                  onClick={() => setInspectIdx(null)}
+                >
+                  <X className="size-4" />
+                </Button>
               </div>
             </div>
             <div className="p-4 checkerboard-stage flex-1 overflow-auto flex items-center justify-center min-h-[320px]">

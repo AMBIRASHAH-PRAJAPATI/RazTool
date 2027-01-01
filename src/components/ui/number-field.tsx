@@ -51,11 +51,11 @@ function NumberField({
         aria-label={`Decrease ${ariaLabel}`}
         disabled={disabled || value <= min}
         onClick={() => adjust(-1)}
-        className="w-10 self-stretch inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-surface-subtle transition-colors disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
+        className="w-8 sm:w-10 shrink-0 self-stretch inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-surface-subtle transition-colors disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
       >
         <Minus className="size-3.5" />
       </button>
-      <div className="flex items-center gap-1 px-2 border-x border-border-subtle self-stretch">
+      <div className="flex-1 min-w-0 flex items-center justify-center gap-1 px-1.5 sm:px-2 border-x border-border-subtle self-stretch">
         <input
           id={id}
           type="number"
@@ -70,7 +70,7 @@ function NumberField({
             const parsed = Number(e.target.value);
             if (Number.isFinite(parsed)) onValueChange(clamp(parsed));
           }}
-          className="w-14 bg-transparent text-center font-mono text-sm font-medium text-foreground tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          className="w-11 sm:w-14 min-w-0 bg-transparent text-center font-mono text-sm font-medium text-foreground tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
         />
         {unit && <span className="text-[11px] font-mono text-muted-foreground select-none">{unit}</span>}
       </div>
@@ -79,7 +79,7 @@ function NumberField({
         aria-label={`Increase ${ariaLabel}`}
         disabled={disabled || value >= max}
         onClick={() => adjust(1)}
-        className="w-10 self-stretch inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-surface-subtle transition-colors disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
+        className="w-8 sm:w-10 shrink-0 self-stretch inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-surface-subtle transition-colors disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
       >
         <Plus className="size-3.5" />
       </button>

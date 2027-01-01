@@ -488,18 +488,16 @@ export const VisualPageBoard: React.FC<VisualPageBoardProps> = ({
               Delete
             </Button>
           )}
-          <ActionTooltip label="Clear selection">
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label="Clear selection"
-              onClick={onClearSelection}
-              className="size-8 min-h-[32px] min-w-[32px] rounded-full"
-            >
-              <X className="size-3.5" />
-            </Button>
-          </ActionTooltip>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label="Clear selection"
+            onClick={onClearSelection}
+            className="size-8 min-h-[32px] min-w-[32px] rounded-full"
+          >
+            <X className="size-3.5" />
+          </Button>
         </div>
       )}
 
@@ -523,35 +521,31 @@ export const VisualPageBoard: React.FC<VisualPageBoardProps> = ({
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
-                <ActionTooltip label="Previous page">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Previous page"
-                    disabled={zoomIdx <= 0}
-                    onClick={() => setZoomIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
-                  >
-                    <ChevronLeft className="size-4" />
-                  </Button>
-                </ActionTooltip>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Previous page"
+                  disabled={zoomIdx <= 0}
+                  onClick={() => setZoomIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
                 <span className="px-1 font-mono text-xs font-medium text-foreground tabular-nums">
                   {zoomIdx + 1} / {pages.length}
                 </span>
-                <ActionTooltip label="Next page">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Next page"
-                    disabled={zoomIdx >= pages.length - 1}
-                    onClick={() =>
-                      setZoomIdx((i) => (i !== null && i < pages.length - 1 ? i + 1 : i))
-                    }
-                  >
-                    <ChevronRight className="size-4" />
-                  </Button>
-                </ActionTooltip>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Next page"
+                  disabled={zoomIdx >= pages.length - 1}
+                  onClick={() =>
+                    setZoomIdx((i) => (i !== null && i < pages.length - 1 ? i + 1 : i))
+                  }
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
                 <ActionTooltip label="Rotate 90°">
                   <Button
                     type="button"
@@ -563,17 +557,15 @@ export const VisualPageBoard: React.FC<VisualPageBoardProps> = ({
                     <RotateCw className="size-4" />
                   </Button>
                 </ActionTooltip>
-                <ActionTooltip label="Close preview">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Close preview"
-                    onClick={() => setZoomIdx(null)}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </ActionTooltip>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Close preview"
+                  onClick={() => setZoomIdx(null)}
+                >
+                  <X className="size-4" />
+                </Button>
               </div>
             </div>
             <div className="flex-1 overflow-auto bg-surface-sunken p-4 flex items-center justify-center min-h-[320px]">

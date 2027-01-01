@@ -573,7 +573,7 @@ const AudioMergerTool = () => {
           </div>
 
           {/* Unboxed Inline Summary */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-4 sm:gap-x-5 gap-y-1.5 py-2.5 border-y border-border-subtle text-xs font-mono text-muted-foreground tabular-nums">
             <span>
               <strong className="text-foreground">{tracks.length}</strong>{' '}
               {tracks.length === 1 ? 'track' : 'tracks'} ({formatBytes(totalInputBytes)})

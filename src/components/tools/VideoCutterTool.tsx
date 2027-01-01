@@ -213,7 +213,7 @@ const VideoCutterTool = () => {
                 : 'Fast keyframe copy (MP4) avoids re-encoding so original quality and file size are preserved; cut points snap to the nearest keyframe.'}
             </p>
 
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-4 sm:gap-x-5 gap-y-1.5 py-2.5 border-y border-border-subtle text-xs font-mono text-muted-foreground tabular-nums">
               <span>
                 Clip duration: <strong className="text-foreground">{formatTimeSeconds(clipDur)}</strong>
               </span>

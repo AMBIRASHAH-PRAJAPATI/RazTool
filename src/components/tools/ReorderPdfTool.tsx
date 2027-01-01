@@ -31,6 +31,7 @@ import {
   swapArrayItems,
   undoReorderStep,
 } from '@/lib/pdfPageRanges';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
 import { PdfOutputPreview } from './PdfPreviewBar';
 import { ToolErrorBanner, formatBytes } from './ToolWorkspaceShell';
@@ -49,7 +50,7 @@ const ReorderPdfTool = () => {
   const [board, setBoard] = useState<ReorderHistoryState<BoardPageItem>>({ items: [], past: [] });
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const isMobile = useIsMobile();
 
   const [swapPosA, setSwapPosA] = useState(1);
   const [swapPosB, setSwapPosB] = useState(2);
@@ -70,14 +71,6 @@ const ReorderPdfTool = () => {
   const history = board.past;
   const job = useToolJob<{ pageCount: number }>();
   const { syncSettingsKey } = job;
-
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    const sync = () => setIsMobile(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
 
   useEffect(() => {
     const urls = urlsRef.current;

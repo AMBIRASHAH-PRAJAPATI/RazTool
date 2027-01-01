@@ -20,6 +20,7 @@ import { SegmentedControl } from '@/components/ui/segmented';
 import { ProcessingStageOverlay, type ProcessingStage } from '@/components/ui/processing-overlay';
 import { ActionTooltip } from '@/components/ui/tooltip';
 import { toast } from '@/components/ui/toast';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import { MAX_PDF_PAGES, renderPdfThumbnails, validatePdfFile } from '@/lib/pdfJsLoader';
 import { formatPageListCompact, parsePageRanges } from '@/lib/pdfPageRanges';
@@ -45,7 +46,7 @@ const SplitPdfTool = () => {
   const [rangeError, setRangeError] = useState('');
   const [exportMode, setExportMode] = useState<'single' | 'split'>('single');
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const isMobile = useIsMobile();
   const [announcement, setAnnouncement] = useState('');
 
   const [inspecting, setInspecting] = useState(false);
@@ -67,14 +68,6 @@ const SplitPdfTool = () => {
   const loadSeqRef = useRef(0);
   const cancelledRef = useRef(false);
   const urlsRef = useRef<string[]>([]);
-
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    const sync = () => setIsMobile(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
 
   useEffect(() => {
     const urls = urlsRef.current;
@@ -450,18 +443,16 @@ const SplitPdfTool = () => {
               </Button>
             </ActionTooltip>
             {rangeDraft.trim() && (
-              <ActionTooltip label="Clear selection">
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Clear selection"
-                  disabled={busy}
-                  onClick={() => handleApplyRange('')}
-                >
-                  <X className="size-4" />
-                </Button>
-              </ActionTooltip>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Clear selection"
+                disabled={busy}
+                onClick={() => handleApplyRange('')}
+              >
+                <X className="size-4" />
+              </Button>
             )}
           </div>
           {rangeError && (

@@ -40,6 +40,7 @@ import {
   undoReorderStep,
   type ReorderHistoryState,
 } from '@/lib/pdfPageRanges';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
 import { PdfOutputPreview } from './PdfPreviewBar';
 import {
@@ -88,7 +89,7 @@ const MergePdfTool = () => {
   const [stripMetadata, setStripMetadata] = useState(false);
   const [loadingCount, setLoadingCount] = useState(false);
   const [announcement, setAnnouncement] = useState('');
-  const [isMobile, setIsMobile] = useState(false);
+  const isMobile = useIsMobile();
   const [processingStage, setProcessingStage] = useState<ProcessingStage>('engine');
   const [draftRanges, setDraftRanges] = useState<Record<string, string>>({});
   const [rangeErrors, setRangeErrors] = useState<Record<string, string>>({});
@@ -103,14 +104,6 @@ const MergePdfTool = () => {
 
   const job = useToolJob<{ pageCount: number; totalInputBytes: number }>();
   const { syncSettingsKey } = job;
-
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    const sync = () => setIsMobile(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -756,18 +749,16 @@ const MergePdfTool = () => {
                             </Button>
                           </ActionTooltip>
                           {(src.pageRange.trim() || draft.trim()) && (
-                            <ActionTooltip label="Clear page range">
-                              <Button
-                                type="button"
-                                size="icon"
-                                variant="ghost"
-                                aria-label={`Clear page range for ${src.file.name}`}
-                                disabled={busy}
-                                onClick={() => handleApplyRange(src.id, '')}
-                              >
-                                <X className="size-4" />
-                              </Button>
-                            </ActionTooltip>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              aria-label={`Clear page range for ${src.file.name}`}
+                              disabled={busy}
+                              onClick={() => handleApplyRange(src.id, '')}
+                            >
+                              <X className="size-4" />
+                            </Button>
                           )}
                         </>
                       )}
@@ -1052,19 +1043,17 @@ const MergePdfTool = () => {
                               <ArrowDown className="size-4" />
                             </Button>
                           </ActionTooltip>
-                          <ActionTooltip label="Remove PDF">
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              aria-label={`Remove ${src.file.name}`}
-                              disabled={busy}
-                              onClick={() => handleRemoveSource(src.id)}
-                              className="text-muted-foreground hover:text-destructive-ink"
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          </ActionTooltip>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Remove ${src.file.name}`}
+                            disabled={busy}
+                            onClick={() => handleRemoveSource(src.id)}
+                            className="text-muted-foreground hover:text-destructive-ink"
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
                         </div>
                       </li>
                     );

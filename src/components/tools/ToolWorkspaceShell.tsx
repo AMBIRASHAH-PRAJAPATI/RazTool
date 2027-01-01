@@ -416,7 +416,7 @@ export const ImageFileHeader: React.FC<FileCardHeaderProps> = ({
       }
     >
       <div className="min-w-0">
-        <p className="text-sm font-mono font-semibold text-foreground line-clamp-2 break-all ph-mask" title={fileName}>
+        <p className="text-sm font-mono font-semibold text-foreground truncate ph-mask" title={fileName}>
           {fileName}
         </p>
         <p className="text-xs text-muted-foreground mt-0.5 tabular-nums">{metaText}</p>
@@ -539,16 +539,14 @@ export const PrecisionControlsMenu: React.FC<PrecisionControlsMenuProps> = ({
             <span className="text-xs font-mono font-semibold text-foreground">
               {title || label}
             </span>
-            <ActionTooltip label="Close">
-              <button
-                type="button"
-                aria-label="Close precision menu"
-                onClick={() => setOpen(false)}
-                className="min-h-[36px] min-w-[36px] -my-1.5 -mr-1.5 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-surface-subtle transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </ActionTooltip>
+            <button
+              type="button"
+              aria-label="Close precision menu"
+              onClick={() => setOpen(false)}
+              className="min-h-[36px] min-w-[36px] -my-1.5 -mr-1.5 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-surface-subtle transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
           <div className="space-y-3">{children}</div>
         </div>

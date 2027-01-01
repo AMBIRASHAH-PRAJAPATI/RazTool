@@ -41,6 +41,7 @@ import {
   resolvePdfPageScope,
   type PdfPageScopeState,
 } from '@/lib/pdfPageRanges';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { buildZipBlob } from '@/lib/zipBuilder';
 import { PdfPageScopeSelector } from './PdfPreviewBar';
@@ -77,7 +78,7 @@ const PdfToImageTool = () => {
   const [quality, setQuality] = useState(DEFAULT_QUALITY);
   const [pageScope, setPageScope] = useState<PdfPageScopeState>(() => createInitialPdfPageScope(1));
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const isMobile = useIsMobile();
 
   const [processing, setProcessing] = useState(false);
   const [processingStage, setProcessingStage] = useState<ProcessingStage>('engine');
@@ -102,14 +103,6 @@ const PdfToImageTool = () => {
   const revokePages = (list: RenderedPage[]) => {
     list.forEach((p) => URL.revokeObjectURL(p.url));
   };
-
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    const sync = () => setIsMobile(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -560,17 +553,15 @@ const PdfToImageTool = () => {
 
                     <div className="relative flex items-center justify-center rounded-lg bg-surface-sunken px-12 sm:px-14 py-4 min-h-[240px]">
                       {pageCount > 1 && (
-                        <ActionTooltip label="Previous page">
-                          <button
-                            type="button"
-                            disabled={pageLoading || currentPage <= 1}
-                            onClick={() => handlePageChange(currentPage - 1)}
-                            aria-label="Previous page"
-                            className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
-                          >
-                            <ChevronLeft className="size-4 sm:size-5" />
-                          </button>
-                        </ActionTooltip>
+                        <button
+                          type="button"
+                          disabled={pageLoading || currentPage <= 1}
+                          onClick={() => handlePageChange(currentPage - 1)}
+                          aria-label="Previous page"
+                          className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <ChevronLeft className="size-4 sm:size-5" />
+                        </button>
                       )}
 
                       <img
@@ -580,17 +571,15 @@ const PdfToImageTool = () => {
                       />
 
                       {pageCount > 1 && (
-                        <ActionTooltip label="Next page">
-                          <button
-                            type="button"
-                            disabled={pageLoading || currentPage >= pageCount}
-                            onClick={() => handlePageChange(currentPage + 1)}
-                            aria-label="Next page"
-                            className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
-                          >
-                            <ChevronRight className="size-4 sm:size-5" />
-                          </button>
-                        </ActionTooltip>
+                        <button
+                          type="button"
+                          disabled={pageLoading || currentPage >= pageCount}
+                          onClick={() => handlePageChange(currentPage + 1)}
+                          aria-label="Next page"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <ChevronRight className="size-4 sm:size-5" />
+                        </button>
                       )}
                     </div>
                   </>
@@ -748,35 +737,31 @@ const PdfToImageTool = () => {
               <div className="flex items-center gap-1 shrink-0">
                 {pages.length > 1 && (
                   <>
-                    <ActionTooltip label="Previous image">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label="Previous image"
-                        disabled={inspectIdx <= 0}
-                        onClick={() => setInspectIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
-                      >
-                        <ChevronLeft className="size-4" />
-                      </Button>
-                    </ActionTooltip>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Previous image"
+                      disabled={inspectIdx <= 0}
+                      onClick={() => setInspectIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
+                    >
+                      <ChevronLeft className="size-4" />
+                    </Button>
                     <span className="px-1 font-mono text-xs text-foreground tabular-nums">
                       {inspectIdx + 1} / {pages.length}
                     </span>
-                    <ActionTooltip label="Next image">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label="Next image"
-                        disabled={inspectIdx >= pages.length - 1}
-                        onClick={() =>
-                          setInspectIdx((i) => (i !== null && i < pages.length - 1 ? i + 1 : i))
-                        }
-                      >
-                        <ChevronRight className="size-4" />
-                      </Button>
-                    </ActionTooltip>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Next image"
+                      disabled={inspectIdx >= pages.length - 1}
+                      onClick={() =>
+                        setInspectIdx((i) => (i !== null && i < pages.length - 1 ? i + 1 : i))
+                      }
+                    >
+                      <ChevronRight className="size-4" />
+                    </Button>
                   </>
                 )}
                 <ActionTooltip label="Download image">
@@ -790,17 +775,15 @@ const PdfToImageTool = () => {
                     <Download className="size-4" />
                   </Button>
                 </ActionTooltip>
-                <ActionTooltip label="Close preview">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Close preview"
-                    onClick={() => setInspectIdx(null)}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </ActionTooltip>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Close preview"
+                  onClick={() => setInspectIdx(null)}
+                >
+                  <X className="size-4" />
+                </Button>
               </div>
             </div>
             <div className="p-4 bg-surface-sunken flex-1 overflow-auto flex items-center justify-center min-h-[320px]">

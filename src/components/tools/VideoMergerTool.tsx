@@ -499,18 +499,16 @@ const VideoMergerTool = () => {
                 <span className="text-foreground font-semibold truncate" title={previewClip.file.name}>
                   Previewing: {previewClip.file.name}
                 </span>
-                <ActionTooltip label="Close preview">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Close preview"
-                    onClick={() => setPreviewClipId(null)}
-                    className="h-9 w-9 text-muted-foreground hover:text-foreground shrink-0"
-                  >
-                    <X className="w-4 h-4" />
-                  </Button>
-                </ActionTooltip>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Close preview"
+                  onClick={() => setPreviewClipId(null)}
+                  className="h-9 w-9 text-muted-foreground hover:text-foreground shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
               </div>
               <div className="flex justify-center bg-black rounded-md overflow-hidden">
                 <video
@@ -713,7 +711,7 @@ const VideoMergerTool = () => {
           </div>
 
           {/* Unboxed Inline Summary & Colored Upscale Notice */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-4 sm:gap-x-5 gap-y-1.5 py-2.5 border-y border-border-subtle text-xs font-mono text-muted-foreground tabular-nums">
             <span>
               <strong className="text-foreground">{clips.length}</strong>{' '}
               {clips.length === 1 ? 'clip' : 'clips'} ({formatBytes(totalInputBytes)})

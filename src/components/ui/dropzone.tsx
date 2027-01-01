@@ -116,7 +116,7 @@ function FileDropzone({
           onDragLeave={() => setDragActive(false)}
           onDrop={handleDrop}
           className={cn(
-            'group flex flex-col items-center justify-center gap-2 rounded-lg border-[1.5px] border-dashed px-4 py-8 text-center transition-[border-color,background-color,transform] duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:opacity-50',
+            'group w-full flex flex-col items-center justify-center gap-2 rounded-lg border-[1.5px] border-dashed px-4 py-8 text-center transition-[border-color,background-color,transform] duration-[var(--duration-fast)] focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:opacity-50',
             dragActive
               ? 'border-solid border-primary bg-primary-soft/50 text-primary-ink scale-[0.99]'
               : 'border-border-control bg-transparent text-muted-foreground hover:border-primary hover:bg-primary-soft/25 hover:text-foreground',
