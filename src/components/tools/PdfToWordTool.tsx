@@ -888,21 +888,6 @@ const PdfToWordTool = () => {
                   ]}
                 />
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {previewTab === 'word' && (
-                    <ActionTooltip label={wordFitPage ? 'Zoom in' : 'Fit page'}>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label={wordFitPage ? 'Zoom in' : 'Fit page'}
-                        aria-pressed={!wordFitPage}
-                        onClick={() => setWordFitPage((v) => !v)}
-                        className="size-9"
-                      >
-                        {wordFitPage ? <ZoomIn className="size-4" /> : <ZoomOut className="size-4" />}
-                      </Button>
-                    </ActionTooltip>
-                  )}
                   {selectedPages.length > 0 && (
                     <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums shrink-0">
                       {safePreviewIdx + 1} / {selectedPages.length}
@@ -912,6 +897,24 @@ const PdfToWordTool = () => {
               </div>
 
               <div className="relative rounded-lg bg-surface-sunken overflow-hidden">
+                {previewTab === 'word' && (
+                  <ActionTooltip label={wordFitPage ? 'Zoom in' : 'Fit page'}>
+                    <button
+                      type="button"
+                      aria-label={wordFitPage ? 'Zoom in' : 'Fit page'}
+                      aria-pressed={!wordFitPage}
+                      onClick={() => setWordFitPage((v) => !v)}
+                      className={`absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-full text-[11px] font-mono font-semibold backdrop-blur-md transition-colors cursor-pointer shadow-sm ${
+                        !wordFitPage
+                          ? 'bg-primary/90 text-primary-foreground hover:bg-primary'
+                          : 'bg-black/45 text-white hover:bg-black/65'
+                      }`}
+                    >
+                      {wordFitPage ? <ZoomIn className="size-3.5" /> : <ZoomOut className="size-3.5" />}
+                      <span>{wordFitPage ? '2×' : '1×'}</span>
+                    </button>
+                  </ActionTooltip>
+                )}
                 {selectedPages.length > 1 && (
                   <button
                     type="button"

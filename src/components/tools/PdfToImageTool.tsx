@@ -652,10 +652,9 @@ const PdfToImageTool = () => {
                         />
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute bottom-1.5 left-1/2 -translate-x-1/2 rounded-full bg-surface-elevated/92 border border-border-control/35 px-2 py-0.5 text-[10px] font-medium text-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity inline-flex items-center gap-1 shadow-[var(--shadow-bench)]"
+                          className="pointer-events-none absolute top-2 right-2 rounded-full bg-black/45 backdrop-blur-md p-1.5 text-white opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity inline-flex items-center justify-center shadow-sm"
                         >
-                          <ZoomIn className="size-3" />
-                          Zoom
+                          <ZoomIn className="size-3.5" />
                         </span>
                       </button>
                       <figcaption className="px-2.5 py-2 flex items-center justify-between gap-2 border-t border-border-subtle">
