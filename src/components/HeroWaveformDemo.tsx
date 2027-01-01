@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, AudioWaveform, Pause, Play, RotateCcw } from 'lucide-react';
 import { formatTimeSeconds } from '@/lib/audioUtils';
+import { SliderField } from '@/components/ui/slider';
+import { SegmentedControl } from '@/components/ui/segmented';
 
 const SAMPLE_DURATION = 12.0;
 const BAR_HEIGHTS = [
@@ -128,7 +130,7 @@ const HeroWaveformDemo = () => {
             />
           )}
 
-          <div className="relative h-28 flex items-center justify-between gap-[3px] select-none" aria-hidden="true">
+          <div className="relative h-28 flex items-center justify-between gap-1 select-none" aria-hidden="true">
             {BAR_HEIGHTS.map((height, idx) => {
               const ratio = idx / (BAR_HEIGHTS.length - 1);
               const inRange = ratio >= startRatio && ratio <= endRatio;
@@ -146,51 +148,41 @@ const HeroWaveformDemo = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <label className="text-xs font-mono text-muted-foreground space-y-1">
-            <span className="flex justify-between tabular-nums">
-              <span>Start</span>
-              <span className="text-foreground font-semibold">{formatTimeSeconds(startSec)}</span>
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={Number((endSec - 0.5).toFixed(1))}
-              step={0.1}
-              value={startSec}
-              onChange={(e) => {
-                stopAudio();
-                setStartSec(parseFloat(e.target.value));
-              }}
-              className="w-full"
-            />
-          </label>
-          <label className="text-xs font-mono text-muted-foreground space-y-1">
-            <span className="flex justify-between tabular-nums">
-              <span>End</span>
-              <span className="text-foreground font-semibold">{formatTimeSeconds(endSec)}</span>
-            </span>
-            <input
-              type="range"
-              min={Number((startSec + 0.5).toFixed(1))}
-              max={SAMPLE_DURATION}
-              step={0.1}
-              value={endSec}
-              onChange={(e) => {
-                stopAudio();
-                setEndSec(parseFloat(e.target.value));
-              }}
-              className="w-full"
-            />
-          </label>
+          <SliderField
+            id="hero-demo-start"
+            label="Start"
+            value={startSec}
+            min={0}
+            max={Number((endSec - 0.5).toFixed(1))}
+            step={0.1}
+            formatValue={formatTimeSeconds}
+            onValueChange={(v) => {
+              stopAudio();
+              setStartSec(v);
+            }}
+          />
+          <SliderField
+            id="hero-demo-end"
+            label="End"
+            value={endSec}
+            min={Number((startSec + 0.5).toFixed(1))}
+            max={SAMPLE_DURATION}
+            step={0.1}
+            formatValue={formatTimeSeconds}
+            onValueChange={(v) => {
+              stopAudio();
+              setEndSec(v);
+            }}
+          />
         </div>
       </div>
 
-      <div className="px-5 py-3 border-t border-border-subtle bg-surface-subtle/50 flex flex-wrap items-center justify-between gap-3">
+      <div className="px-4 sm:px-5 py-3 border-t border-border-subtle bg-surface-subtle/50 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={handleTogglePreview}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 text-xs font-semibold bg-card text-foreground border border-border rounded-md hover:border-border-strong transition-colors active:scale-[0.98]"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 text-xs font-semibold bg-card text-foreground border border-border-control rounded-md hover:border-border-strong transition-colors active:scale-[0.98]"
           >
             {isPlaying ? <Pause className="w-3.5 h-3.5 text-primary-ink" /> : <Play className="w-3.5 h-3.5 text-primary-ink" />}
             <span>{isPlaying ? 'Stop' : 'Play'}</span>
@@ -209,33 +201,22 @@ const HeroWaveformDemo = () => {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div
-            className="inline-flex rounded-md bg-surface-sunken p-0.5 shadow-[var(--shadow-recessed)]"
-            role="group"
-            aria-label="Export format"
-          >
-            {(['MP3', 'WAV'] as const).map((fmt) => (
-              <button
-                key={fmt}
-                type="button"
-                aria-pressed={exportFormat === fmt}
-                onClick={() => setExportFormat(fmt)}
-                className={`min-h-[34px] px-2.5 text-xs font-mono rounded-[5px] transition-[background-color,color,box-shadow] duration-[var(--duration-fast)] ${
-                  exportFormat === fmt
-                    ? 'bg-card text-foreground font-semibold shadow-[var(--shadow-bench)]'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {fmt}
-              </button>
-            ))}
-          </div>
+        <div className="flex items-center gap-2 ml-auto">
+          <SegmentedControl
+            value={exportFormat}
+            onValueChange={setExportFormat}
+            ariaLabel="Export format"
+            size="sm"
+            options={[
+              { value: 'MP3', label: 'MP3' },
+              { value: 'WAV', label: 'WAV' },
+            ]}
+          />
           <Link
             to="/tools/mp3-cutter"
-            className="group inline-flex items-center gap-1.5 min-h-[40px] px-3.5 text-xs font-semibold bg-foreground text-background rounded-md hover:opacity-90 transition-opacity active:scale-[0.98]"
+            className="group inline-flex items-center gap-1.5 min-h-[40px] px-3.5 text-xs font-semibold bg-foreground text-background rounded-md hover:opacity-90 transition-opacity active:scale-[0.98] whitespace-nowrap"
           >
-            <span>Try with your file</span>
+            <span>Open cutter</span>
             <ArrowRight className="w-3.5 h-3.5 transition-transform duration-[var(--duration-fast)] group-hover:translate-x-0.5" />
           </Link>
         </div>

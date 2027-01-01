@@ -56,7 +56,7 @@ export default function HomeToolsOverview() {
                 <Link
                   key={tool.title}
                   to={tool.to}
-                  className="group bg-card border border-border hover:border-border-strong rounded-lg p-5 shadow-[var(--shadow-bench)] transition-[border-color,background-color] duration-[var(--duration-fast)] space-y-3"
+                  className="group bg-card border border-border-subtle hover:border-border-strong rounded-lg p-5 shadow-[var(--shadow-bench)] transition-[border-color,background-color] duration-[var(--duration-fast)] space-y-3"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="w-9 h-9 rounded-md bg-surface-subtle text-foreground flex items-center justify-center group-hover:bg-primary-soft group-hover:text-primary-ink transition-colors duration-[var(--duration-fast)]">

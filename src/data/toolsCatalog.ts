@@ -2345,7 +2345,7 @@ export const MEDIA_TOOLS: MediaToolItem[] = [
 export const STATIC_ROUTES = ['/', '/tools', '/legal'] as const;
 
 export const CATEGORY_ORDER: ToolCategory[] = ['audio', 'video', 'image', 'pdf', 'utilities'];
-export const NAV_CATEGORY_IDS: ToolCategory[] = ['audio', 'video', 'image', 'pdf'];
+export const NAV_CATEGORY_IDS: ToolCategory[] = ['audio', 'video', 'image', 'pdf', 'utilities'];
 
 export const ROADMAP_PHASES = [
   { phase: '0 — Foundation', deliverables: 'Design tokens, Editorial UI, Directory, Shared Tool Template', status: 'Live' },

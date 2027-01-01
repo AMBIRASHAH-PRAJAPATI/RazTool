@@ -11,7 +11,7 @@ export default function HomeHero() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
         <div className="lg:col-span-5 space-y-5 text-center lg:text-left">
           <h1 className="font-display text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-[-0.03em] text-foreground leading-[1.06] text-balance">
-            Edit media in your browser. Nothing leaves your device.
+            Edit media and PDFs. Your files stay in your browser.
           </h1>
 
           <p className="text-base sm:text-[17px] text-foreground-secondary leading-relaxed text-pretty max-w-lg mx-auto lg:mx-0">
@@ -28,7 +28,7 @@ export default function HomeHero() {
             </Link>
             <Link
               to="/tools?category=pdf"
-              className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 text-sm font-semibold bg-card text-foreground rounded-md border border-border hover:border-border-strong hover:bg-surface-subtle transition-colors duration-[var(--duration-fast)] active:scale-[0.98]"
+              className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 py-2.5 text-sm font-semibold bg-card text-foreground rounded-md border border-border-control hover:border-border-strong hover:bg-surface-subtle transition-colors duration-[var(--duration-fast)] active:scale-[0.98]"
             >
               <span>PDF tools</span>
             </Link>

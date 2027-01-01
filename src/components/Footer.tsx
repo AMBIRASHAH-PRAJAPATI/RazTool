@@ -19,34 +19,30 @@ const Footer = () => {
             <span>RazWebTools</span>
           </Link>
           <p className="text-sm text-foreground-secondary max-w-sm leading-relaxed">
-            Audio, video, image, PDF, and data tools that run directly inside your browser memory. No accounts, no uploads.
+            Audio, video, image, PDF, and data tools that run inside your browser. No accounts and no watermarks.
           </p>
-          <div className="inline-flex items-center gap-2 text-xs font-mono text-primary-ink pt-0.5">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-primary-ink pt-0.5">
             <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>In-browser processing · Zero file uploads</span>
+            <span>Your files stay in your browser</span>
           </div>
         </div>
 
         <div className="space-y-2">
-          <h3 className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Media tools
-          </h3>
+          <h3 className="text-xs font-semibold text-foreground">Categories</h3>
           <ul className="space-y-0.5 text-sm">
-            <li><Link to="/tools?category=audio" className={linkClass}>Audio tools</Link></li>
-            <li><Link to="/tools?category=video" className={linkClass}>Video tools</Link></li>
-            <li><Link to="/tools?category=image" className={linkClass}>Image tools</Link></li>
-            <li><Link to="/tools?category=pdf" className={linkClass}>PDF tools</Link></li>
-            <li><Link to="/tools/mp3-cutter" className={linkClass}>MP3 Cutter</Link></li>
-            <li><Link to="/tools/mute-video" className={linkClass}>Mute Video</Link></li>
+            <li><Link to="/tools?category=audio" className={linkClass}>Audio</Link></li>
+            <li><Link to="/tools?category=video" className={linkClass}>Video</Link></li>
+            <li><Link to="/tools?category=image" className={linkClass}>Image</Link></li>
+            <li><Link to="/tools?category=pdf" className={linkClass}>PDF</Link></li>
+            <li><Link to="/tools?category=utilities" className={linkClass}>Utilities</Link></li>
           </ul>
         </div>
 
         <div className="space-y-2">
-          <h3 className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Popular
-          </h3>
+          <h3 className="text-xs font-semibold text-foreground">Popular</h3>
           <ul className="space-y-0.5 text-sm">
-            <li><Link to="/tools" className={linkClass}>All tools directory</Link></li>
+            <li><Link to="/tools" className={linkClass}>All tools</Link></li>
+            <li><Link to="/tools/merge-pdf" className={linkClass}>Merge PDF</Link></li>
             <li><Link to="/tools/compress-pdf" className={linkClass}>Compress PDF</Link></li>
             <li><Link to="/tools/image-background" className={linkClass}>Background Remover</Link></li>
             <li><Link to="/tools/qr-code" className={linkClass}>QR Code Studio</Link></li>
@@ -54,9 +50,7 @@ const Footer = () => {
         </div>
 
         <div className="col-span-2 md:col-span-1 space-y-2">
-          <h3 className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Policies
-          </h3>
+          <h3 className="text-xs font-semibold text-foreground">Policies</h3>
           <ul className="grid grid-cols-2 md:grid-cols-1 gap-x-4 space-y-0.5 text-sm">
             <li><Link to="/legal#about" className={linkClass}>About</Link></li>
             <li><Link to="/legal#privacy" className={linkClass}>Privacy policy</Link></li>
@@ -69,8 +63,8 @@ const Footer = () => {
 
       <div className="border-t border-border-subtle">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left text-xs text-muted-foreground">
-          <p>© {new Date().getFullYear()} RazWebTools. For personal and authorized media workflows.</p>
-          <p className="font-mono">Local files never leave your device</p>
+          <p>© {new Date().getFullYear()} RazWebTools. For personal and authorized workflows.</p>
+          <p>Your files stay in your browser.</p>
         </div>
       </div>
     </footer>

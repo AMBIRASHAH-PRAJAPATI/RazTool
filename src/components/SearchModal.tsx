@@ -96,6 +96,7 @@ const SearchModal = ({ open, onClose }: SearchModalProps) => {
       ariaLabel="Search RazWebTools utilities"
       placement="top"
       maxWidthClassName="max-w-xl"
+      instant
     >
       <div className="flex items-center gap-2.5 px-3.5 sm:px-4 py-2 border-b border-border-subtle shrink-0">
         <Search className="w-4 h-4 text-muted-foreground shrink-0" />

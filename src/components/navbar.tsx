@@ -222,7 +222,8 @@ const Navbar = () => {
               const active = isNavActive(item.to);
               const cat = item.cat;
               const isOpen = cat !== null && hoveredCat === cat;
-              const menuTools = cat ? toolsByCat[cat].slice(0, 12) : [];
+              const menuTools = cat ? toolsByCat[cat] : [];
+              const alignRight = cat === 'pdf' || cat === 'utilities';
 
               if (!cat) {
                 return (
@@ -283,17 +284,22 @@ const Navbar = () => {
                     <div
                       role="menu"
                       aria-label={`${item.label} tools`}
-                      className="absolute left-0 top-full pt-2 z-[var(--z-popover)] w-[420px]"
+                      className={`absolute top-full pt-2 z-[var(--z-popover)] ${
+                        menuTools.length > 14 ? 'w-[540px]' : 'w-[440px]'
+                      } max-w-[calc(100vw-2rem)] ${alignRight ? 'right-0' : 'left-0'}`}
                     >
-                      <div className="rounded-lg border border-border bg-surface-elevated shadow-[var(--shadow-floating)] overflow-hidden animate-rb-popover-in" style={{ transformOrigin: 'top left' }}>
-                        <div className="p-2 grid grid-cols-2 gap-0.5 max-h-[360px] overflow-y-auto">
+                      <div
+                        className="rounded-lg border border-border-control/45 bg-surface-elevated shadow-[var(--shadow-floating)] overflow-hidden animate-rb-popover-in"
+                        style={{ transformOrigin: alignRight ? 'top right' : 'top left' }}
+                      >
+                        <div className="p-2 grid grid-cols-2 gap-0.5 max-h-[420px] overflow-y-auto">
                           {menuTools.map((tool) => (
                             <Link
                               key={tool.slug}
                               role="menuitem"
                               to={`/tools/${tool.slug}`}
                               onClick={() => setHoveredCat(null)}
-                              className="px-3 py-2 rounded-md text-xs font-medium text-foreground hover:bg-primary-soft hover:text-primary-ink transition-colors truncate"
+                              className="px-3 py-2 rounded-md text-xs font-medium text-foreground leading-snug hover:bg-primary-soft hover:text-primary-ink transition-colors"
                             >
                               {tool.name}
                             </Link>
@@ -301,7 +307,7 @@ const Navbar = () => {
                         </div>
                         <div className="px-3 py-2 border-t border-border-subtle bg-surface-subtle/55 flex items-center justify-between">
                           <span className="text-[11px] font-mono text-muted-foreground tabular-nums">
-                            {toolsByCat[cat].length} {item.label.toLowerCase()} tools
+                            {menuTools.length} {item.label.toLowerCase()} {menuTools.length === 1 ? 'tool' : 'tools'}
                           </span>
                           <Link
                             to={item.to}
@@ -326,7 +332,7 @@ const Navbar = () => {
                 type="button"
                 onClick={() => setSearchOpen(true)}
                 aria-label="Search tools"
-                className="inline-flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] lg:min-h-[38px] lg:min-w-0 px-2.5 sm:px-3 text-xs font-medium text-muted-foreground bg-card border border-border rounded-md hover:border-border-strong hover:text-foreground transition-colors duration-[var(--duration-fast)]"
+                className="inline-flex items-center justify-center gap-2 min-w-[44px] min-h-[44px] lg:min-h-[38px] lg:min-w-0 px-2.5 sm:px-3 text-xs font-medium text-muted-foreground bg-card border border-border-control rounded-md hover:border-border-strong hover:text-foreground transition-colors duration-[var(--duration-fast)]"
               >
                 <Search className="w-4 h-4 lg:w-3.5 lg:h-3.5 shrink-0" />
                 <span className="hidden sm:inline">Search</span>
@@ -353,7 +359,7 @@ const Navbar = () => {
               aria-expanded={mobileOpen}
               aria-controls="mobile-nav-sheet"
               onClick={() => setMobileOpen((prev) => !prev)}
-              className="lg:hidden w-11 h-11 inline-flex items-center justify-center rounded-md border border-border bg-card text-foreground hover:border-border-strong transition-colors active:scale-[0.96]"
+              className="lg:hidden w-11 h-11 inline-flex items-center justify-center rounded-md border border-border-control bg-card text-foreground hover:border-border-strong transition-colors active:scale-[0.96]"
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>

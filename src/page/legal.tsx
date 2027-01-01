@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Info } from 'lucide-react';
 import { buildRouteMeta } from '@/lib/seo';
 import {
   CATEGORY_ORDER,
@@ -18,24 +18,25 @@ export function meta() {
 
 const REPO_ISSUES_URL = 'https://github.com/AMBIRASHAH-PRAJAPATI/RazWebTools/issues';
 const LINKEDIN_URL = 'https://www.linkedin.com/in/ambirashah-prajapati/';
-const LAST_UPDATED = '29 December 2026';
+const LAST_UPDATED = '1 January 2027';
 
 function LegalPage() {
   const { localCount, byCategory } = getRegistrySummary();
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-12 space-y-10">
-      <header className="space-y-3 border-b border-border-subtle pb-6 text-center sm:text-left">
-        <span className="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Documentation &amp; policies
-        </span>
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-10">
+      <header className="space-y-3 border-b border-border-subtle pb-6">
         <h1 className="font-display text-3xl sm:text-4xl font-bold text-foreground text-balance">
           About, privacy &amp; terms
         </h1>
         <p className="text-xs font-mono text-muted-foreground tabular-nums">
           Last updated: {LAST_UPDATED} · {localCount} in-browser tools
         </p>
-        <nav aria-label="Legal sections" className="pt-2 flex flex-wrap justify-center sm:justify-start gap-2">
+        <p className="inline-flex items-start gap-2 text-xs text-warning-ink pt-1">
+          <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>Draft policy text provided for transparency and awaiting formal legal review.</span>
+        </p>
+        <nav aria-label="Legal sections" className="pt-2 flex flex-wrap gap-2">
           {[
             { href: '#about', label: 'About' },
             { href: '#privacy', label: 'Privacy' },
@@ -47,7 +48,7 @@ function LegalPage() {
             <a
               key={item.href}
               href={item.href}
-              className="text-xs font-mono px-3 py-1.5 rounded-md bg-surface-subtle text-foreground-secondary hover:text-foreground hover:bg-primary-soft hover:text-primary-ink transition-colors min-h-[40px] inline-flex items-center"
+              className="text-xs font-medium px-3 py-1.5 rounded-md bg-surface-subtle text-foreground-secondary hover:bg-primary-soft hover:text-primary-ink transition-colors min-h-[40px] inline-flex items-center"
             >
               {item.label}
             </a>
@@ -58,7 +59,7 @@ function LegalPage() {
       <section id="about" className="space-y-3 scroll-mt-24">
         <h2 className="font-display text-2xl font-bold text-foreground">About RazWebTools</h2>
         <p className="text-sm sm:text-[15px] text-foreground-secondary leading-relaxed">
-          RazWebTools is a local-first media utility workspace with {localCount} browser-based tools running locally (via Web Audio API, HTML5 Canvas, FFmpeg.wasm, PDF.js/pdf-lib, MediaPipe, and QR decoders). No account wall or output watermarks are added.
+          RazWebTools is a browser-based media utility suite with {localCount} tools running locally via Web Audio API, HTML5 Canvas, FFmpeg.wasm, PDF.js, pdf-lib, MediaPipe, Tesseract, and QR decoders. No accounts or output watermarks are added.
         </p>
         <p className="text-sm sm:text-[15px] text-foreground-secondary leading-relaxed">
           Built and maintained by{' '}
@@ -66,7 +67,7 @@ function LegalPage() {
             href={LINKEDIN_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-primary-ink font-semibold underline underline-offset-4 hover:opacity-80 inline-flex items-center gap-1"
+            className="text-primary-ink font-semibold underline underline-offset-4 hover:opacity-80 inline-flex items-center gap-1 min-h-[28px] py-1"
           >
             Ambirashah Prajapati (LinkedIn)
             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
@@ -79,16 +80,16 @@ function LegalPage() {
         <h2 className="font-display text-2xl font-bold text-foreground">Privacy policy &amp; file retention</h2>
         <ul className="space-y-3 text-sm sm:text-[15px] text-foreground-secondary list-disc pl-5 leading-relaxed">
           <li>
-            <strong className="text-foreground">In-browser tools ({localCount} tools under /tools):</strong> Your audio, video, image, and PDF files stay inside your browser memory and are never uploaded to our server. Temporary Blob preview URLs are revoked automatically when you replace a file, reset, or close the tab.
+            <strong className="text-foreground">In-browser tools ({localCount} tools under /tools):</strong> Your files stay in your browser memory and are not uploaded to a RazWebTools server. Temporary preview URLs are revoked when you replace a file, reset, or close the tab.
           </li>
           <li>
-            <strong className="text-foreground">Third-party engine &amp; font requests:</strong> FFmpeg.wasm tools download the WebAssembly engine core from public CDNs (jsDelivr with unpkg fallback, or a configured self-hosted base URL), Background Remover loads MediaPipe Vision WASM + the Selfie Segmenter model from jsDelivr / Google Cloud Storage on first use, and OCR downloads open-source Tesseract.js worker and language data from jsDelivr on first run. Your files themselves never leave your device. Web fonts may be requested from Google Fonts depending on your browser cache.
+            <strong className="text-foreground">Fonts &amp; third-party engine requests:</strong> UI fonts are self-hosted with the app bundle (no external Google Fonts requests). FFmpeg.wasm loads its engine from public CDNs (jsDelivr with unpkg fallback, or a configured self-hosted base URL), Background Remover loads MediaPipe Vision WASM and model assets on first use, and OCR downloads Tesseract.js worker and language data on first run.
           </li>
           <li>
-            <strong className="text-foreground">Cookies &amp; local storage:</strong> RazWebTools stores UI preferences (theme mode, starred favourite tools, recently used tools) and a pseudonymous PostHog session identifier in your browser&apos;s <code className="font-mono text-xs bg-surface-subtle px-1 py-0.5 rounded-[4px]">localStorage</code>. No user accounts or advertising cookies are used.
+            <strong className="text-foreground">Cookies &amp; local storage:</strong> RazWebTools stores UI preferences (theme mode, starred tools, recently used tools) and a pseudonymous PostHog session identifier in your browser&apos;s <code className="font-mono text-xs bg-surface-subtle px-1 py-0.5 rounded-[4px]">localStorage</code>. No user accounts or advertising cookies are used.
           </li>
           <li>
-            <strong className="text-foreground">Privacy-first usage telemetry &amp; session replay:</strong> When enabled in production, RazWebTools uses PostHog to measure aggregate feature usage (tool counts, search selections, output formats, processing duration, client runtime errors) and record anonymized UI interaction replays to improve usability. Passwords, text inputs, file inputs, displayed filenames, local media/blob previews, canvas contents, and extracted text/table/metadata previews are masked or blocked from recording, no advertising cookies are used, and browser Do Not Track preferences are respected.
+            <strong className="text-foreground">Usage analytics &amp; error diagnostics:</strong> When configured in production, PostHog records aggregate tool usage (tool slug, search selection, output format, duration, and sanitized error context) plus masked UI session replays. Inputs, text, file inputs, local media/blob previews, canvas output, and filenames/local paths inside error messages are masked or redacted before sending. Browser Do Not Track preferences are respected.
           </li>
         </ul>
       </section>
@@ -106,13 +107,13 @@ function LegalPage() {
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-foreground">{getCategoryLabel(category)}</h3>
                   <span className="text-xs font-mono text-muted-foreground shrink-0 tabular-nums">
-                    {tools.length} tools
+                    {tools.length} {tools.length === 1 ? 'tool' : 'tools'}
                   </span>
                 </div>
                 <ul className="space-y-1 text-xs text-foreground-secondary">
                   {tools.map((tool) => (
                     <li key={tool.slug}>
-                      <Link to={`/tools/${tool.slug}`} className="hover:text-primary-ink hover:underline underline-offset-2">
+                      <Link to={`/tools/${tool.slug}`} className="inline-flex items-center min-h-[28px] hover:text-primary-ink hover:underline underline-offset-2">
                         {tool.name}
                       </Link>
                     </li>
@@ -157,7 +158,7 @@ function LegalPage() {
             href={`${REPO_ISSUES_URL}/new?title=Copyright%20or%20Privacy%20Inquiry`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-md border border-border bg-card text-foreground text-sm font-semibold hover:border-border-strong hover:bg-surface-subtle transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-md border border-border-control bg-card text-foreground text-sm font-semibold hover:border-border-strong hover:bg-surface-subtle transition-colors"
           >
             <ExternalLink className="w-4 h-4 shrink-0" />
             <span>Privacy / copyright request</span>
@@ -166,7 +167,7 @@ function LegalPage() {
             href={LINKEDIN_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-md border border-border bg-card text-foreground text-sm font-semibold hover:border-border-strong hover:bg-surface-subtle transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-md border border-border-control bg-card text-foreground text-sm font-semibold hover:border-border-strong hover:bg-surface-subtle transition-colors"
           >
             <ExternalLink className="w-4 h-4 shrink-0" />
             <span>Connect on LinkedIn</span>
