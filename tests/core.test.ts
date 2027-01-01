@@ -534,7 +534,12 @@ test('catalog tool counts, related slugs, and tool safety guards hold', () => {
   assert.ok(!clearBeforeRun.includes('resultUrlMgr.clear()'), 'useToolJob must not wipe prior snapshot before execute succeeds');
 
   const extractSrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/ExtractPdfImagesTool.tsx'), 'utf8');
-  assert.ok(extractSrc.includes('resolvePdfJsObj') && extractSrc.includes('StaleResultNotice'));
+  assert.ok(
+    extractSrc.includes('resolvePdfJsObj') &&
+      extractSrc.includes('isStale && !processing') &&
+      extractSrc.includes('role="status"') &&
+      extractSrc.includes('Output format changed.')
+  );
 
   const graySrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/GrayscalePdfTool.tsx'), 'utf8');
   assert.ok(graySrc.includes('lum >= 165 ? 255 : 0') && graySrc.includes('WarningBanner'));

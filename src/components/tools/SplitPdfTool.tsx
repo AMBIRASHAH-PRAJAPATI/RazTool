@@ -1,196 +1,298 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Download, PackageCheck, RotateCw, Scissors } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Download,
+  FilePlus2,
+  PackageCheck,
+  RotateCcw,
+  RotateCw,
+  Scissors,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { ProcessingStageOverlay, type ProcessingStage } from '@/components/ui/processing-overlay';
+import { ActionTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import { MAX_PDF_PAGES, renderPdfThumbnails, validatePdfFile } from '@/lib/pdfJsLoader';
 import { formatPageListCompact, parsePageRanges } from '@/lib/pdfPageRanges';
 import { buildZipBlob } from '@/lib/zipBuilder';
 import { PdfOutputPreview } from './PdfPreviewBar';
-import {
-  EstimatePanel,
-  ImageFileHeader,
-  MediaDropzone,
-  ProcessingStatusBar,
-  StaleResultNotice,
-  ToolErrorBanner,
-  ToolResultHeader,
-  formatBytes,
-} from './ToolWorkspaceShell';
-
-interface PageCard {
-  pageNum: number;
-  selected: boolean;
-  rotateDeg: 0 | 90 | 180 | 270;
-  thumbUrl: string;
-}
+import { ToolErrorBanner, formatBytes } from './ToolWorkspaceShell';
+import { VisualPageBoard, type BoardPageItem } from './VisualPageBoard';
 
 interface SplitFileOutput {
   name: string;
   blob: Blob;
 }
 
+function plural(n: number, singular: string, pluralWord = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : pluralWord}`;
+}
+
 const SplitPdfTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
-  const [pages, setPages] = useState<PageCard[]>([]);
+  const [pages, setPages] = useState<BoardPageItem[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [rangeDraft, setRangeDraft] = useState('');
-  const [rangeNote, setRangeNote] = useState('');
+  const [rangeError, setRangeError] = useState('');
   const [exportMode, setExportMode] = useState<'single' | 'split'>('single');
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
 
   const [inspecting, setInspecting] = useState(false);
   const [processing, setProcessing] = useState(false);
+  const [processingStage, setProcessingStage] = useState<ProcessingStage>('engine');
   const [statusText, setStatusText] = useState('');
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [lastOutcome, setLastOutcome] = useState<'success' | 'cancelled' | 'error' | null>(null);
 
   const [singleBlob, setSingleBlob] = useState<Blob | null>(null);
   const [splitFiles, setSplitFiles] = useState<SplitFileOutput[]>([]);
   const [zipBlob, setZipBlob] = useState<Blob | null>(null);
   const [completedKey, setCompletedKey] = useState('');
 
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const exportBtnRef = useRef<HTMLButtonElement | null>(null);
+  const downloadBtnRef = useRef<HTMLButtonElement | null>(null);
   const loadSeqRef = useRef(0);
   const cancelledRef = useRef(false);
-  const pagesRef = useRef<PageCard[]>([]);
-  pagesRef.current = pages;
-
-  const revokeThumbUrls = (list: PageCard[]) => {
-    list.forEach((p) => {
-      if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
-    });
-  };
+  const urlsRef = useRef<string[]>([]);
 
   useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    const urls = urlsRef.current;
     return () => {
       cancelledRef.current = true;
-      revokeThumbUrls(pagesRef.current);
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      urls.length = 0;
     };
   }, []);
 
-  const selectedPages = pages.filter((p) => p.selected);
-  const pageSignature = pages
-    .map((p) => `${p.pageNum}:${p.selected ? 1 : 0}:${p.rotateDeg}`)
-    .join('|');
-  const settingsKey = sourceFile
-    ? `${sourceFile.name}:${sourceFile.size}:${exportMode}:${pageSignature}`
-    : '';
+  const selectedPages = useMemo(
+    () => pages.filter((p) => selectedIds.has(p.id)),
+    [pages, selectedIds]
+  );
+
+  const settingsKey = useMemo(() => {
+    if (!sourceFile) return '';
+    const sig = pages
+      .map((p) => `${p.sourcePageNum}:${selectedIds.has(p.id) ? 1 : 0}:${p.rotation}`)
+      .join('|');
+    return `${sourceFile.name}:${sourceFile.size}:${exportMode}:${sig}`;
+  }, [sourceFile, pages, selectedIds, exportMode]);
 
   const hasResult = Boolean(singleBlob || zipBlob);
   const isStale = Boolean(hasResult && completedKey && settingsKey && completedKey !== settingsKey);
+  const hasFreshResult = hasResult && !isStale;
+  const busy = processing || inspecting;
 
-  const clearOutputs = () => {
+  const modifiedCustomCount = useMemo(() => {
+    let n = 0;
+    if (exportMode !== 'single') n += 1;
+    if (pages.length > 0 && selectedIds.size !== pages.length) n += 1;
+    return n;
+  }, [exportMode, pages.length, selectedIds.size]);
+
+  const clearOutputs = useCallback(() => {
     setSingleBlob(null);
     setSplitFiles([]);
     setZipBlob(null);
     setCompletedKey('');
-  };
+    setLastOutcome(null);
+  }, []);
+
+  const syncDraftFromSelection = useCallback((nextSet: Set<string>, list: BoardPageItem[]) => {
+    const nums = list.filter((p) => nextSet.has(p.id)).map((p) => p.sourcePageNum);
+    setRangeDraft(formatPageListCompact(nums));
+    setRangeError('');
+  }, []);
 
   const handleFileSelected = async (file: File) => {
     const err = validatePdfFile(file);
     if (err) {
-      setError(`"${file.name}": ${err}`);
+      const msg = `"${file.name}": ${err}`;
+      setError(msg);
+      toast.error(msg, { id: 'split-error' });
       return;
     }
 
     const mySeq = ++loadSeqRef.current;
     setError('');
-    setRangeNote('');
+    setRangeError('');
     setInspecting(true);
 
     try {
       const thumbs = await renderPdfThumbnails(
         file,
-        240,
+        260,
         () => loadSeqRef.current !== mySeq
       );
-      if (loadSeqRef.current !== mySeq) return;
+      if (loadSeqRef.current !== mySeq) {
+        thumbs.forEach((t) => {
+          if (t.thumbUrl) URL.revokeObjectURL(t.thumbUrl);
+        });
+        return;
+      }
 
-      const loadedCards: PageCard[] = thumbs.map((t) => ({
-        pageNum: t.pageNum,
-        selected: true,
-        rotateDeg: 0,
+      const loaded: BoardPageItem[] = thumbs.map((t) => ({
+        id: `sp_${t.pageNum}_${Date.now()}`,
+        sourceId: 'src',
+        sourceFile: file,
+        sourceName: file.name,
+        sourcePageNum: t.pageNum,
+        rotation: 0,
         thumbUrl: t.thumbUrl,
+        thumbLoading: false,
       }));
 
+      urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      urlsRef.current = thumbs.map((t) => t.thumbUrl).filter(Boolean);
+
       clearOutputs();
-      setPages((prev) => {
-        revokeThumbUrls(prev);
-        return loadedCards;
-      });
+      toast.dismiss('split-error');
+      setPages(loaded);
+      const allIds = new Set(loaded.map((p) => p.id));
+      setSelectedIds(allIds);
       setSourceFile(file);
-      setRangeDraft(formatPageListCompact(loadedCards.map((p) => p.pageNum)));
+      setRangeDraft(formatPageListCompact(loaded.map((p) => p.sourcePageNum)));
+      setAnnouncement(`Loaded ${plural(loaded.length, 'page')} from ${file.name}.`);
     } catch (e) {
       if (loadSeqRef.current === mySeq) {
-        setError(
+        const msg =
           e instanceof Error
             ? `"${file.name}": Could not open PDF (${e.message}). Encrypted PDFs are not supported.`
-            : `"${file.name}": Failed to load PDF.`
-        );
+            : `"${file.name}": Failed to load PDF.`;
+        setError(msg);
+        toast.error(msg, { id: 'split-error' });
       }
     } finally {
       if (loadSeqRef.current === mySeq) setInspecting(false);
     }
   };
 
-  const togglePage = (pageNum: number) => {
-    setRangeNote('');
-    setPages((prev) => {
-      const next = prev.map((p) => (p.pageNum === pageNum ? { ...p, selected: !p.selected } : p));
-      setRangeDraft(formatPageListCompact(next.filter((p) => p.selected).map((p) => p.pageNum)));
+  const handleToggleSelect = (id: string, checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      syncDraftFromSelection(next, pages);
       return next;
     });
   };
 
-  const rotatePage = (pageNum: number) => {
+  const handleRotate = (ids: string[]) => {
+    const idSet = new Set(ids);
     setPages((prev) =>
       prev.map((p) =>
-        p.pageNum === pageNum
-          ? { ...p, rotateDeg: ((p.rotateDeg + 90) % 360) as PageCard['rotateDeg'] }
+        idSet.has(p.id)
+          ? { ...p, rotation: ((p.rotation + 90) % 360) as BoardPageItem['rotation'] }
           : p
       )
     );
+    setAnnouncement(`Rotated ${plural(ids.length, 'page')} 90 degrees.`);
   };
 
-  const rotateAll = () => {
+  const handleRotateAll = () => {
+    if (busy || pages.length === 0) return;
     setPages((prev) =>
       prev.map((p) => ({
         ...p,
-        rotateDeg: ((p.rotateDeg + 90) % 360) as PageCard['rotateDeg'],
+        rotation: ((p.rotation + 90) % 360) as BoardPageItem['rotation'],
       }))
     );
+    setAnnouncement('Rotated all pages 90 degrees.');
   };
 
-  const selectAllPages = (selected: boolean) => {
-    setRangeNote('');
-    setPages((prev) => {
-      const next = prev.map((p) => ({ ...p, selected }));
-      setRangeDraft(selected ? formatPageListCompact(next.map((p) => p.pageNum)) : '');
-      return next;
-    });
-  };
-
-  const commitRangeDraft = (raw: string) => {
-    if (pages.length === 0) return;
-    const parsed = parsePageRanges(raw, pages.length);
-    if (parsed.error) {
-      setRangeNote(parsed.error);
+  const handleApplyRange = (override?: string) => {
+    const raw = (override ?? rangeDraft).trim();
+    if (!raw) {
+      setSelectedIds(new Set());
+      setRangeDraft('');
+      setRangeError('');
+      setAnnouncement('Cleared page selection.');
       return;
     }
-    setRangeNote('');
+    const parsed = parsePageRanges(raw, pages.length);
+    if (parsed.error) {
+      setRangeError(parsed.error);
+      return;
+    }
     const chosen = new Set(parsed.pages);
-    setPages((prev) => prev.map((p) => ({ ...p, selected: chosen.has(p.pageNum) })));
+    const nextIds = new Set(pages.filter((p) => chosen.has(p.sourcePageNum)).map((p) => p.id));
+    setSelectedIds(nextIds);
     setRangeDraft(formatPageListCompact(parsed.pages));
+    setRangeError('');
+    setAnnouncement(`Selected ${plural(nextIds.size, 'page')}.`);
+    toast.success(`Selected ${plural(nextIds.size, 'page')}`);
+  };
+
+  const handleSelectAll = () => {
+    const allIds = new Set(pages.map((p) => p.id));
+    setSelectedIds(allIds);
+    syncDraftFromSelection(allIds, pages);
+  };
+
+  const handleClearSelection = () => {
+    const empty = new Set<string>();
+    setSelectedIds(empty);
+    syncDraftFromSelection(empty, pages);
+  };
+
+  const handleResetSettings = () => {
+    setExportMode('single');
+    setRangeError('');
+    setPages((prev) => prev.map((p) => ({ ...p, rotation: 0 })));
+    handleSelectAll();
+    toast.info('Reset options to defaults');
+  };
+
+  const handleReset = () => {
+    cancelledRef.current = true;
+    setProcessing(false);
+    setError('');
+    setRangeError('');
+    toast.dismiss('split-error');
+    clearOutputs();
+    urlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    urlsRef.current = [];
+    setPages([]);
+    setSelectedIds(new Set());
+    setSourceFile(null);
+    setRangeDraft('');
   };
 
   const handleExport = async () => {
     if (!sourceFile) return;
     if (selectedPages.length === 0) {
-      setError('Select at least 1 page to export.');
+      const msg = 'Select at least 1 page to export.';
+      setError(msg);
+      toast.error(msg, { id: 'split-error' });
       return;
     }
 
     cancelledRef.current = false;
     setProcessing(true);
+    setProcessingStage('engine');
     setError('');
     setProgress(0);
+    setStatusText('Loading PDF engine…');
     clearOutputs();
 
     try {
@@ -198,414 +300,480 @@ const SplitPdfTool = () => {
       const srcBytes = await sourceFile.arrayBuffer();
       const srcDoc = await PDFDocument.load(srcBytes);
       const base = stripExtension(sourceFile.name);
+      setProcessingStage('process');
 
       if (exportMode === 'single') {
-        setStatusText(`Extracting ${selectedPages.length} pages losslessly...`);
+        setStatusText(`Extracting ${plural(selectedPages.length, 'page')}…`);
         const outDoc = await PDFDocument.create();
-        const indices = selectedPages.map((p) => p.pageNum - 1);
+        const indices = selectedPages.map((p) => p.sourcePageNum - 1);
         const copied = await outDoc.copyPages(srcDoc, indices);
 
         copied.forEach((copiedPage, idx) => {
           const card = selectedPages[idx];
-          if (card.rotateDeg !== 0) {
+          if (card.rotation !== 0) {
             const existingAngle = copiedPage.getRotation().angle;
-            copiedPage.setRotation(degrees((existingAngle + card.rotateDeg) % 360));
+            copiedPage.setRotation(degrees((existingAngle + card.rotation) % 360));
           }
           outDoc.addPage(copiedPage);
         });
 
         setProgress(85);
+        setProcessingStage('verify');
+        setStatusText('Saving PDF…');
         const saved = await outDoc.save();
         if (cancelledRef.current) return;
         setSingleBlob(new Blob([new Uint8Array(saved)], { type: 'application/pdf' }));
         setProgress(100);
         setCompletedKey(settingsKey);
+        setLastOutcome('success');
+        toast.success(`Exported ${plural(selectedPages.length, 'page')}`);
       } else {
         const outFiles: SplitFileOutput[] = [];
         for (let i = 0; i < selectedPages.length; i++) {
           if (cancelledRef.current) return;
           const card = selectedPages[i];
-          setStatusText(`Splitting page ${card.pageNum} (${i + 1}/${selectedPages.length})...`);
+          setStatusText(`Splitting page ${card.sourcePageNum} (${i + 1} of ${selectedPages.length})…`);
 
           const singleDoc = await PDFDocument.create();
-          const [copiedPage] = await singleDoc.copyPages(srcDoc, [card.pageNum - 1]);
-          if (card.rotateDeg !== 0) {
+          const [copiedPage] = await singleDoc.copyPages(srcDoc, [card.sourcePageNum - 1]);
+          if (card.rotation !== 0) {
             const existingAngle = copiedPage.getRotation().angle;
-            copiedPage.setRotation(degrees((existingAngle + card.rotateDeg) % 360));
+            copiedPage.setRotation(degrees((existingAngle + card.rotation) % 360));
           }
           singleDoc.addPage(copiedPage);
 
           const saved = await singleDoc.save();
           outFiles.push({
-            name: `${base}_page-${String(card.pageNum).padStart(2, '0')}.pdf`,
+            name: `${base}_page-${String(card.sourcePageNum).padStart(2, '0')}.pdf`,
             blob: new Blob([new Uint8Array(saved)], { type: 'application/pdf' }),
           });
-          setProgress(Math.round(((i + 1) / selectedPages.length) * 100));
+          setProgress(Math.round(((i + 1) / selectedPages.length) * 90));
         }
 
         if (cancelledRef.current) return;
-        setStatusText('Packaging split PDFs into ZIP...');
+        setProcessingStage('verify');
+        setStatusText('Packaging ZIP archive…');
         const archive = await buildZipBlob(outFiles);
         if (cancelledRef.current) return;
         setSplitFiles(outFiles);
         setZipBlob(archive);
+        setProgress(100);
         setCompletedKey(settingsKey);
+        setLastOutcome('success');
+        toast.success(`Split into ${plural(outFiles.length, 'PDF')}`);
       }
     } catch (e) {
       if (!cancelledRef.current) {
-        setError(e instanceof Error ? e.message : 'PDF split/rotate failed.');
+        const msg = e instanceof Error ? e.message : 'PDF split failed.';
+        setError(msg);
+        setLastOutcome('error');
+        toast.error(msg, { id: 'split-error' });
       }
     } finally {
       if (!cancelledRef.current) setProcessing(false);
     }
   };
 
-  const handleReset = () => {
-    cancelledRef.current = true;
-    setProcessing(false);
-    setError('');
-    setRangeNote('');
-    clearOutputs();
-    setPages((prev) => {
-      revokeThumbUrls(prev);
-      return [];
-    });
-    setSourceFile(null);
-    setRangeDraft('');
-  };
-
-  const handleResetSettings = () => {
-    setExportMode('single');
-    setRangeNote('');
-    setPages((prev) => {
-      const next = prev.map((p) => ({ ...p, selected: true, rotateDeg: 0 as const }));
-      setRangeDraft(formatPageListCompact(next.map((p) => p.pageNum)));
-      return next;
-    });
-  };
-
   const baseName = sourceFile ? stripExtension(sourceFile.name) : 'document';
+  const appliedCompact = formatPageListCompact(
+    selectedPages.map((p) => p.sourcePageNum)
+  );
+  const rangeIsDirty = rangeDraft.trim() !== appliedCompact.trim();
+
+  const handlePrimaryDownload = () => {
+    if (!hasFreshResult) return;
+    if (singleBlob) {
+      downloadBlob(singleBlob, `${baseName}_edited.pdf`);
+      toast.success('Download started');
+    } else if (zipBlob) {
+      downloadBlob(zipBlob, `${baseName}_split_pdfs.zip`);
+      toast.success('ZIP download started');
+    }
+  };
+
+  const customizeContent = (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <span className="text-xs font-semibold text-foreground block">Export mode</span>
+          <SegmentedControl
+            value={exportMode}
+            onValueChange={setExportMode}
+            ariaLabel="Export mode"
+            size="sm"
+            options={[
+              { value: 'single', label: 'Single PDF' },
+              { value: 'split', label: '1 per page (ZIP)' },
+            ]}
+          />
+          <p className="text-[11px] text-muted-foreground">
+            {exportMode === 'single'
+              ? 'Combines checked pages into one PDF.'
+              : 'Exports each checked page as its own PDF inside a ZIP.'}
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="split-page-ranges" className="text-xs font-semibold text-foreground block">
+            Select pages by range
+          </label>
+          <div className="flex items-center gap-1.5">
+            <Input
+              id="split-page-ranges"
+              type="text"
+              disabled={busy}
+              value={rangeDraft}
+              aria-invalid={Boolean(rangeError)}
+              placeholder={`1-${pages.length}`}
+              onChange={(e) => {
+                setRangeDraft(e.target.value);
+                if (rangeError) setRangeError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleApplyRange();
+                }
+              }}
+              className="font-mono text-xs flex-1 min-w-0"
+            />
+            <ActionTooltip label="Apply page range">
+              <Button
+                type="button"
+                size="icon"
+                variant={rangeIsDirty ? 'default' : 'outline'}
+                aria-label="Apply page range"
+                disabled={busy || !rangeIsDirty}
+                onClick={() => handleApplyRange()}
+              >
+                <Check className="size-4" />
+              </Button>
+            </ActionTooltip>
+            {rangeDraft.trim() && (
+              <ActionTooltip label="Clear selection">
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Clear selection"
+                  disabled={busy}
+                  onClick={() => handleApplyRange('')}
+                >
+                  <X className="size-4" />
+                </Button>
+              </ActionTooltip>
+            )}
+          </div>
+          {rangeError && (
+            <p role="alert" className="inline-flex items-center gap-1.5 text-xs font-medium text-destructive-ink">
+              <AlertTriangle className="size-3.5 shrink-0" />
+              <span>{rangeError}</span>
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="flex justify-end pt-2 border-t border-border-subtle">
+        <Button type="button" variant="ghost" size="sm" onClick={handleResetSettings}>
+          Reset defaults
+        </Button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-5">
-      {!sourceFile && (
-        <MediaDropzone
-          kind="pdf"
-          accept="application/pdf,.pdf"
-          title={inspecting ? 'Rendering PDF page thumbnails...' : 'Drop a PDF file to extract pages, split, or rotate'}
-          formatsLabel="PDF"
-          maxSizeLabel={`Max 50 MB · up to ${MAX_PDF_PAGES} pages`}
-          disabled={inspecting || processing}
-          onFileSelected={handleFileSelected}
-        />
-      )}
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        disabled={busy}
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
 
-      {!sourceFile && error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
-
-      {sourceFile && pages.length > 0 && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`}
-            onReset={handleReset}
-            onResetSettings={handleResetSettings}
+      {!sourceFile ? (
+        <div className="space-y-3">
+          <FileDropzone
+            kind="pdf"
             accept="application/pdf,.pdf"
-            onFileSelected={handleFileSelected}
+            title={inspecting ? 'Rendering PDF pages…' : 'Drop a PDF file here or click to browse'}
+            formatsHint="PDF"
+            limitHint={`Max 50 MB · up to ${MAX_PDF_PAGES} pages`}
+            disabled={busy}
+            onFiles={(files) => {
+              if (files[0]) handleFileSelected(files[0]);
+            }}
           />
-
-          {/* Selection & Rotate Toolbar */}
-          <div className="p-4 rounded-md bg-background border border-border space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
-              <div className="space-y-1">
-                <label htmlFor="pdf-page-ranges" className="text-xs font-mono text-muted-foreground block">
-                  Selected pages (e.g. 1-3, 5, 7)
-                </label>
-                <input
-                  id="pdf-page-ranges"
-                  type="text"
-                  disabled={processing}
-                  value={rangeDraft}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setRangeDraft(nextVal);
-                    setError('');
-                    if (nextVal.trim()) {
-                      const live = parsePageRanges(nextVal, pages.length);
-                      setRangeNote(live.error ?? '');
-                    } else {
-                      setRangeNote('Select at least 1 page to export.');
-                    }
-                  }}
-                  onBlur={(e) => commitRangeDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      commitRangeDraft(e.currentTarget.value);
-                    }
-                  }}
-                  placeholder={`1-${pages.length}`}
-                  aria-invalid={Boolean(rangeNote)}
-                  className={`w-full h-10 px-3 text-xs font-mono bg-card border rounded-md ${
-                    rangeNote ? 'border-destructive' : 'border-border'
-                  }`}
-                />
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+        </div>
+      ) : (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={processing || undefined}
+            aria-hidden={processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Flat single-row toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {selectedPages.length} of {pages.length} selected · {exportMode === 'single' ? 'Single PDF' : 'ZIP'}
+                </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={processing}
-                  onClick={() => selectAllPages(true)}
-                  className="min-h-[40px]"
-                >
-                  Select all
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={processing}
-                  onClick={() => selectAllPages(false)}
-                  className="min-h-[40px]"
-                >
-                  Clear
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={processing}
-                  onClick={rotateAll}
-                  className="min-h-[40px]"
-                >
-                  <RotateCw className="w-3.5 h-3.5 mr-1" />
-                  Rotate all 90°
-                </Button>
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace PDF"
+                      disabled={busy}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Rotate all pages 90°">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Rotate all pages 90 degrees"
+                      disabled={busy}
+                      onClick={handleRotateAll}
+                    >
+                      <RotateCw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={busy}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((o) => !o)}
+                  controlsId="split-customize-panel"
+                  modifiedCount={modifiedCustomCount}
+                  className="ml-auto sm:ml-0"
+                />
+
+                {hasFreshResult ? (
+                  <Button
+                    ref={downloadBtnRef}
+                    type="button"
+                    onClick={handlePrimaryDownload}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    {singleBlob ? 'Download PDF' : 'Download ZIP'}
+                  </Button>
+                ) : (
+                  <Button
+                    ref={exportBtnRef}
+                    type="button"
+                    loading={processing}
+                    disabled={busy || selectedPages.length === 0}
+                    onClick={handleExport}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!processing && <Scissors className="size-4" />}
+                    {exportMode === 'single'
+                      ? `Extract ${plural(selectedPages.length, 'page')}`
+                      : `Split ${plural(selectedPages.length, 'page')}`}
+                  </Button>
+                )}
               </div>
             </div>
-            {rangeNote && (
-              <p role="alert" className="text-xs font-mono font-medium text-destructive bg-destructive/10 border border-destructive/30 rounded px-2.5 py-1.5">
-                {rangeNote}
-              </p>
+
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="split-customize-panel">
+                <div className="px-4 py-4 sm:px-5 bg-surface-subtle/45">{customizeContent}</div>
+              </CollapsiblePanel>
+            )}
+
+            <div className="bg-surface-sunken/55 p-4 sm:p-5 space-y-3">
+              {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+
+              {isStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Selection or rotation changed. Export again to refresh the download.
+                </p>
+              )}
+
+              <VisualPageBoard
+                pages={pages}
+                selectedIds={selectedIds}
+                busy={busy}
+                showAddTile={false}
+                selectionMode="include"
+                allowReorder={false}
+                boardKey="split-pdf-board"
+                announcement={announcement}
+                onToggleSelect={handleToggleSelect}
+                onSelectAll={handleSelectAll}
+                onClearSelection={handleClearSelection}
+                onRotate={handleRotate}
+              />
+            </div>
+
+            {hasFreshResult && singleBlob && (
+              <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M5 13l4 4L19 7"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="rb-check-path"
+                        />
+                      </svg>
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                      <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                        {baseName}_edited.pdf · {plural(selectedPages.length, 'page')} · {formatBytes(singleBlob.size)}
+                      </p>
+                    </div>
+                  </div>
+                  <ActionTooltip label="Download PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Download PDF"
+                      onClick={handlePrimaryDownload}
+                      className="shrink-0"
+                    >
+                      <Download className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+                <PdfOutputPreview blob={singleBlob} label="Split PDF preview" />
+              </div>
+            )}
+
+            {hasFreshResult && zipBlob && splitFiles.length > 0 && (
+              <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M5 13l4 4L19 7"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="rb-check-path"
+                        />
+                      </svg>
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground">
+                        {plural(splitFiles.length, 'split PDF')} ready
+                      </p>
+                      <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                        {baseName}_split_pdfs.zip · {formatBytes(zipBlob.size)}
+                      </p>
+                    </div>
+                  </div>
+                  <ActionTooltip label="Download all as ZIP">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Download all as ZIP"
+                      onClick={handlePrimaryDownload}
+                      className="shrink-0"
+                    >
+                      <PackageCheck className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                <ul className="divide-y divide-border-subtle max-h-[260px] overflow-y-auto">
+                  {splitFiles.map((f) => (
+                    <li key={f.name} className="py-2 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-mono text-xs font-medium text-foreground" title={f.name}>
+                          {f.name}
+                        </p>
+                        <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {formatBytes(f.blob.size)}
+                        </p>
+                      </div>
+                      <ActionTooltip label={`Download ${f.name}`}>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Download ${f.name}`}
+                          onClick={() => downloadBlob(f.blob, f.name)}
+                        >
+                          <Download className="size-4" />
+                        </Button>
+                      </ActionTooltip>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </div>
 
-          {/* Page Thumbnail Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[420px] overflow-y-auto p-1">
-            {pages.map((p) => (
-              <div
-                key={p.pageNum}
-                className={`rounded-md border p-2.5 flex flex-col gap-2 transition-colors ${
-                  p.selected
-                    ? 'border-foreground bg-background'
-                    : 'border-border bg-secondary/30 opacity-60'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => togglePage(p.pageNum)}
-                  aria-pressed={p.selected}
-                  aria-label={`Page ${p.pageNum} ${p.selected ? 'selected' : 'unselected'}`}
-                  className="relative w-full h-36 rounded border border-border bg-white overflow-hidden flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {p.thumbUrl ? (
-                    <img
-                      src={p.thumbUrl}
-                      alt={`Page ${p.pageNum}`}
-                      style={{ transform: `rotate(${p.rotateDeg}deg)` }}
-                      className="max-h-full max-w-full object-contain transition-transform"
-                    />
-                  ) : (
-                    <span className="text-xs font-mono text-muted-foreground">Page {p.pageNum}</span>
-                  )}
-                  <span
-                    className={`absolute top-1.5 left-1.5 w-5 h-5 rounded flex items-center justify-center border ${
-                      p.selected
-                        ? 'bg-primary text-primary-foreground border-foreground/20'
-                        : 'bg-background/90 text-muted-foreground border-border'
-                    }`}
-                  >
-                    {p.selected && <Check className="w-3.5 h-3.5" />}
-                  </span>
-                  {p.rotateDeg !== 0 && (
-                    <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-white text-[10px] font-mono">
-                      {p.rotateDeg}°
-                    </span>
-                  )}
-                </button>
-
-                <div className="flex items-center justify-between gap-1 text-xs font-mono">
-                  <span className="font-semibold text-foreground">Page {p.pageNum}</span>
-                  <button
-                    type="button"
-                    aria-label={`Rotate page ${p.pageNum} clockwise`}
-                    disabled={processing}
-                    onClick={() => rotatePage(p.pageNum)}
-                    className="w-8 h-8 inline-flex items-center justify-center rounded border border-border hover:bg-secondary cursor-pointer"
-                  >
-                    <RotateCw className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Export Mode + Estimate */}
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {[
-                {
-                  id: 'single' as const,
-                  label: 'Single PDF (Extract / Save Rotated)',
-                  hint: 'Combine selected pages into one PDF',
-                },
-                {
-                  id: 'split' as const,
-                  label: 'Separate PDFs (1 per page · ZIP)',
-                  hint: 'Split each selected page into its own PDF',
-                },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={exportMode === opt.id}
-                  disabled={processing}
-                  onClick={() => setExportMode(opt.id)}
-                  className={`min-h-[48px] px-3 py-2 text-left rounded border transition-colors ${
-                    exportMode === opt.id
-                      ? 'bg-primary text-primary-foreground border-foreground/20'
-                      : 'bg-background text-foreground border-border hover:border-foreground/40'
-                  }`}
-                >
-                  <div className="text-xs font-mono font-semibold">{opt.label}</div>
-                  <div
-                    className={`text-[11px] ${
-                      exportMode === opt.id ? 'text-primary-foreground/80' : 'text-muted-foreground'
-                    }`}
-                  >
-                    {opt.hint}
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            <EstimatePanel
-              items={[
-                { label: 'Selected pages', value: `${selectedPages.length} of ${pages.length}` },
-                {
-                  label: 'Rotated pages',
-                  value: `${selectedPages.filter((p) => p.rotateDeg !== 0).length}`,
-                },
-                {
-                  label: 'Output',
-                  value: exportMode === 'single' ? 'Single PDF' : `${selectedPages.length} PDFs + ZIP`,
-                },
-                { label: 'Mode', value: 'Lossless vector copy' },
-              ]}
-            />
-          </div>
-
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              loading={processing}
-              disabled={processing || inspecting || selectedPages.length === 0}
-              onClick={handleExport}
-              className="w-full sm:w-auto min-h-[44px]"
-            >
-              {!processing && <Scissors className="w-4 h-4" />}
-              {processing
-                ? 'Processing…'
-                : exportMode === 'single'
-                  ? `Export ${selectedPages.length} ${selectedPages.length === 1 ? 'page' : 'pages'} PDF`
-                  : `Split ${selectedPages.length} ${selectedPages.length === 1 ? 'page' : 'pages'} (ZIP)`}
-            </Button>
-          </div>
-          {processing && (
-            <ProcessingStatusBar
-              status={statusText || 'Splitting PDF locally…'}
-              progress={progress}
-              onCancel={() => {
-                cancelledRef.current = true;
-                setProcessing(false);
-              }}
-            />
-          )}
-          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
-        </div>
-      )}
-
-      {isStale && <StaleResultNotice message="Page selection or rotation changed. Export again to update." />}
-
-      {singleBlob && !isStale && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={`PDF · ${selectedPages.length} ${selectedPages.length === 1 ? 'page' : 'pages'}`}
-            sizeBytes={singleBlob.size}
-            onReset={handleReset}
+          <ProcessingStageOverlay
+            open={processing}
+            title={statusText || 'Splitting PDF…'}
+            progress={progress}
+            stage={processingStage}
+            detail={`Processing ${plural(selectedPages.length, 'page')} in your browser`}
+            onCancel={() => {
+              cancelledRef.current = true;
+              setProcessing(false);
+              setLastOutcome('cancelled');
+              toast.info('Split cancelled');
+            }}
+            returnFocusRef={exportBtnRef}
+            successFocusRef={downloadBtnRef}
+            lastOutcome={lastOutcome}
           />
-          <PdfOutputPreview blob={singleBlob} label="Split PDF preview" />
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() => downloadBlob(singleBlob, `${baseName}_edited.pdf`)}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download PDF
-            </Button>
-          </div>
         </div>
       )}
 
-      {zipBlob && splitFiles.length > 0 && !isStale && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
-            <span className="text-sm font-semibold text-foreground font-mono">
-              {splitFiles.length} split PDFs ready
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                onClick={() => downloadBlob(zipBlob, `${baseName}_split_pdfs.zip`)}
-                className="min-h-[42px] bg-foreground text-background hover:opacity-90"
-              >
-                <PackageCheck className="w-4 h-4 mr-1.5" />
-                Download All ZIP ({formatBytes(zipBlob.size)})
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={handleReset} className="min-h-[42px]">
-                Process another PDF
-              </Button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 max-h-[240px] overflow-y-auto">
-            {splitFiles.map((f) => (
-              <div
-                key={f.name}
-                className="px-3 py-2 rounded border border-border bg-background flex items-center justify-between gap-2 text-xs font-mono"
-              >
-                <div className="min-w-0">
-                  <p className="font-medium text-foreground truncate" title={f.name}>
-                    {f.name}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">{formatBytes(f.blob.size)}</p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => downloadBlob(f.blob, f.name)}
-                  className="min-h-[34px] shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-            ))}
-          </div>
-        </div>
+      {isMobile && (
+        <AppDrawer
+          open={customizeOpen}
+          onOpenChange={setCustomizeOpen}
+          title="Customize split"
+          description="Choose export mode or select pages by range."
+        >
+          {customizeContent}
+        </AppDrawer>
       )}
     </div>
   );

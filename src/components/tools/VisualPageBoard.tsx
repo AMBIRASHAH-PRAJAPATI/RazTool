@@ -48,38 +48,51 @@ export interface VisualPageBoardProps {
   onToggleSelect: (id: string, checked: boolean) => void;
   onClearSelection: () => void;
   onSelectAll: () => void;
-  onReorder: (fromId: string, toId: string) => void;
-  onMoveRelative: (id: string, delta: -1 | 1) => void;
+  onReorder?: (fromId: string, toId: string) => void;
+  onMoveRelative?: (id: string, delta: -1 | 1) => void;
   onRotate: (ids: string[]) => void;
-  onDuplicate: (id: string) => void;
-  onDelete: (ids: string[]) => void;
-  onAddClick: () => void;
+  onDuplicate?: (id: string) => void;
+  onDelete?: (ids: string[]) => void;
+  onAddClick?: () => void;
+  showAddTile?: boolean;
+  selectionMode?: 'bulk' | 'include';
+  allowReorder?: boolean;
+  emptyHint?: string;
+  boardKey?: string;
   announcement?: string;
 }
 
-const BOARD_KEY = 'razwebtools-visual-page-board';
+const DEFAULT_BOARD_KEY = 'razwebtools-visual-page-board';
 
 const PageCard: React.FC<{
   page: BoardPageItem;
   index: number;
   total: number;
+  checked: boolean;
   selected: boolean;
+  dimmed: boolean;
+  allowReorder: boolean;
+  boardKey: string;
   busy: boolean;
   isDragging: boolean;
   isDropTarget: boolean;
   isRemoving: boolean;
   onToggleSelect: (checked: boolean) => void;
-  onMoveRelative: (delta: -1 | 1) => void;
+  onMoveRelative?: (delta: -1 | 1) => void;
   onRotate: () => void;
-  onDuplicate: () => void;
-  onDelete: () => void;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
   onZoom: () => void;
   cardRef: (el: HTMLDivElement | null) => void;
 }> = ({
   page,
   index,
   total,
+  checked,
   selected,
+  dimmed,
+  allowReorder,
+  boardKey,
   busy,
   isDragging,
   isDropTarget,
@@ -96,8 +109,9 @@ const PageCard: React.FC<{
   const handleRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    return attachSortableItem(elRef.current, handleRef.current, BOARD_KEY, page.id, busy);
-  }, [page.id, busy]);
+    if (!allowReorder) return;
+    return attachSortableItem(elRef.current, handleRef.current, boardKey, page.id, busy);
+  }, [allowReorder, boardKey, page.id, busy]);
 
   return (
     <div
@@ -114,6 +128,7 @@ const PageCard: React.FC<{
           : isDropTarget
             ? 'border-primary ring-2 ring-primary/45 scale-[1.01]'
             : 'border-border-control/45 hover:border-border-strong',
+        dimmed && 'opacity-50',
         isDragging && 'scale-[1.03] opacity-55 shadow-[var(--shadow-floating)]',
         isRemoving && 'scale-95 opacity-0 pointer-events-none'
       )}
@@ -122,7 +137,7 @@ const PageCard: React.FC<{
       <div className="flex items-center justify-between gap-1 px-2 pt-2 pb-1">
         <div className="flex items-center gap-1.5 min-w-0">
           <Checkbox
-            checked={selected}
+            checked={checked}
             disabled={busy}
             aria-label={`Select page ${index + 1} (${page.sourceName}, page ${page.sourcePageNum})`}
             onCheckedChange={(state) => onToggleSelect(state === true)}
@@ -138,18 +153,20 @@ const PageCard: React.FC<{
               {page.rotation}°
             </span>
           )}
-          <ActionTooltip label="Drag to reorder">
-            <button
-              ref={handleRef}
-              type="button"
-              disabled={busy}
-              aria-label={`Reorder handle for page ${index + 1}`}
-              style={{ touchAction: 'none' }}
-              className="inline-flex size-7 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-surface-subtle hover:text-foreground cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40"
-            >
-              <GripVertical className="size-3.5" />
-            </button>
-          </ActionTooltip>
+          {allowReorder && (
+            <ActionTooltip label="Drag to reorder">
+              <button
+                ref={handleRef}
+                type="button"
+                disabled={busy}
+                aria-label={`Reorder handle for page ${index + 1}`}
+                style={{ touchAction: 'none' }}
+                className="inline-flex size-7 items-center justify-center rounded-[5px] text-muted-foreground hover:bg-surface-subtle hover:text-foreground cursor-grab active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40"
+              >
+                <GripVertical className="size-3.5" />
+              </button>
+            </ActionTooltip>
+          )}
         </div>
       </div>
 
@@ -229,24 +246,34 @@ const PageCard: React.FC<{
               <RotateCw />
               Rotate 90°
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onDuplicate}>
-              <Copy />
-              Duplicate page
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={index === 0} onSelect={() => onMoveRelative(-1)}>
-              <ArrowLeft />
-              Move earlier
-            </DropdownMenuItem>
-            <DropdownMenuItem disabled={index === total - 1} onSelect={() => onMoveRelative(1)}>
-              <ArrowRight />
-              Move later
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={onDelete}>
-              <Trash2 />
-              Remove page
-            </DropdownMenuItem>
+            {onDuplicate && (
+              <DropdownMenuItem onSelect={onDuplicate}>
+                <Copy />
+                Duplicate page
+              </DropdownMenuItem>
+            )}
+            {allowReorder && onMoveRelative && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem disabled={index === 0} onSelect={() => onMoveRelative(-1)}>
+                  <ArrowLeft />
+                  Move earlier
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={index === total - 1} onSelect={() => onMoveRelative(1)}>
+                  <ArrowRight />
+                  Move later
+                </DropdownMenuItem>
+              </>
+            )}
+            {onDelete && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                  <Trash2 />
+                  Remove page
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -272,9 +299,18 @@ export const VisualPageBoard: React.FC<VisualPageBoardProps> = ({
   onDuplicate,
   onDelete,
   onAddClick,
+  showAddTile = true,
+  selectionMode = 'bulk',
+  allowReorder = true,
+  emptyHint,
+  boardKey = DEFAULT_BOARD_KEY,
   announcement = '',
 }) => {
-  const { draggingId, overId } = useSortableBoard(BOARD_KEY, busy, onReorder);
+  const { draggingId, overId } = useSortableBoard(
+    boardKey,
+    busy || !allowReorder || !onReorder,
+    (fromId, toId) => onReorder?.(fromId, toId)
+  );
   const [removingIds, setRemovingIds] = useState<Set<string>>(new Set());
   const [zoomIdx, setZoomIdx] = useState<number | null>(null);
   const [zoomUrl, setZoomUrl] = useState<string>('');
@@ -321,7 +357,7 @@ export const VisualPageBoard: React.FC<VisualPageBoardProps> = ({
   }, [activeZoomPage]);
 
   const handleAnimatedDelete = (ids: string[]) => {
-    if (ids.length === 0 || busy) return;
+    if (!onDelete || ids.length === 0 || busy) return;
     // Pick next focus target before removing
     const firstRemovedIdx = pages.findIndex((p) => ids.includes(p.id));
     const remaining = pages.filter((p) => !ids.includes(p.id));
@@ -341,6 +377,12 @@ export const VisualPageBoard: React.FC<VisualPageBoardProps> = ({
     }, 200);
   };
 
+  const hintText =
+    emptyHint ??
+    (selectionMode === 'include'
+      ? 'Check pages to include · Click a page to preview larger'
+      : 'Drag handles to reorder · Check pages for bulk actions');
+
   return (
     <div className="relative space-y-3">
       {/* Polite live region mounted before updates */}
@@ -351,7 +393,7 @@ export const VisualPageBoard: React.FC<VisualPageBoardProps> = ({
       {/* Selection summary line when helpful */}
       {pages.length > 0 && (
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>Drag handles to reorder · Check pages for bulk actions</span>
+          <span>{hintText}</span>
           <button
             type="button"
             disabled={busy}
@@ -365,45 +407,54 @@ export const VisualPageBoard: React.FC<VisualPageBoardProps> = ({
 
       {/* Real per-page thumbnail grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
-        {pages.map((page, idx) => (
-          <PageCard
-            key={page.id}
-            page={page}
-            index={idx}
-            total={pages.length}
-            selected={selectedIds.has(page.id)}
-            busy={busy}
-            isDragging={draggingId === page.id}
-            isDropTarget={overId === page.id && draggingId !== page.id}
-            isRemoving={removingIds.has(page.id)}
-            onToggleSelect={(checked) => onToggleSelect(page.id, checked)}
-            onMoveRelative={(delta) => onMoveRelative(page.id, delta)}
-            onRotate={() => onRotate([page.id])}
-            onDuplicate={() => onDuplicate(page.id)}
-            onDelete={() => handleAnimatedDelete([page.id])}
-            onZoom={() => setZoomIdx(idx)}
-            cardRef={(el) => {
-              if (el) cardRefs.current.set(page.id, el);
-              else cardRefs.current.delete(page.id);
-            }}
-          />
-        ))}
+        {pages.map((page, idx) => {
+          const isSelected = selectedIds.has(page.id);
+          return (
+            <PageCard
+              key={page.id}
+              page={page}
+              index={idx}
+              total={pages.length}
+              checked={isSelected}
+              selected={selectionMode === 'bulk' ? isSelected : false}
+              dimmed={selectionMode === 'include' && !isSelected}
+              allowReorder={allowReorder && Boolean(onReorder)}
+              boardKey={boardKey}
+              busy={busy}
+              isDragging={draggingId === page.id}
+              isDropTarget={overId === page.id && draggingId !== page.id}
+              isRemoving={removingIds.has(page.id)}
+              onToggleSelect={(checked) => onToggleSelect(page.id, checked)}
+              onMoveRelative={onMoveRelative ? (delta) => onMoveRelative(page.id, delta) : undefined}
+              onRotate={() => onRotate([page.id])}
+              onDuplicate={onDuplicate ? () => onDuplicate(page.id) : undefined}
+              onDelete={onDelete ? () => handleAnimatedDelete([page.id]) : undefined}
+              onZoom={() => setZoomIdx(idx)}
+              cardRef={(el) => {
+                if (el) cardRefs.current.set(page.id, el);
+                else cardRefs.current.delete(page.id);
+              }}
+            />
+          );
+        })}
 
         {/* Dashed + Add PDFs tile matching sibling card height */}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onAddClick}
-          className="h-full min-h-[220px] rounded-lg border-[1.5px] border-dashed border-border-control bg-transparent text-muted-foreground hover:border-primary hover:bg-primary-soft/25 hover:text-foreground transition-[border-color,background-color,color] flex flex-col items-center justify-center gap-2 p-4 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:opacity-50"
-        >
-          <Plus className="size-5" />
-          <span className="text-xs font-semibold">Add PDFs</span>
-          <span className="font-mono text-[11px]">PDF</span>
-        </button>
+        {showAddTile && onAddClick && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onAddClick}
+            className="h-full min-h-[220px] rounded-lg border-[1.5px] border-dashed border-border-control bg-transparent text-muted-foreground hover:border-primary hover:bg-primary-soft/25 hover:text-foreground transition-[border-color,background-color,color] flex flex-col items-center justify-center gap-2 p-4 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:opacity-50"
+          >
+            <Plus className="size-5" />
+            <span className="text-xs font-semibold">Add PDFs</span>
+            <span className="font-mono text-[11px]">PDF</span>
+          </button>
+        )}
       </div>
 
       {/* Animated Floating Bulk Action Bar */}
-      {selectedCount > 0 && (
+      {selectionMode === 'bulk' && selectedCount > 0 && (
         <div
           role="toolbar"
           aria-label="Bulk page actions"
@@ -424,17 +475,19 @@ export const VisualPageBoard: React.FC<VisualPageBoardProps> = ({
             <RotateCw className="size-3.5" />
             Rotate
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => handleAnimatedDelete(Array.from(selectedIds))}
-            className="rounded-full text-destructive-ink hover:bg-destructive-soft hover:text-destructive-ink"
-          >
-            <Trash2 className="size-3.5" />
-            Delete
-          </Button>
+          {onDelete && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => handleAnimatedDelete(Array.from(selectedIds))}
+              className="rounded-full text-destructive-ink hover:bg-destructive-soft hover:text-destructive-ink"
+            >
+              <Trash2 className="size-3.5" />
+              Delete
+            </Button>
+          )}
           <ActionTooltip label="Clear selection">
             <Button
               type="button"
