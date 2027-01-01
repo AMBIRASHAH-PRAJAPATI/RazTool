@@ -1,9 +1,26 @@
 import { useMemo, useRef, useState } from 'react';
-import { Check, Copy, Download, FileText, Search } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  Download,
+  FilePlus2,
+  FileText,
+  RotateCcw,
+  Search,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { downloadBlob, stripExtension } from '@/lib/imageUtils';
 import { loadPdfJs, validatePdfFile } from '@/lib/pdfJsLoader';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { joinPdfTextItems } from '@/lib/pdfLibHelpers';
 import {
   createInitialPdfPageScope,
@@ -12,12 +29,7 @@ import {
 } from '@/lib/pdfPageRanges';
 import { PdfPageScopeSelector } from './PdfPreviewBar';
 import {
-  EstimatePanel,
-  ImageFileHeader,
-  MediaDropzone,
-  ProcessingStatusBar,
   ToolErrorBanner,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -38,6 +50,9 @@ const PdfTextExtractorTool = () => {
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const seqRef = useRef(0);
 
   const handleFileSelected = async (file: File) => {
@@ -129,6 +144,7 @@ const PdfTextExtractorTool = () => {
     try {
       await navigator.clipboard.writeText(combinedText);
       setCopied(true);
+      toast.success('Text copied');
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setError('Clipboard copy failed in this browser. Download as .TXT instead.');
@@ -146,6 +162,7 @@ const PdfTextExtractorTool = () => {
         : combinedText;
     const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     downloadBlob(blob, `${base}_text.${ext}`);
+    toast.success(`Downloaded .${ext.toUpperCase()}`);
   };
 
   const handleReset = () => {
@@ -157,128 +174,259 @@ const PdfTextExtractorTool = () => {
     setError('');
   };
 
-  return (
-    <div className="space-y-5">
-      {!sourceFile && !extracting && (
-        <MediaDropzone
-          kind="pdf"
-          accept=".pdf,application/pdf"
-          title="Drop a PDF to extract searchable text locally"
-          formatsLabel="PDF · Extracts selectable text via PDF.js"
-          maxSizeLabel="Max 50 MB · Up to 200 pages"
-          onFileSelected={handleFileSelected}
+  const modifiedCount = (pageScope.mode !== 'all' ? 1 : 0) + (!includeHeaders ? 1 : 0);
+
+  const customizeFields = (
+    <div className="space-y-4">
+      <PdfPageScopeSelector
+        pageCount={pages.length}
+        scope={pageScope}
+        onChange={setPageScope}
+        onClearError={() => setError('')}
+      />
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-subtle">
+        <label
+          htmlFor="pdf-text-headers"
+          className="flex items-center gap-2.5 min-h-[36px] text-sm text-foreground cursor-pointer"
+        >
+          <Checkbox
+            id="pdf-text-headers"
+            checked={includeHeaders}
+            onCheckedChange={(checked) => setIncludeHeaders(checked === true)}
+          />
+          <span>Include page headers</span>
+        </label>
+        <HelpTooltip
+          label="What page headers add"
+          text="Adds a Page 1, Page 2 label above each page when copying text or saving a TXT or Markdown file."
         />
+      </div>
+      {modifiedCount > 0 && (
+        <div className="flex justify-end pt-2 border-t border-border-subtle">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setPageScope(createInitialPdfPageScope(pages.length));
+              setIncludeHeaders(true);
+            }}
+          >
+            Reset defaults
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
+      {!sourceFile && (
+        <div className="relative space-y-3">
+          <FileDropzone
+            kind="pdf"
+            accept=".pdf,application/pdf"
+            title="Drop a PDF to extract text locally"
+            formatsHint="PDF · selectable text via PDF.js"
+            limitHint={`Max 50 MB · ${MAX_TEXT_PAGES} pages`}
+            disabled={extracting}
+            onFiles={(files) => {
+              if (files[0]) void handleFileSelected(files[0]);
+            }}
+          />
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+          <ProcessingStageOverlay
+            open={extracting}
+            title="Extracting PDF text…"
+            progress={progress}
+            stage="process"
+            detail="Reading selectable text layers locally"
+            onCancel={() => {
+              seqRef.current += 1;
+              setExtracting(false);
+              setProgress(null);
+            }}
+          />
+        </div>
       )}
 
-      {extracting && <ProcessingStatusBar status="Extracting text from PDF pages..." progress={progress} />}
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
-
       {sourceFile && pages.length > 0 && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-4">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`}
-            onReset={handleReset}
-            accept=".pdf,application/pdf"
-            onFileSelected={handleFileSelected}
-          />
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={extracting || undefined}
+            aria-hidden={extracting || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified flat single-row toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {filteredPages.length}/{pages.length}p · {wordCount.toLocaleString()} words
+                </p>
+              </div>
 
-          {hasZeroText && (
-            <WarningBanner message="No selectable text layer was found. This PDF appears to contain scanned page images only (image-only PDFs require OCR)." />
-          )}
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace PDF"
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Copy text">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Copy extracted text"
+                      disabled={!combinedText || Boolean(scopeResult.error)}
+                      onClick={handleCopy}
+                    >
+                      {copied ? <Check className="size-4 text-success-ink" /> : <Copy className="size-4" />}
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Download Markdown">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Download Markdown"
+                      disabled={!combinedText || Boolean(scopeResult.error)}
+                      onClick={() => handleDownload('md')}
+                    >
+                      <FileText className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
 
-          <PdfPageScopeSelector
-            pageCount={pages.length}
-            scope={pageScope}
-            onChange={setPageScope}
-            onClearError={() => setError('')}
-          />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-            <div className="relative">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter pages containing keyword..."
-                className="w-full h-10 pl-9 pr-3 text-xs font-mono bg-background border border-border rounded-md"
-              />
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 sm:justify-end">
-              <label className="inline-flex items-center gap-2 text-xs font-mono text-muted-foreground cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includeHeaders}
-                  onChange={(e) => setIncludeHeaders(e.target.checked)}
-                  className="w-4 h-4 accent-lime-600"
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((v) => !v)}
+                  controlsId="pdf-text-customize"
+                  modifiedCount={modifiedCount}
+                  className="ml-auto sm:ml-0"
                 />
-                <span>Include page headers</span>
-              </label>
-              <HelpTooltip
-                label="What page headers add"
-                text="Adds a Page 1, Page 2 label above each page when copying text or saving a TXT or Markdown file."
+
+                <Button
+                  type="button"
+                  disabled={!combinedText || Boolean(scopeResult.error)}
+                  onClick={() => handleDownload('txt')}
+                  className="w-full sm:w-auto sm:min-w-[136px]"
+                >
+                  <Download className="size-4" />
+                  Download .TXT
+                </Button>
+              </div>
+            </div>
+
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="pdf-text-customize">
+                <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                  {customizeFields}
+                </div>
+              </CollapsiblePanel>
+            )}
+            {isMobile && (
+              <AppDrawer
+                open={customizeOpen}
+                onOpenChange={setCustomizeOpen}
+                title="Customize text export"
+                description="Choose pages and toggle page headers."
+              >
+                {customizeFields}
+              </AppDrawer>
+            )}
+
+            <div className="p-4 sm:p-5 space-y-3">
+              {hasZeroText && (
+                <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>No selectable text layer was found. Scanned image-only PDFs require OCR first.</span>
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter pages by keyword..."
+                    aria-label="Filter pages by keyword"
+                    className="pl-9"
+                  />
+                </div>
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground tabular-nums w-full sm:w-auto">
+                  <span>
+                    <strong className="text-foreground">{filteredPages.length}</strong>/{pages.length}p
+                  </span>
+                  <span>
+                    <strong className="text-foreground">{combinedText.length.toLocaleString()}</strong> chars
+                  </span>
+                </div>
+              </div>
+
+              <textarea
+                readOnly
+                aria-label="Extracted PDF text"
+                value={
+                  scopeResult.error
+                    ? ''
+                    : combinedText || (searchQuery ? 'No pages matched your search filter.' : '')
+                }
+                rows={14}
+                className="w-full p-3.5 text-xs font-mono leading-relaxed bg-surface-sunken rounded-lg border border-border-subtle text-foreground resize-y focus-visible:outline-2 focus-visible:outline-ring"
               />
+
+              {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
             </div>
           </div>
 
-          <textarea
-            readOnly
-            aria-label="Extracted PDF text"
-            value={
-              scopeResult.error
-                ? ''
-                : combinedText || (searchQuery ? 'No pages matched your search filter.' : '')
-            }
-            rows={14}
-            className="w-full p-3.5 text-xs font-mono leading-relaxed bg-background border border-border rounded-md resize-y"
+          <ProcessingStageOverlay
+            open={extracting}
+            title="Extracting PDF text…"
+            progress={progress}
+            stage="process"
+            detail="Reading selectable text layers locally"
+            onCancel={() => {
+              seqRef.current += 1;
+              setExtracting(false);
+              setProgress(null);
+            }}
           />
-
-          <EstimatePanel
-            items={[
-              { label: 'Pages shown', value: `${filteredPages.length} of ${pages.length}` },
-              { label: 'Words', value: wordCount.toLocaleString() },
-              { label: 'Characters', value: combinedText.length.toLocaleString() },
-              { label: 'Export', value: 'Clipboard / TXT / MD' },
-            ]}
-          />
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!combinedText || Boolean(scopeResult.error)}
-              onClick={handleCopy}
-              className="min-h-[44px]"
-            >
-              {copied ? <Check className="w-4 h-4 mr-1.5 text-success-ink" /> : <Copy className="w-4 h-4 mr-1.5" />}
-              {copied
-                ? 'Copied Text'
-                : filteredPages.length < pages.length
-                  ? 'Copy Selected Text'
-                  : 'Copy All Text'}
-            </Button>
-            <Button
-              type="button"
-              disabled={!combinedText || Boolean(scopeResult.error)}
-              onClick={() => handleDownload('txt')}
-              className="min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download .TXT
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!combinedText || Boolean(scopeResult.error)}
-              onClick={() => handleDownload('md')}
-              className="min-h-[44px]"
-            >
-              <FileText className="w-4 h-4 mr-1.5" />
-              Download .MD
-            </Button>
-          </div>
         </div>
       )}
     </div>
