@@ -250,8 +250,12 @@ export function FilmstripTimeline({
         onPointerCancel={handleTrackPointerUp}
         style={{ height: 64 }}
         aria-label={mode === 'range' ? 'Video filmstrip trim timeline' : 'Video filmstrip scrubber'}
-        className={`relative w-full h-16 rounded-md border border-border bg-secondary overflow-visible touch-none ${
-          disabled ? 'opacity-60 cursor-not-allowed' : mode === 'playhead' ? 'cursor-ew-resize' : 'cursor-pointer'
+        className={`relative w-full h-16 rounded-md border border-border-control bg-surface-sunken overflow-visible touch-none ${
+          disabled
+            ? 'opacity-60 cursor-not-allowed'
+            : dragTarget === 'playhead'
+              ? 'cursor-grabbing'
+              : 'cursor-pointer'
         }`}
       >
         {/* Thumbnail Strip */}
@@ -336,7 +340,7 @@ export function FilmstripTimeline({
             className="absolute w-0.5 -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)] pointer-events-none z-10"
           >
             {mode === 'playhead' && (
-              <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-primary border border-foreground shadow" />
+              <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-primary border-2 border-card shadow" />
             )}
           </div>
         )}
@@ -353,7 +357,7 @@ export function FilmstripTimeline({
                 aria-label="Nudge start backward 0.1 seconds"
                 disabled={disabled || startSec <= 0}
                 onClick={() => applyStart(startSec - 0.1)}
-                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
+                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border-control bg-card text-[11px] text-foreground hover:border-border-strong cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 -0.1s
               </button>
@@ -364,32 +368,7 @@ export function FilmstripTimeline({
                 aria-label="Nudge start forward 0.1 seconds"
                 disabled={disabled || endSec - startSec <= minSpanSec}
                 onClick={() => applyStart(startSec + 0.1)}
-                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
-              >
-                +0.1s
-              </button>
-            </ActionTooltip>
-          </div>
-        ) : mode === 'playhead' && onSeek ? (
-          <div className="inline-flex items-center gap-1">
-            <ActionTooltip label="Step back 0.1s">
-              <button
-                type="button"
-                aria-label="Step back 0.1 seconds"
-                disabled={disabled || (currentTime ?? 0) <= 0}
-                onClick={() => onSeek(roundTenth(clamp((currentTime ?? 0) - 0.1, 0, safeDur)))}
-                className="min-h-[44px] min-w-[44px] px-2.5 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
-              >
-                -0.1s
-              </button>
-            </ActionTooltip>
-            <ActionTooltip label="Step forward 0.1s">
-              <button
-                type="button"
-                aria-label="Step forward 0.1 seconds"
-                disabled={disabled || (currentTime ?? 0) >= safeDur}
-                onClick={() => onSeek(roundTenth(clamp((currentTime ?? 0) + 0.1, 0, safeDur)))}
-                className="min-h-[44px] min-w-[44px] px-2.5 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
+                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border-control bg-card text-[11px] text-foreground hover:border-border-strong cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 +0.1s
               </button>
@@ -399,8 +378,10 @@ export function FilmstripTimeline({
           <span>0:00.0</span>
         )}
 
-        <span className="hidden sm:inline">
-          0:00.0 · {formatTimeSeconds(safeDur / 2)} · {formatTimeSeconds(safeDur)}
+        <span className="hidden sm:inline tabular-nums">
+          {mode === 'range' && onRangeChange
+            ? `0:00.0 · ${formatTimeSeconds(safeDur / 2)} · ${formatTimeSeconds(safeDur)}`
+            : formatTimeSeconds(safeDur / 2)}
         </span>
 
         {mode === 'range' && onRangeChange ? (
@@ -412,7 +393,7 @@ export function FilmstripTimeline({
                 aria-label="Nudge end backward 0.1 seconds"
                 disabled={disabled || endSec - startSec <= minSpanSec}
                 onClick={() => applyEnd(endSec - 0.1)}
-                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
+                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border-control bg-card text-[11px] text-foreground hover:border-border-strong cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 -0.1s
               </button>
@@ -423,7 +404,7 @@ export function FilmstripTimeline({
                 aria-label="Nudge end forward 0.1 seconds"
                 disabled={disabled || endSec >= safeDur}
                 onClick={() => applyEnd(endSec + 0.1)}
-                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border bg-background text-[11px] text-foreground hover:border-foreground/45 disabled:opacity-40"
+                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border-control bg-card text-[11px] text-foreground hover:border-border-strong cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 +0.1s
               </button>
