@@ -1,8 +1,27 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { Download, Eraser, RotateCcw, Search, ShieldAlert, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eraser,
+  FilePlus2,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { stripExtension } from '@/lib/imageUtils';
 import { loadPdfJs, MAX_PDF_PAGES, renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
 import {
@@ -18,19 +37,12 @@ import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import {
   PdfOutputPreview,
-  PdfPageNavigator,
   PdfPageSummaryDrawer,
   summarizePdfItemsByPage,
 } from './PdfPreviewBar';
 import {
-  EstimatePanel,
-  ImageFileHeader,
-  MediaDropzone,
   ProcessingStatusBar,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -66,6 +78,7 @@ const RedactPdfTool = () => {
 
   const previewThumb = useObjectUrl();
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const pageLoadSeqRef = useRef(0);
   const nextBoxSeqRef = useRef(1);
   const job = useToolJob<{ redactedPages: number[]; boxCount: number }>();
@@ -461,17 +474,33 @@ const RedactPdfTool = () => {
         }
       : null;
 
+  const hasFreshResult = Boolean(job.snapshot && !job.isStale);
+
   return (
     <div className="space-y-5">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        disabled={job.processing}
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
       {!sourceFile && !inspecting && (
         <div className="space-y-3">
-          <MediaDropzone
+          <FileDropzone
             kind="pdf"
             accept=".pdf,application/pdf"
             title="Drop a PDF file to permanently redact sensitive text and areas"
-            formatsLabel="PDF · Burns redaction rectangles onto flattened pages so hidden text cannot be recovered"
-            maxSizeLabel={`Up to 50 MB · Max ${MAX_PDF_PAGES} pages`}
-            onFileSelected={handleFileSelected}
+            formatsHint="PDF · Burns redactions onto flattened pages"
+            limitHint={`Up to 50 MB · Max ${MAX_PDF_PAGES} pages`}
+            onFiles={(files) => {
+              if (files[0]) handleFileSelected(files[0]);
+            }}
           />
           {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
@@ -480,56 +509,119 @@ const RedactPdfTool = () => {
       {inspecting && <ProcessingStatusBar status="Loading PDF pages locally..." progress={null} />}
 
       {sourceFile && pageCount > 0 && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${pageCount} ${
-              pageCount === 1 ? 'page' : 'pages'
-            } · ${boxes.length} ${boxes.length === 1 ? 'redaction box' : 'redaction boxes'}`}
-            onReset={handleReset}
-            accept=".pdf,application/pdf"
-            onFileSelected={handleFileSelected}
-          />
+        <div className="relative border border-border-subtle rounded-xl bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={job.processing || undefined}
+            aria-hidden={job.processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified flat single-row toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {redactedPageCount}/{pageCount}p · {boxes.length}{' '}
+                  {boxes.length === 1 ? 'box' : 'boxes'}
+                </p>
+              </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left column: interactive drag-to-redact PDF canvas */}
-            <div className="lg:col-span-7 border border-border rounded-md bg-secondary/40 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace PDF"
+                      disabled={job.processing}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
                   <ActionTooltip label="Undo">
                     <Button
                       type="button"
-                      variant="outline"
+                      size="icon"
+                      variant="ghost"
                       aria-label="Undo"
                       disabled={history.length === 0 || job.processing}
                       onClick={handleUndo}
-                      className="min-h-[44px] w-11 p-0"
                     >
-                      <RotateCcw className="w-4 h-4" />
+                      <Undo2 className="size-4" />
                     </Button>
                   </ActionTooltip>
                   <ActionTooltip label="Clear page">
                     <Button
                       type="button"
-                      variant="outline"
+                      size="icon"
+                      variant="ghost"
                       aria-label="Clear page"
                       disabled={currentPageBoxes.length === 0 || job.processing}
                       onClick={handleClearCurrentPage}
-                      className="min-h-[44px] w-11 p-0"
                     >
-                      <Eraser className="w-4 h-4" />
+                      <Eraser className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={job.processing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
                     </Button>
                   </ActionTooltip>
                 </div>
-                <PdfPageNavigator
-                  page={currentPage}
-                  pageCount={pageCount}
-                  loading={pageLoading}
-                  onChangePage={handlePageChange}
-                />
+
+                {hasFreshResult ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      handleDownload();
+                      toast.success('Download started');
+                    }}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download PDF
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={job.processing}
+                    disabled={boxes.length === 0 || job.processing}
+                    onClick={handleApplyRedactions}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!job.processing && <ShieldAlert className="size-4" />}
+                    {boxes.length === 0 ? 'Mark areas' : `Redact (${boxes.length})`}
+                  </Button>
+                )}
+              </div>
+            </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-border-subtle items-start">
+            {/* Left column: interactive drag-to-redact PDF canvas (flat sunken well, zero nested boxes) */}
+            <div className="lg:col-span-7 bg-surface-sunken/55 p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground">
+                  Drag across the page to mark a redaction box
+                </span>
+                {pageCount > 0 && (
+                  <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums shrink-0">
+                    {currentPage} / {pageCount}
+                  </span>
+                )}
               </div>
 
-              <div className="relative rounded border border-border bg-background p-5 sm:p-6 flex justify-center overflow-hidden">
+              <div className="relative rounded-lg bg-surface-sunken px-12 sm:px-14 py-5 sm:py-6 flex items-center justify-center overflow-hidden">
                 <PdfPageSummaryDrawer
                   open={summaryOpen}
                   onOpenChange={setSummaryOpen}
@@ -540,6 +632,18 @@ const RedactPdfTool = () => {
                   onJumpPage={handlePageChange}
                   onClearPage={handleClearSpecificPage}
                 />
+
+                {pageCount > 1 && (
+                  <button
+                    type="button"
+                    disabled={pageLoading || currentPage <= 1}
+                    onClick={() => handlePageChange(currentPage - 1)}
+                    aria-label="Previous page"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <ChevronLeft className="size-4 sm:size-5" />
+                  </button>
+                )}
 
                 {previewThumb.url ? (
                   <div
@@ -573,6 +677,15 @@ const RedactPdfTool = () => {
                               e.preventDefault();
                               pushHistory(boxes.filter((b) => b.id !== box.id));
                               setSelectedBoxId(null);
+                              return;
+                            }
+                            const step = e.shiftKey ? 4 : 1;
+                            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                              e.preventDefault();
+                              const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+                              const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+                              const moved = moveRedactionBox(box, dx, dy);
+                              pushHistory(boxes.map((b) => (b.id === box.id ? moved : b)));
                             }
                           }}
                           style={{
@@ -635,19 +748,27 @@ const RedactPdfTool = () => {
                     Rendering PDF page...
                   </div>
                 )}
-              </div>
 
-              <p className="text-[11px] font-mono text-muted-foreground">
-                Drag across any area on the page to mark a redaction box. Click a box to move, resize, or delete it.
-              </p>
+                {pageCount > 1 && (
+                  <button
+                    type="button"
+                    disabled={pageLoading || currentPage >= pageCount}
+                    onClick={() => handlePageChange(currentPage + 1)}
+                    aria-label="Next page"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <ChevronRight className="size-4 sm:size-5" />
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Right column: keyword mark, fill color, metadata & safety disclosure */}
-            <div className="lg:col-span-5 space-y-4">
-              <div className="rounded-md border border-border bg-background p-4 space-y-3">
+            {/* Right column: flat hairline-divided controls (zero nested boxes) */}
+            <div className="lg:col-span-5 divide-y divide-border-subtle">
+              <div className="p-4 sm:p-5 space-y-3">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">
-                    Find &amp; Mark Text
+                  <span className="text-xs font-semibold text-foreground">
+                    Find &amp; mark text
                   </span>
                   <HelpTooltip
                     label="Text search redaction"
@@ -655,7 +776,7 @@ const RedactPdfTool = () => {
                   />
                 </div>
                 <div className="flex gap-2">
-                  <input
+                  <Input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
@@ -667,7 +788,7 @@ const RedactPdfTool = () => {
                     }}
                     placeholder="Word, email, phone, or ID..."
                     aria-label="Text to search and redact"
-                    className="flex-1 min-w-0 min-h-[44px] px-3 rounded border border-border bg-card text-sm text-foreground"
+                    className="flex-1 min-w-0"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -676,17 +797,17 @@ const RedactPdfTool = () => {
                     variant="outline"
                     disabled={!searchQuery.trim() || searching || job.processing}
                     onClick={() => void handleSearchMark('current')}
-                    className="min-h-[44px] text-xs font-mono"
+                    className="min-h-[44px] text-xs"
                   >
                     <Search className="w-3.5 h-3.5 mr-1.5" />
-                    Mark this page
+                    Mark page
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
                     disabled={!searchQuery.trim() || searching || job.processing}
                     onClick={() => void handleSearchMark('all')}
-                    className="min-h-[44px] text-xs font-mono"
+                    className="min-h-[44px] text-xs"
                   >
                     <Search className="w-3.5 h-3.5 mr-1.5" />
                     Mark all pages
@@ -697,10 +818,10 @@ const RedactPdfTool = () => {
                 )}
               </div>
 
-              <div className="rounded-md border border-border bg-background p-4 space-y-3">
+              <div className="p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">
-                    {selectedBox ? 'Selected Box Fill' : 'Default Fill (New Boxes)'}
+                  <span className="text-xs font-semibold text-foreground">
+                    {selectedBox ? 'Selected box fill' : 'Default fill color'}
                   </span>
                   {selectedBox && (
                     <button
@@ -719,10 +840,10 @@ const RedactPdfTool = () => {
                       type="button"
                       aria-pressed={displayedFillHex === opt.id}
                       onClick={() => handleSelectFill(opt.id)}
-                      className={`min-h-[44px] px-3 rounded border text-xs font-mono inline-flex items-center justify-center gap-2 transition-colors ${
+                      className={`min-h-[44px] px-3 rounded-md border text-xs inline-flex items-center justify-center gap-2 transition-colors ${
                         displayedFillHex === opt.id
                           ? 'bg-primary text-primary-foreground border-primary font-semibold'
-                          : 'bg-card border-border text-muted-foreground hover:text-foreground'
+                          : 'bg-card border-border-control text-muted-foreground hover:text-foreground hover:border-border-strong'
                       }`}
                     >
                       <span className={`w-3.5 h-3.5 rounded-sm border ${opt.swatchClass}`} />
@@ -731,16 +852,83 @@ const RedactPdfTool = () => {
                   ))}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 min-h-[44px] px-3 rounded border border-border bg-card text-xs font-mono">
-                  <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
-                    <input
-                      type="checkbox"
+                {selectedBox && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-subtle">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-foreground">Selected box</p>
+                      <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        p.{selectedBox.pageNum} · {Math.round(selectedBox.wPct)}% × {Math.round(selectedBox.hPct)}%
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {currentPageBoxes.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const nextFill = selectedBox.fillHex || fillHex;
+                            pushHistory(
+                              boxes.map((b) =>
+                                b.pageNum === currentPage ? { ...b, fillHex: nextFill } : b
+                              )
+                            );
+                            toast.success(`Applied fill to page ${currentPage}`);
+                          }}
+                          className="text-xs"
+                        >
+                          Fill page
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Delete selected box"
+                        onClick={() => handleDeleteBox(selectedBox.id)}
+                        className="text-muted-foreground hover:text-destructive-ink"
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {boxes.length > 0 && (
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-subtle text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setSummaryOpen(true)}
+                      className="font-medium text-primary-ink hover:underline"
+                    >
+                      {boxes.length === 1
+                        ? 'View 1 box'
+                        : `View all ${boxes.length} boxes (${redactedPageCount}p)`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        pushHistory([]);
+                        setSelectedBoxId(null);
+                      }}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 min-h-[40px] text-xs">
+                  <div className="flex items-center gap-2.5">
+                    <Checkbox
+                      id="redact-strip-meta"
                       checked={stripMetadata}
-                      onChange={(e) => setStripMetadata(e.target.checked)}
-                      className="w-4 h-4 accent-primary"
+                      onCheckedChange={(checked) => setStripMetadata(checked === true)}
                     />
-                    <span>Strip document metadata</span>
-                  </label>
+                    <label htmlFor="redact-strip-meta" className="font-medium text-foreground cursor-pointer">
+                      Strip document metadata
+                    </label>
+                  </div>
                   <HelpTooltip
                     label="Metadata removal"
                     text="Clears Title, Author, Subject, Keywords, and creation dates so document properties do not reveal sensitive details."
@@ -748,71 +936,80 @@ const RedactPdfTool = () => {
                 </div>
               </div>
 
-              <WarningBanner message="Redacted pages are rebuilt as flat images so hidden text, links, and layers are deleted forever. Unredacted pages keep crisp selectable text." />
+              <div className="p-4 sm:p-5 space-y-3">
+                <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    Redacted pages are rebuilt as flat images so hidden text and links are deleted permanently. Unredacted pages keep selectable text.
+                  </span>
+                </p>
 
-              <EstimatePanel
-                items={[
-                  {
-                    label: 'Redacted pages',
-                    value: `${redactedPageCount} of ${pageCount} (images)`,
-                  },
-                  {
-                    label: 'Untouched pages',
-                    value: `${Math.max(0, pageCount - redactedPageCount)} (vector)`,
-                  },
-                  { label: 'Total boxes', value: String(boxes.length) },
-                  { label: 'Metadata', value: stripMetadata ? 'Stripped' : 'Kept' },
-                ]}
-              />
-
-              {job.isStale && <StaleResultNotice />}
-              {job.processing && (
-                <ProcessingStatusBar
-                  status={job.statusText}
-                  progress={job.progress}
-                  onCancel={job.cancel}
-                />
-              )}
-              {job.error && <ToolErrorBanner message={job.error} onRetry={handleApplyRedactions} />}
-
-              <Button
-                type="button"
-                disabled={boxes.length === 0 || job.processing}
-                onClick={handleApplyRedactions}
-                className="w-full min-h-[46px] font-semibold"
-              >
-                <ShieldAlert className="w-4 h-4 mr-2" />
-                {boxes.length === 0
-                  ? 'Mark areas on the PDF first'
-                  : `Permanently Redact ${boxes.length} ${boxes.length === 1 ? 'Area' : 'Areas'}`}
-              </Button>
+                {job.isStale && (
+                  <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    Redactions changed. Apply again to update the download.
+                  </p>
+                )}
+                {job.error && <ToolErrorBanner message={job.error} onRetry={handleApplyRedactions} />}
+              </div>
             </div>
           </div>
 
-          {job.snapshot && !job.isStale && (
-            <div className="border-t border-border pt-5 space-y-4">
-              <ToolResultHeader
-                formatLabel="REDACTED PDF"
-                sizeBytes={job.snapshot.size}
-                durationLabel={`${job.snapshot.meta?.redactedPages.length ?? 0} redacted page(s) · ${job.snapshot.meta?.boxCount ?? 0} boxes burned`}
-                onReset={handleReset}
-                resetLabel="Redact another"
-              />
-
-              <PdfOutputPreview blob={job.snapshot.blob} label="Redacted PDF output preview" />
-
-              <div className="flex flex-col sm:flex-row gap-3">
-                <Button
-                  type="button"
-                  onClick={handleDownload}
-                  className="min-h-[44px] flex-1 font-semibold"
-                >
-                  <Download className="w-4 h-4 mr-2" />
-                  Download Redacted PDF
-                </Button>
+          {hasFreshResult && job.snapshot && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {job.snapshot.filename} · {formatBytes(job.snapshot.size)}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label="Download redacted PDF">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Download redacted PDF"
+                    onClick={() => {
+                      handleDownload();
+                      toast.success('Download started');
+                    }}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
               </div>
+              <PdfOutputPreview blob={job.snapshot.blob} label="Redacted PDF preview" />
             </div>
           )}
+          </div>
+
+          <ProcessingStageOverlay
+            open={job.processing}
+            title={job.statusText || 'Burning redactions…'}
+            progress={job.progress}
+            stage="process"
+            detail={`Flattening ${redactedPageCount} redacted ${redactedPageCount === 1 ? 'page' : 'pages'}`}
+            onCancel={() => {
+              job.cancel();
+              toast.info('Redaction cancelled');
+            }}
+          />
         </div>
       )}
     </div>

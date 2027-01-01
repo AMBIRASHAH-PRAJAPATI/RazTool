@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerE
 import { triggerDownload } from '@/lib/utils';
 import {
   AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  FilePlus2,
   ImagePlus,
   RotateCcw,
   RotateCw,
@@ -10,7 +14,17 @@ import {
   Undo2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
+import { SliderField } from '@/components/ui/slider';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { ColorPicker } from '@/components/ui/color-picker';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { stripExtension, validateImageFile } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
 import {
@@ -23,6 +37,7 @@ import {
 } from '@/lib/pdfPageRanges';
 import { hexToPdfRgb } from '@/lib/pdfLibHelpers';
 import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
 import {
   clampWatermarkFontPt,
@@ -31,15 +46,10 @@ import {
   normalizeWatermarkAngle,
   snapWatermarkAngle,
 } from '@/lib/watermarkUtils';
-import { PdfOutputPreview, PdfPageNavigator, PdfPageScopeSelector } from './PdfPreviewBar';
+import { PdfOutputPreview, PdfPageScopeSelector } from './PdfPreviewBar';
 import {
-  ImageFileHeader,
-  MediaDropzone,
-  PrecisionControlsMenu,
   ProcessingStatusBar,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -135,6 +145,9 @@ const WatermarkPdfTool = () => {
   const [rotatingActive, setRotatingActive] = useState(false);
   const [resizingActive, setResizingActive] = useState(false);
   const [sizeDraft, setSizeDraft] = useState<string | null>(null);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<
@@ -613,17 +626,166 @@ const WatermarkPdfTool = () => {
 
   const previewFontPx = Math.max(10, Math.round((cfg.fontSize / Math.max(300, pageSizePt.w)) * 280));
   const currentInRange = resolvedScope.pages.includes(currentPage);
+  const hasFreshResult = Boolean(job.snapshot && !job.isStale);
+  const modifiedCustomCount =
+    (cfg.wmType !== INITIAL_CONFIG.wmType ? 1 : 0) +
+    (cfg.placement !== INITIAL_CONFIG.placement ? 1 : 0) +
+    (cfg.fontSize !== INITIAL_CONFIG.fontSize ? 1 : 0) +
+    (cfg.opacityPct !== INITIAL_CONFIG.opacityPct ? 1 : 0) +
+    (cfg.colorHex.toLowerCase() !== INITIAL_CONFIG.colorHex.toLowerCase() ? 1 : 0) +
+    (pageScope.mode !== 'all' ? 1 : 0);
+
+  const handleDownload = () => {
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
+    toast.success('Download started');
+  };
+
+  const customizeContent = (
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <span className="text-xs font-semibold text-foreground block">Placement</span>
+        <div className="flex flex-wrap gap-1.5">
+          {([
+            { id: 'diagonal', label: 'Diagonal' },
+            { id: 'tiled', label: 'Tiled grid' },
+            { id: 'center', label: 'Center' },
+            { id: 'bottom-right', label: 'Bottom right' },
+            { id: 'top-right', label: 'Top right' },
+          ] as const).map((pos) => (
+            <button
+              key={pos.id}
+              type="button"
+              aria-pressed={cfg.placement === pos.id}
+              onClick={() => selectPlacementPreset(pos.id)}
+              className={`min-h-[36px] px-3 text-xs font-medium rounded-md border transition-colors ${
+                cfg.placement === pos.id
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'bg-card text-foreground-secondary border-border-control/55 hover:border-border-strong hover:text-foreground'
+              }`}
+            >
+              {pos.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SliderField
+          label="Rotation"
+          min={-180}
+          max={180}
+          step={5}
+          value={cfg.angleDeg}
+          unit="°"
+          onValueChange={(val) =>
+            setLiveConfig((prev) => ({
+              ...prev,
+              angleDeg: normalizeWatermarkAngle(val),
+            }))
+          }
+        />
+        <SliderField
+          label="Opacity"
+          min={10}
+          max={90}
+          value={cfg.opacityPct}
+          unit="%"
+          onValueChange={(val) =>
+            setLiveConfig((prev) => ({
+              ...prev,
+              opacityPct: Math.max(10, Math.min(90, val || 10)),
+            }))
+          }
+        />
+        {cfg.placement !== 'tiled' && (
+          <>
+            <SliderField
+              label="Horizontal (X)"
+              min={8}
+              max={92}
+              value={cfg.posXPct}
+              unit="%"
+              onValueChange={(val) =>
+                setLiveConfig((prev) => ({
+                  ...prev,
+                  placement: 'custom',
+                  posXPct: clampWatermarkPct(val, 8, 92),
+                }))
+              }
+            />
+            <SliderField
+              label="Vertical (Y)"
+              min={8}
+              max={92}
+              value={cfg.posYPct}
+              unit="%"
+              onValueChange={(val) =>
+                setLiveConfig((prev) => ({
+                  ...prev,
+                  placement: 'custom',
+                  posYPct: clampWatermarkPct(val, 8, 92),
+                }))
+              }
+            />
+          </>
+        )}
+        {cfg.wmType === 'image' && (
+          <SliderField
+            label="Logo width"
+            min={10}
+            max={100}
+            value={cfg.logoScalePct}
+            unit="%"
+            onValueChange={(val) =>
+              setLiveConfig((prev) => ({
+                ...prev,
+                logoScalePct: clampWatermarkPct(val, 10, 100),
+              }))
+            }
+          />
+        )}
+      </div>
+
+      <PdfPageScopeSelector
+        pageCount={pageCount}
+        scope={pageScope}
+        onChange={setPageScope}
+        onClearError={() => job.setError('')}
+      />
+
+      <div className="flex justify-end pt-2 border-t border-border-subtle">
+        <Button type="button" variant="ghost" size="sm" onClick={handleResetSettings}>
+          Reset defaults
+        </Button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-5">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        disabled={job.processing}
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
       {!sourceFile && !inspecting && (
-        <MediaDropzone
+        <FileDropzone
           kind="pdf"
           accept=".pdf,application/pdf"
           title="Drop a PDF to stamp a text or logo watermark"
-          formatsLabel="PDF · Preserves vector text losslessly"
-          maxSizeLabel="Max 50 MB in browser memory"
-          onFileSelected={handleFileSelected}
+          formatsHint="PDF · Preserves vector text losslessly"
+          limitHint="Max 50 MB"
+          onFiles={(files) => {
+            if (files[0]) handleFileSelected(files[0]);
+          }}
         />
       )}
 
@@ -631,210 +793,145 @@ const WatermarkPdfTool = () => {
       {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
 
       {sourceFile && pageCount > 0 && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'} · ${pageSizePt.w}×${pageSizePt.h} pt`}
-            onReset={handleReset}
-            accept=".pdf,application/pdf"
-            onFileSelected={handleFileSelected}
-          />
+        <div className="relative border border-border-subtle rounded-xl bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={job.processing || undefined}
+            aria-hidden={job.processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified flat single-row toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {resolvedScope.pages.length}/{pageCount}p · {cfg.angleDeg}° · {cfg.opacityPct}%
+                </p>
+              </div>
 
-          {/* Interactive Page Preview + Stamp Move/Rotate */}
-          {previewThumb.url && (
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <ActionTooltip label="Undo watermark change">
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="outline"
-                      aria-label="Undo watermark change"
-                      disabled={history.length === 0 || job.processing}
-                      onClick={handleUndo}
-                      className="min-h-[44px] min-w-[44px]"
-                    >
-                      <Undo2 className="w-4 h-4" />
-                    </Button>
-                  </ActionTooltip>
-                  <ActionTooltip label="Reset watermark settings">
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace PDF">
                     <Button
                       type="button"
                       size="icon"
                       variant="ghost"
-                      aria-label="Reset watermark settings"
+                      aria-label="Replace PDF"
                       disabled={job.processing}
-                      onClick={handleResetSettings}
-                      className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-foreground"
+                      onClick={() => replaceInputRef.current?.click()}
                     >
-                      <RotateCcw className="w-4 h-4" />
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Undo last change">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Undo last change"
+                      disabled={history.length === 0 || job.processing}
+                      onClick={handleUndo}
+                    >
+                      <Undo2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={job.processing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
                     </Button>
                   </ActionTooltip>
                 </div>
 
-                <div className="flex items-center gap-2 ml-auto">
-                  <PdfPageNavigator
-                    page={currentPage}
-                    pageCount={pageCount}
-                    loading={pageLoading}
-                    onChangePage={handlePageChange}
-                  />
-                  <PrecisionControlsMenu
-                    label="Controls"
-                    title="Placement & Angle"
-                    disabled={job.processing}
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((o) => !o)}
+                  controlsId="watermark-customize-panel"
+                  modifiedCount={modifiedCustomCount}
+                  className="ml-auto sm:ml-0"
+                />
+
+                {hasFreshResult ? (
+                  <Button
+                    type="button"
+                    onClick={handleDownload}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
                   >
-                    <div className="space-y-1.5 pb-2 border-b border-border/60">
-                      <span className="text-[11px] font-mono text-muted-foreground block">
-                        Placement presets
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {([
-                          { id: 'diagonal', label: 'Diagonal' },
-                          { id: 'tiled', label: 'Tiled Grid' },
-                          { id: 'center', label: 'Center' },
-                          { id: 'bottom-right', label: 'Bottom Right' },
-                          { id: 'top-right', label: 'Top Right' },
-                        ] as const).map((pos) => (
-                          <button
-                            key={pos.id}
-                            type="button"
-                            aria-pressed={cfg.placement === pos.id}
-                            onClick={() => selectPlacementPreset(pos.id)}
-                            className={`min-h-[44px] px-2.5 text-[11px] font-mono rounded border transition-colors ${
-                              cfg.placement === pos.id
-                                ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                                : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                            }`}
-                          >
-                            {pos.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <label className="block space-y-1 text-xs font-mono">
-                      <span className="flex justify-between text-muted-foreground">
-                        <span>Rotation</span>
-                        <strong className="text-foreground">{cfg.angleDeg}°</strong>
-                      </span>
-                      <input
-                        type="range"
-                        min={-180}
-                        max={180}
-                        step={5}
-                        value={cfg.angleDeg}
-                        onChange={(e) =>
-                          setLiveConfig((prev) => ({
-                            ...prev,
-                            angleDeg: normalizeWatermarkAngle(parseInt(e.target.value, 10)),
-                          }))
-                        }
-                        className="w-full accent-lime-600 cursor-pointer"
-                      />
-                    </label>
-                    {cfg.placement !== 'tiled' && (
-                      <>
-                        <label className="block space-y-1 text-xs font-mono">
-                          <span className="flex justify-between text-muted-foreground">
-                            <span>Horizontal (X)</span>
-                            <strong className="text-foreground">{cfg.posXPct}%</strong>
-                          </span>
-                          <input
-                            type="range"
-                            min={8}
-                            max={92}
-                            value={cfg.posXPct}
-                            onChange={(e) =>
-                              setLiveConfig((prev) => ({
-                                ...prev,
-                                placement: 'custom',
-                                posXPct: clampWatermarkPct(parseInt(e.target.value, 10), 8, 92),
-                              }))
-                            }
-                            className="w-full accent-lime-600 cursor-pointer"
-                          />
-                        </label>
-                        <label className="block space-y-1 text-xs font-mono">
-                          <span className="flex justify-between text-muted-foreground">
-                            <span>Vertical (Y)</span>
-                            <strong className="text-foreground">{cfg.posYPct}%</strong>
-                          </span>
-                          <input
-                            type="range"
-                            min={8}
-                            max={92}
-                            value={cfg.posYPct}
-                            onChange={(e) =>
-                              setLiveConfig((prev) => ({
-                                ...prev,
-                                placement: 'custom',
-                                posYPct: clampWatermarkPct(parseInt(e.target.value, 10), 8, 92),
-                              }))
-                            }
-                            className="w-full accent-lime-600 cursor-pointer"
-                          />
-                        </label>
-                      </>
-                    )}
-                    <label className="block space-y-1 text-xs font-mono">
-                      <span className="flex justify-between text-muted-foreground">
-                        <span>Opacity</span>
-                        <strong className="text-foreground">{cfg.opacityPct}%</strong>
-                      </span>
-                      <input
-                        type="range"
-                        min={10}
-                        max={90}
-                        value={cfg.opacityPct}
-                        onChange={(e) =>
-                          setLiveConfig((prev) => ({
-                            ...prev,
-                            opacityPct: Math.max(10, Math.min(90, parseInt(e.target.value, 10) || 10)),
-                          }))
-                        }
-                        className="w-full accent-lime-600 cursor-pointer"
-                      />
-                    </label>
-                    {cfg.wmType === 'image' && (
-                      <label className="block space-y-1 text-xs font-mono">
-                        <span className="flex items-center justify-between text-muted-foreground">
-                          <span className="inline-flex items-center gap-1">
-                            Logo width
-                            <HelpTooltip
-                              label="Logo width limits"
-                              text="Supports 10% to 100% of page width. You can also drag the bottom-right corner handle on the preview box."
-                            />
-                          </span>
-                          <strong className="text-foreground">{cfg.logoScalePct}%</strong>
-                        </span>
-                        <input
-                          type="range"
-                          min={10}
-                          max={100}
-                          value={cfg.logoScalePct}
-                          onChange={(e) =>
-                            setLiveConfig((prev) => ({
-                              ...prev,
-                              logoScalePct: clampWatermarkPct(parseInt(e.target.value, 10), 10, 100),
-                            }))
-                          }
-                          className="w-full accent-lime-600 cursor-pointer"
-                        />
-                      </label>
-                    )}
-                  </PrecisionControlsMenu>
-                </div>
+                    <CheckCircle2 className="size-4" />
+                    Download PDF
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={job.processing}
+                    disabled={job.processing || Boolean(resolvedScope.error)}
+                    onClick={handleApply}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!job.processing && <Stamp className="size-4" />}
+                    Watermark PDF
+                  </Button>
+                )}
               </div>
+            </div>
 
-              {!currentInRange && (
-                <p className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-700 dark:text-amber-300">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Page {currentPage} is excluded from Target pages below and will export untouched.</span>
-                </p>
-              )}
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="watermark-customize-panel">
+                <div className="px-4 py-4 sm:px-5 bg-surface-subtle/45">{customizeContent}</div>
+              </CollapsiblePanel>
+            )}
 
-              <div className="flex justify-center bg-secondary/40 rounded-md p-6 sm:p-8">
+            {/* Preview + Quick Stamp Bar (hidden once fresh result replaces it) */}
+            {(job.error || (job.snapshot && job.isStale) || (previewThumb.url && !hasFreshResult)) && (
+              <div className="bg-surface-sunken/55 p-4 sm:p-5 space-y-4">
+                {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+                {job.snapshot && job.isStale && (
+                  <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    Watermark settings changed. Apply again to refresh the download.
+                  </p>
+                )}
+
+                {previewThumb.url && !hasFreshResult && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        {cfg.placement === 'tiled'
+                          ? `Tiled grid (${previewTileGrid.cols}×${previewTileGrid.rows})`
+                          : 'Drag to move · Top handle rotates'}
+                      </span>
+                      <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums shrink-0">
+                        {currentPage} / {pageCount}
+                      </span>
+                    </div>
+
+                    {!currentInRange && (
+                      <p className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                        <AlertTriangle className="size-3.5 shrink-0" />
+                        <span>Page {currentPage} is excluded under Customize and will export untouched.</span>
+                      </p>
+                    )}
+
+                    <div className="relative flex justify-center items-center bg-surface-sunken rounded-lg px-12 sm:px-14 py-6 sm:py-8">
+                {pageCount > 1 && (
+                  <button
+                    type="button"
+                    disabled={pageLoading || currentPage <= 1}
+                    onClick={() => handlePageChange(currentPage - 1)}
+                    aria-label="Previous page"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <ChevronLeft className="size-4 sm:size-5" />
+                  </button>
+                )}
                 <div
                   ref={stageRef}
                   className="relative inline-block max-w-[340px] bg-white rounded shadow-sm select-none touch-none"
@@ -978,227 +1075,189 @@ const WatermarkPdfTool = () => {
                     </div>
                   )}
                 </div>
+                {pageCount > 1 && (
+                  <button
+                    type="button"
+                    disabled={pageLoading || currentPage >= pageCount}
+                    onClick={() => handlePageChange(currentPage + 1)}
+                    aria-label="Next page"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <ChevronRight className="size-4 sm:size-5" />
+                  </button>
+                )}
               </div>
-              <p className="text-center text-xs font-mono text-muted-foreground">
-                {cfg.placement === 'tiled'
-                  ? `Tiled grid (${previewTileGrid.cols}×${previewTileGrid.rows} safe inset across page)`
-                  : 'Drag to move, drag top handle to rotate (snaps at 0°/45°/90°), or use arrow keys + [ / ].'}
-              </p>
-            </div>
-          )}
+              {cfg.placement === 'tiled' && (
+                <p className="text-center text-xs text-muted-foreground">
+                  Tiled grid ({previewTileGrid.cols}×{previewTileGrid.rows} safe inset across page)
+                </p>
+              )}
 
-          {/* Watermark Type & Controls (flat dividers, no nested stacked box) */}
-          <div className="space-y-4 pt-3 border-t border-border">
-            <div className="grid grid-cols-2 gap-1 rounded-md border border-border bg-background p-1">
-              {([
-                { id: 'text', label: 'Text Watermark' },
-                { id: 'image', label: 'Image / Logo Stamp' },
-              ] as const).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={cfg.wmType === t.id}
-                  onClick={() => commitConfig((prev) => ({ ...prev, wmType: t.id }))}
-                  className={`min-h-[40px] px-3 text-xs font-mono rounded-sm transition-colors ${
-                    cfg.wmType === t.id
-                      ? 'bg-primary text-primary-foreground font-semibold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {cfg.wmType === 'text' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                <div className="sm:col-span-6 space-y-1">
-                  <label htmlFor="pdf-wm-text" className="text-xs font-mono text-muted-foreground block">
-                    Watermark text
-                  </label>
-                  <input
-                    id="pdf-wm-text"
-                    type="text"
-                    maxLength={60}
-                    value={cfg.wmText}
-                    onChange={(e) => setLiveConfig((prev) => ({ ...prev, wmText: e.target.value }))}
-                    placeholder="CONFIDENTIAL"
-                    className="w-full h-11 px-3 text-sm font-mono bg-background border border-border rounded-md"
-                  />
-                </div>
-                <div className="sm:col-span-3 space-y-1">
-                  <div className="flex items-center gap-1">
-                    <label htmlFor="pdf-wm-size" className="text-xs font-mono text-muted-foreground">
-                      Size (pt)
-                    </label>
-                    <HelpTooltip
-                      label="Font size limits"
-                      text="Minimum 4 pt, maximum 500 pt. You can also drag the bottom-right corner handle on the preview box."
-                    />
-                  </div>
-                  <input
-                    id="pdf-wm-size"
-                    type="number"
-                    min={4}
-                    max={500}
-                    value={sizeDraft ?? cfg.fontSize}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      setSizeDraft(raw);
-                      const parsed = parseInt(raw, 10);
-                      if (Number.isFinite(parsed) && parsed >= 1) {
-                        setLiveConfig((prev) => ({
-                          ...prev,
-                          fontSize: clampWatermarkFontPt(parsed, 1, 500),
-                        }));
-                      }
-                    }}
-                    onBlur={() => {
-                      const parsed = parseInt(sizeDraft ?? '', 10);
-                      setSizeDraft(null);
-                      setLiveConfig((prev) => ({
-                        ...prev,
-                        fontSize: clampWatermarkFontPt(
-                          Number.isFinite(parsed) ? parsed : prev.fontSize,
-                          4,
-                          500
-                        ),
-                      }));
-                    }}
-                    className="w-full h-11 px-2.5 text-sm font-mono bg-background border border-border rounded-md"
-                  />
-                </div>
-                <div className="sm:col-span-3 space-y-1">
-                  <span className="text-xs font-mono text-muted-foreground block">Color</span>
-                  <div className="flex items-center gap-1.5">
-                    {COLOR_SWATCHES.map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        aria-label={`Color ${hex}`}
-                        onClick={() => commitConfig((prev) => ({ ...prev, colorHex: hex }))}
-                        className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md border bg-background transition-colors ${
-                          cfg.colorHex.toLowerCase() === hex
-                            ? 'border-primary ring-2 ring-primary/40'
-                            : 'border-border hover:border-foreground/40'
-                        }`}
-                      >
-                        <span
-                          className="w-5 h-5 rounded-full border border-foreground/25"
-                          style={{ backgroundColor: hex }}
-                        />
-                      </button>
-                    ))}
-                    <input
-                      type="color"
-                      aria-label="Custom watermark color"
-                      value={cfg.colorHex}
-                      onChange={(e) => commitConfig((prev) => ({ ...prev, colorHex: e.target.value }))}
-                      className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer"
-                    />
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-y border-border/60">
-                <span className="text-xs font-mono text-muted-foreground truncate">
-                  {logoFile ? `Stamp: ${logoFile.name}` : 'Upload PNG, JPG, or WebP watermark logo'}
-                </span>
-                <input
-                  ref={logoInputRef}
-                  type="file"
-                  accept="image/*,.png,.jpg,.jpeg,.webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) handleLogoSelected(f);
-                  }}
-                />
-                <Button
-                  type="button"
+              {/* Quick watermark text / logo inputs right beneath the preview */}
+              <div className="space-y-3 pt-3 border-t border-border-subtle">
+                <SegmentedControl
+                  value={cfg.wmType}
+                  onValueChange={(nextType) => commitConfig((prev) => ({ ...prev, wmType: nextType }))}
+                  ariaLabel="Watermark type"
                   size="sm"
-                  variant="outline"
-                  onClick={() => logoInputRef.current?.click()}
-                  className="min-h-[44px] shrink-0"
-                >
-                  <ImagePlus className="w-3.5 h-3.5 mr-1.5" />
-                  {logoFile ? 'Change Logo' : 'Choose Logo'}
-                </Button>
+                  options={[
+                    { value: 'text', label: 'Text' },
+                    { value: 'image', label: 'Image / Logo' },
+                  ]}
+                />
+
+                {cfg.wmType === 'text' ? (
+                  <div className="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] sm:grid-cols-12 gap-3 items-end">
+                    <div className="col-span-2 sm:col-span-6 space-y-1">
+                      <label htmlFor="pdf-wm-text" className="text-xs font-semibold text-foreground block">
+                        Watermark text
+                      </label>
+                      <Input
+                        id="pdf-wm-text"
+                        type="text"
+                        maxLength={60}
+                        value={cfg.wmText}
+                        onChange={(e) => setLiveConfig((prev) => ({ ...prev, wmText: e.target.value }))}
+                        placeholder="CONFIDENTIAL"
+                        className="font-mono text-sm"
+                      />
+                    </div>
+                    <div className="col-span-1 sm:col-span-3 space-y-1 min-w-0">
+                      <div className="flex items-center gap-1">
+                        <label htmlFor="pdf-wm-size" className="text-xs font-semibold text-foreground">
+                          Size
+                        </label>
+                        <HelpTooltip
+                          label="Font size limits"
+                          text="4 pt to 500 pt. You can also drag the bottom-right corner handle."
+                        />
+                      </div>
+                      <NumberField
+                        id="pdf-wm-size"
+                        value={sizeDraft !== null ? Number(sizeDraft) || cfg.fontSize : cfg.fontSize}
+                        min={4}
+                        max={500}
+                        unit="pt"
+                        ariaLabel="Watermark font size"
+                        className="w-full"
+                        onValueChange={(val) => {
+                          setSizeDraft(null);
+                          setLiveConfig((prev) => ({
+                            ...prev,
+                            fontSize: clampWatermarkFontPt(val, 4, 500),
+                          }));
+                        }}
+                      />
+                    </div>
+                    <div className="col-span-1 sm:col-span-3 space-y-1 min-w-0">
+                      <span className="text-xs font-semibold text-foreground block">Color</span>
+                      <ColorPicker
+                        value={cfg.colorHex}
+                        swatches={COLOR_SWATCHES}
+                        onValueChange={(hex) => commitConfig((prev) => ({ ...prev, colorHex: hex }))}
+                        ariaLabel="Watermark color"
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+                    <span className="text-xs font-mono text-muted-foreground truncate">
+                      {logoFile ? logoFile.name : 'Upload PNG, JPG, or WebP watermark logo'}
+                    </span>
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/*,.png,.jpg,.jpeg,.webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (f) handleLogoSelected(f);
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => logoInputRef.current?.click()}
+                    >
+                      <ImagePlus className="size-4" />
+                      {logoFile ? 'Change logo' : 'Choose logo'}
+                    </Button>
+                  </div>
+                )}
+              </div>
+                  </div>
+                )}
               </div>
             )}
 
-            <PdfPageScopeSelector
-              pageCount={pageCount}
-              scope={pageScope}
-              onChange={setPageScope}
-              onClearError={() => job.setError('')}
-            />
+            {/* Distinct Output Stage */}
+            {hasFreshResult && job.snapshot && (
+              <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M5 13l4 4L19 7"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="rb-check-path"
+                        />
+                      </svg>
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                      <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                        {job.snapshot.filename} · {formatBytes(job.snapshot.size)}
+                      </p>
+                    </div>
+                  </div>
+                  <ActionTooltip label="Download watermarked PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Download watermarked PDF"
+                      onClick={handleDownload}
+                      className="shrink-0"
+                    >
+                      <Download className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+                <PdfOutputPreview blob={job.snapshot.blob} label="Watermarked PDF preview" />
+              </div>
+            )}
           </div>
 
-          {/* Unboxed Inline Summary */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
-            <span>
-              Pages: <strong className="text-foreground">{resolvedScope.pages.length} of {pageCount}</strong>
-            </span>
-            <span>
-              Stamp:{' '}
-              <strong className="text-foreground">
-                {cfg.wmType === 'text' ? `"${cfg.wmText.slice(0, 14) || 'Text'}"` : logoFile?.name || 'Image'}
-              </strong>
-            </span>
-            <span>
-              {cfg.placement === 'tiled'
-                ? `Tiled (${previewTileGrid.cols}×${previewTileGrid.rows})`
-                : `X ${cfg.posXPct}% · Y ${cfg.posYPct}% · ${cfg.angleDeg}°`}
-            </span>
-            <span>Lossless PDF</span>
-          </div>
-
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              disabled={job.processing || Boolean(resolvedScope.error)}
-              onClick={handleApply}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Stamp className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Stamping PDF...' : 'Watermark & Export PDF'}
-            </Button>
-          </div>
-          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
-        </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar
-          status={job.statusText}
-          progress={job.progress}
-          onCancel={() => job.cancel()}
-        />
-      )}
-
-      {job.snapshot && job.isStale && <StaleResultNotice />}
-
-      {job.snapshot && !job.isStale && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={job.snapshot.formatLabel}
-            sizeBytes={job.snapshot.size}
-            onReset={handleReset}
+          <ProcessingStageOverlay
+            open={job.processing}
+            title={job.statusText || 'Stamping PDF…'}
+            progress={job.progress}
+            stage="process"
+            detail={`Applying watermark across ${resolvedScope.pages.length} ${resolvedScope.pages.length === 1 ? 'page' : 'pages'}`}
+            onCancel={() => {
+              job.cancel();
+              toast.info('Watermark cancelled');
+            }}
           />
-          <PdfOutputPreview blob={job.snapshot.blob} label="Watermarked PDF preview" />
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() => job.snapshot && triggerDownload(job.snapshot.url, job.snapshot.filename)}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download Watermarked PDF
-            </Button>
-          </div>
         </div>
+      )}
+
+      {isMobile && (
+        <AppDrawer
+          open={customizeOpen}
+          onOpenChange={setCustomizeOpen}
+          title="Customize watermark"
+          description="Set placement preset, rotation, opacity, and target pages."
+        >
+          {customizeContent}
+        </AppDrawer>
       )}
     </div>
   );

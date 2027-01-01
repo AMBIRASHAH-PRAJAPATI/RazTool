@@ -542,7 +542,10 @@ test('catalog tool counts, related slugs, and tool safety guards hold', () => {
   );
 
   const graySrc = readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/GrayscalePdfTool.tsx'), 'utf8');
-  assert.ok(graySrc.includes('lum >= 165 ? 255 : 0') && graySrc.includes('WarningBanner'));
+  assert.ok(
+    graySrc.includes('lum >= 165 ? 255 : 0') &&
+      graySrc.includes('Pages become images, so text will not be selectable')
+  );
 
   const metaSrc =
     readFileSync(resolve(CLIENT_ROOT, 'src/components/tools/PdfMetadataTool.tsx'), 'utf8') +

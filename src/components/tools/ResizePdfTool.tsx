@@ -1,8 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { triggerDownload } from '@/lib/utils';
-import { AlertTriangle, Download, Scaling } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FilePlus2,
+  RotateCcw,
+  Scaling,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { SliderField } from '@/components/ui/slider';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay, type ProcessingStage } from '@/components/ui/processing-overlay';
+import { Spinner } from '@/components/ui/spinner';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import { stripExtension } from '@/lib/imageUtils';
 import { renderSinglePdfPagePreview, validatePdfFile } from '@/lib/pdfJsLoader';
 import {
@@ -16,17 +33,19 @@ import {
   type PdfPageScopeState,
 } from '@/lib/pdfPageRanges';
 import { useObjectUrl } from '@/lib/useObjectUrl';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
-import { PdfOutputPreview, PdfPageNavigator, PdfPageScopeSelector } from './PdfPreviewBar';
-import {
-  ImageFileHeader,
-  MediaDropzone,
-  ProcessingStatusBar,
-  StaleResultNotice,
-  ToolErrorBanner,
-  ToolResultHeader,
-  formatBytes,
-} from './ToolWorkspaceShell';
+import { PdfOutputPreview, PdfPageScopeSelector } from './PdfPreviewBar';
+import { ToolErrorBanner, formatBytes } from './ToolWorkspaceShell';
+
+const DEFAULT_PAPER: StandardPdfPaper = 'a4';
+const DEFAULT_ORIENTATION = 'auto' as const;
+const DEFAULT_FIT = 'contain' as const;
+const DEFAULT_MARGIN = 12;
+
+function plural(n: number, singular: string, pluralWord = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : pluralWord}`;
+}
 
 const ResizePdfTool = () => {
   const [sourceFile, setSourceFile] = useState<File | null>(null);
@@ -37,11 +56,19 @@ const ResizePdfTool = () => {
   const [inspecting, setInspecting] = useState(false);
   const [pageLoading, setPageLoading] = useState(false);
 
-  const [paper, setPaper] = useState<StandardPdfPaper>('a4');
-  const [orientation, setOrientation] = useState<'auto' | 'portrait' | 'landscape'>('auto');
-  const [fitMode, setFitMode] = useState<'contain' | 'cover'>('contain');
-  const [marginPt, setMarginPt] = useState(12);
+  const [paper, setPaper] = useState<StandardPdfPaper>(DEFAULT_PAPER);
+  const [orientation, setOrientation] = useState<'auto' | 'portrait' | 'landscape'>(DEFAULT_ORIENTATION);
+  const [fitMode, setFitMode] = useState<'contain' | 'cover'>(DEFAULT_FIT);
+  const [marginPt, setMarginPt] = useState(DEFAULT_MARGIN);
   const [pageScope, setPageScope] = useState<PdfPageScopeState>(() => createInitialPdfPageScope(1));
+
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
+  const [processingStage, setProcessingStage] = useState<ProcessingStage>('engine');
+
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const resizeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const downloadBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const job = useToolJob<{ pageCount: number }>();
   const { syncSettingsKey } = job;
@@ -54,18 +81,34 @@ const ResizePdfTool = () => {
     syncSettingsKey(settingsKey);
   }, [syncSettingsKey, settingsKey]);
 
+  const modifiedCustomCount = useMemo(() => {
+    let n = 0;
+    if (paper !== DEFAULT_PAPER) n += 1;
+    if (orientation !== DEFAULT_ORIENTATION) n += 1;
+    if (fitMode !== DEFAULT_FIT) n += 1;
+    if (fitMode === 'contain' && marginPt !== DEFAULT_MARGIN) n += 1;
+    if (pageScope.mode !== 'all') n += 1;
+    return n;
+  }, [paper, orientation, fitMode, marginPt, pageScope.mode]);
+
+  const busy = job.processing || inspecting;
+  const hasFreshResult = Boolean(job.snapshot && !job.isStale);
+
   const handleFileSelected = async (file: File) => {
     const err = validatePdfFile(file);
     if (err) {
-      job.setError(`"${file.name}": ${err}`);
+      const msg = `"${file.name}": ${err}`;
+      job.setError(msg);
+      toast.error(msg, { id: 'resize-error' });
       return;
     }
 
     job.setError('');
     setInspecting(true);
     try {
-      const info = await renderSinglePdfPagePreview(file, 1, 480);
+      const info = await renderSinglePdfPagePreview(file, 1, 560);
       job.clearResult();
+      toast.dismiss('resize-error');
       setSourceFile(file);
       setPageCount(info.pageCount);
       setCurrentPage(1);
@@ -74,7 +117,9 @@ const ResizePdfTool = () => {
       if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
       else previewThumb.clear();
     } catch {
-      job.setError(`"${file.name}" could not be read. Encrypted or corrupted PDFs must be unlocked first.`);
+      const msg = `"${file.name}" could not be read. Encrypted or corrupted PDFs must be unlocked first.`;
+      job.setError(msg);
+      toast.error(msg, { id: 'resize-error' });
     } finally {
       setInspecting(false);
     }
@@ -86,7 +131,7 @@ const ResizePdfTool = () => {
     setCurrentPage(clamped);
     setPageLoading(true);
     try {
-      const info = await renderSinglePdfPagePreview(sourceFile, clamped, 480);
+      const info = await renderSinglePdfPagePreview(sourceFile, clamped, 560);
       setSrcPagePt({ w: info.widthPt, h: info.heightPt });
       if (info.thumbUrl) previewThumb.setUrl(info.thumbUrl);
     } catch {
@@ -112,12 +157,15 @@ const ResizePdfTool = () => {
     const parsed = resolvePdfPageScope(pageScope, pageCount);
     if (parsed.error) {
       job.setError(parsed.error);
+      setCustomizeOpen(true);
+      toast.error(parsed.error, { id: 'resize-error' });
       return;
     }
     const targetSet = new Set(parsed.pages);
     const base = stripExtension(sourceFile.name);
+    setProcessingStage('engine');
 
-    await job.runJob({
+    const snap = await job.runJob({
       settingsKey,
       ext: 'pdf',
       formatLabel: `PDF · ${paper.toUpperCase()} (${parsed.pages.length}/${pageCount}p)`,
@@ -125,15 +173,17 @@ const ResizePdfTool = () => {
       verifyKind: 'pdf',
       meta: { pageCount: parsed.pages.length },
       execute: async ({ setStatus, setProgress, isCancelled }) => {
-        setStatus('Resizing PDF pages losslessly...');
+        setStatus('Loading PDF document…');
         setProgress(15);
         const { PDFDocument } = await import('pdf-lib');
         const srcDoc = await PDFDocument.load(await sourceFile.arrayBuffer());
         const outDoc = await PDFDocument.create();
         const srcPages = srcDoc.getPages();
 
+        setProcessingStage('process');
         for (let i = 0; i < srcPages.length; i++) {
-          if (isCancelled()) throw new Error('Cancelled');
+          if (isCancelled()) throw new Error('Processing cancelled.');
+          setStatus(`Resizing page ${i + 1} of ${srcPages.length}…`);
           if (!targetSet.has(i + 1)) {
             const [copied] = await outDoc.copyPages(srcDoc, [i]);
             outDoc.addPage(copied);
@@ -165,17 +215,23 @@ const ResizePdfTool = () => {
           setProgress(20 + Math.round(((i + 1) / srcPages.length) * 70));
         }
 
-        setStatus('Saving standardized PDF...');
+        setProcessingStage('verify');
+        setStatus('Saving resized PDF…');
         const outBytes = await outDoc.save();
         setProgress(100);
         return new Blob([outBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
       },
     });
+
+    if (snap) {
+      toast.success(`Resized PDF to ${paper.toUpperCase()}`);
+    }
   };
 
   const handleReset = () => {
     job.clearResult();
     job.setError('');
+    toast.dismiss('resize-error');
     previewThumb.clear();
     setSourceFile(null);
     setPageCount(0);
@@ -184,314 +240,430 @@ const ResizePdfTool = () => {
   };
 
   const handleResetSettings = () => {
-    setPaper('a4');
-    setOrientation('auto');
-    setFitMode('contain');
-    setMarginPt(12);
+    setPaper(DEFAULT_PAPER);
+    setOrientation(DEFAULT_ORIENTATION);
+    setFitMode(DEFAULT_FIT);
+    setMarginPt(DEFAULT_MARGIN);
     setPageScope(createInitialPdfPageScope(pageCount));
     job.setError('');
+    toast.info('Reset options to defaults');
   };
+
+  const handleDownload = () => {
+    if (!job.snapshot || job.isStale) return;
+    triggerDownload(job.snapshot.url, job.snapshot.filename);
+    toast.success('Download started');
+  };
+
+  const lastOutcome: 'success' | 'cancelled' | 'error' | null =
+    job.snapshot && !job.isStale
+      ? 'success'
+      : job.error === 'Processing cancelled.'
+        ? 'cancelled'
+        : job.error
+          ? 'error'
+          : null;
+
+  const customizeContent = (
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <span className="text-xs font-semibold text-foreground block">Paper size</span>
+        <SegmentedControl
+          value={paper}
+          onValueChange={setPaper}
+          ariaLabel="Target paper size"
+          size="sm"
+          className="flex-wrap"
+          options={(Object.keys(PDF_PAPER_DIMS_PT) as StandardPdfPaper[]).map((p) => ({
+            value: p,
+            label: PDF_PAPER_DIMS_PT[p].label,
+          }))}
+        />
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3 items-start">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1">
+            <span className="text-xs font-semibold text-foreground">Orientation</span>
+            <HelpTooltip
+              label="How orientation works"
+              text="Auto keeps each page portrait or landscape as it is now. Portrait or Landscape forces every page to match."
+            />
+          </div>
+          <SegmentedControl
+            value={orientation}
+            onValueChange={setOrientation}
+            ariaLabel="Page orientation"
+            size="sm"
+            options={[
+              { value: 'auto', label: 'Auto' },
+              { value: 'portrait', label: 'Portrait' },
+              { value: 'landscape', label: 'Landscape' },
+            ]}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1">
+            <span className="text-xs font-semibold text-foreground">Scaling</span>
+            <HelpTooltip
+              label="Fit cleanly vs Fill page"
+              text="Fit keeps the whole page visible inside the target sheet. Fill covers the whole sheet and crops overhang."
+            />
+          </div>
+          <SegmentedControl
+            value={fitMode}
+            onValueChange={setFitMode}
+            ariaLabel="Scaling mode"
+            size="sm"
+            options={[
+              { value: 'contain', label: 'Fit' },
+              { value: 'cover', label: 'Fill' },
+            ]}
+          />
+        </div>
+
+        {fitMode === 'contain' && (
+          <SliderField
+            id="resize-padding"
+            label="Padding"
+            min={0}
+            max={48}
+            step={4}
+            value={marginPt}
+            unit=" pt"
+            disabled={busy}
+            onValueChange={setMarginPt}
+          />
+        )}
+      </div>
+
+      {fitMode === 'cover' && (
+        <p className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+          <AlertTriangle className="size-3.5 shrink-0" />
+          <span>Fill crops overhanging outer edges outside the dashed preview frame.</span>
+        </p>
+      )}
+
+      <PdfPageScopeSelector
+        pageCount={pageCount}
+        scope={pageScope}
+        onChange={setPageScope}
+        onClearError={() => job.setError('')}
+      />
+
+      <div className="flex justify-end pt-2 border-t border-border-subtle">
+        <Button type="button" variant="ghost" size="sm" onClick={handleResetSettings}>
+          Reset defaults
+        </Button>
+      </div>
+    </div>
+  );
+
+  const scale = 240 / Math.max(previewPlacement.targetW, previewPlacement.targetH);
+  const sheetW = Math.max(120, Math.round(previewPlacement.targetW * scale));
+  const sheetH = Math.max(120, Math.round(previewPlacement.targetH * scale));
+  const drawW = Math.round(previewPlacement.drawW * scale);
+  const drawH = Math.round(previewPlacement.drawH * scale);
+  const left = Math.round(previewPlacement.x * scale);
+  const bottom = Math.round(previewPlacement.y * scale);
+  const padPx = Math.round(marginPt * scale);
+  const trimXPt = Math.max(0, Math.round(previewPlacement.drawW - previewPlacement.targetW));
+  const trimYPt = Math.max(0, Math.round(previewPlacement.drawH - previewPlacement.targetH));
 
   return (
     <div className="space-y-5">
-      {!sourceFile && !inspecting && (
-        <MediaDropzone
-          kind="pdf"
-          accept=".pdf,application/pdf"
-          title="Drop a PDF to resize pages to A4, US Letter, Legal, or A5"
-          formatsLabel="PDF · Preserves vector text losslessly"
-          maxSizeLabel="Max 50 MB in browser memory"
-          onFileSelected={handleFileSelected}
-        />
-      )}
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        disabled={busy}
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
 
-      {inspecting && <ProcessingStatusBar status="Reading PDF page dimensions..." progress={null} />}
-      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
-
-      {sourceFile && pageCount > 0 && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${pageCount} ${pageCount === 1 ? 'page' : 'pages'} · Page ${currentPage}: ${srcPagePt.w}×${srcPagePt.h} pt`}
-            onReset={handleReset}
-            onResetSettings={handleResetSettings}
+      {!sourceFile ? (
+        <div className="space-y-3">
+          <FileDropzone
+            kind="pdf"
             accept=".pdf,application/pdf"
-            onFileSelected={handleFileSelected}
+            title={inspecting ? 'Reading page dimensions…' : 'Drop a PDF file here or click to browse'}
+            formatsHint="PDF · A4, Letter, Legal, A5"
+            limitHint="Max 50 MB · Vector text preserved"
+            disabled={busy}
+            onFiles={(files) => {
+              if (files[0]) handleFileSelected(files[0]);
+            }}
           />
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+        </div>
+      ) : (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={job.processing || undefined}
+            aria-hidden={job.processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {paper.toUpperCase()} · {fitMode === 'contain' ? `Fit ${marginPt}pt` : 'Fill'} · {resolvedScope.pages.length}/{pageCount}p
+                </p>
+              </div>
 
-          {/* Live Target Sheet Fit / Fill Preview */}
-          {previewThumb.url && (() => {
-            const scale = 240 / Math.max(previewPlacement.targetW, previewPlacement.targetH);
-            const sheetW = Math.max(120, Math.round(previewPlacement.targetW * scale));
-            const sheetH = Math.max(120, Math.round(previewPlacement.targetH * scale));
-            const drawW = Math.round(previewPlacement.drawW * scale);
-            const drawH = Math.round(previewPlacement.drawH * scale);
-            const left = Math.round(previewPlacement.x * scale);
-            const bottom = Math.round(previewPlacement.y * scale);
-            const padPx = Math.round(marginPt * scale);
-            const trimXPt = Math.max(0, Math.round(previewPlacement.drawW - previewPlacement.targetW));
-            const trimYPt = Math.max(0, Math.round(previewPlacement.drawH - previewPlacement.targetH));
-
-            return (
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-                  <span>
-                    Target sheet ({paper.toUpperCase()} · {Math.round(previewPlacement.targetW)}×{Math.round(previewPlacement.targetH)} pt)
-                    {fitMode === 'cover' && (trimXPt > 0 || trimYPt > 0)
-                      ? ` · Fill crops ${trimXPt > 0 ? `${trimXPt} pt wide` : `${trimYPt} pt tall`}`
-                      : fitMode === 'contain'
-                        ? ` · Fit with ${marginPt} pt padding`
-                        : ''}
-                  </span>
-                  <PdfPageNavigator
-                    page={currentPage}
-                    pageCount={pageCount}
-                    loading={pageLoading}
-                    onChangePage={handlePageChange}
-                  />
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace PDF"
+                      disabled={busy}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={busy}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
                 </div>
 
-                {!currentIncluded && (
-                  <p className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-700 dark:text-amber-300">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>Page {currentPage} is excluded from Target pages below and will keep its original dimensions.</span>
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((o) => !o)}
+                  controlsId="resize-customize-panel"
+                  modifiedCount={modifiedCustomCount}
+                  className="ml-auto sm:ml-0"
+                />
+
+                {hasFreshResult ? (
+                  <Button
+                    ref={downloadBtnRef}
+                    type="button"
+                    onClick={handleDownload}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download PDF
+                  </Button>
+                ) : (
+                  <Button
+                    ref={resizeBtnRef}
+                    type="button"
+                    loading={job.processing}
+                    disabled={busy || Boolean(resolvedScope.error)}
+                    onClick={handleResize}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!job.processing && <Scaling className="size-4" />}
+                    {`Resize to ${paper.toUpperCase()}`}
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="resize-customize-panel">
+                <div className="px-4 py-4 sm:px-5 bg-surface-subtle/45">{customizeContent}</div>
+              </CollapsiblePanel>
+            )}
+
+            {(job.error || (job.snapshot && job.isStale) || (previewThumb.url && !hasFreshResult)) && (
+              <div className="bg-surface-sunken/55 p-4 sm:p-5 space-y-2.5">
+                {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+                {job.snapshot && job.isStale && (
+                  <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    Resize settings changed. Run again to refresh the download.
                   </p>
                 )}
 
-                <div className="flex justify-center bg-secondary/40 rounded-md p-6 overflow-hidden">
-                  <div className="relative" style={{ width: `${sheetW}px`, height: `${sheetH}px` }}>
-                    {/* Faded overflow ghost so Fill crop overhang stays visually clear */}
-                    {fitMode === 'cover' && (trimXPt > 0 || trimYPt > 0) && (
-                      <img
-                        src={previewThumb.url}
-                        alt=""
-                        aria-hidden="true"
-                        style={{
-                          position: 'absolute',
-                          left: `${left}px`,
-                          bottom: `${bottom}px`,
-                          width: `${drawW}px`,
-                          height: `${drawH}px`,
-                          maxWidth: 'none',
-                        }}
-                        className="opacity-25 pointer-events-none select-none"
-                      />
+                {previewThumb.url && !hasFreshResult && (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground min-w-0">
+                        <span className="truncate">
+                          {paper.toUpperCase()} ({Math.round(previewPlacement.targetW)}×{Math.round(previewPlacement.targetH)} pt)
+                          {fitMode === 'cover' && (trimXPt > 0 || trimYPt > 0)
+                            ? ` · crops ${trimXPt > 0 ? `${trimXPt}pt W` : `${trimYPt}pt H`}`
+                            : ''}
+                        </span>
+                        {pageLoading && <Spinner size="xs" className="text-foreground shrink-0" />}
+                      </div>
+                      <span className="rounded-md bg-surface-subtle px-2 py-0.5 font-mono text-xs font-semibold text-foreground tabular-nums shrink-0">
+                        {currentPage} / {pageCount}
+                      </span>
+                    </div>
+
+                    {!currentIncluded && (
+                      <p className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                        <AlertTriangle className="size-3.5 shrink-0" />
+                        <span>Page {currentPage} is excluded under Customize and keeps its original size.</span>
+                      </p>
                     )}
-                    <div
-                      style={{ width: `${sheetW}px`, height: `${sheetH}px` }}
-                      className={`relative bg-white rounded shadow-sm overflow-hidden ${
-                        fitMode === 'cover'
-                          ? 'border-2 border-dashed border-amber-600/80 dark:border-amber-400/80'
-                          : 'border border-border'
-                      }`}
-                    >
-                      <img
-                        src={previewThumb.url}
-                        alt={`PDF page ${currentPage} resized preview`}
-                        style={{
-                          position: 'absolute',
-                          left: `${left}px`,
-                          bottom: `${bottom}px`,
-                          width: `${drawW}px`,
-                          height: `${drawH}px`,
-                          maxWidth: 'none',
-                        }}
-                      />
-                      {fitMode === 'contain' && padPx > 0 && (
+
+                    <div className="relative flex items-center justify-center rounded-lg bg-surface-sunken px-12 sm:px-14 py-6 min-h-[280px] overflow-hidden">
+                      {pageCount > 1 && (
+                        <button
+                          type="button"
+                          disabled={pageLoading || currentPage <= 1}
+                          onClick={() => handlePageChange(currentPage - 1)}
+                          aria-label="Previous page"
+                          className="absolute left-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <ChevronLeft className="size-4 sm:size-5" />
+                        </button>
+                      )}
+
+                      <div className="relative" style={{ width: `${sheetW}px`, height: `${sheetH}px` }}>
+                        {fitMode === 'cover' && (trimXPt > 0 || trimYPt > 0) && (
+                          <img
+                            src={previewThumb.url}
+                            alt=""
+                            aria-hidden="true"
+                            style={{
+                              position: 'absolute',
+                              left: `${left}px`,
+                              bottom: `${bottom}px`,
+                              width: `${drawW}px`,
+                              height: `${drawH}px`,
+                              maxWidth: 'none',
+                            }}
+                            className="opacity-25 pointer-events-none select-none"
+                          />
+                        )}
                         <div
-                          aria-hidden="true"
-                          style={{ inset: `${padPx}px` }}
-                          className="pointer-events-none absolute border border-dashed border-primary/60"
-                        />
+                          style={{ width: `${sheetW}px`, height: `${sheetH}px` }}
+                          className={`relative bg-white rounded-[3px] shadow-[var(--shadow-bench)] overflow-hidden ${
+                            fitMode === 'cover' ? 'border-2 border-dashed border-warning' : ''
+                          }`}
+                        >
+                          <img
+                            src={previewThumb.url}
+                            alt={`PDF page ${currentPage} resized preview`}
+                            style={{
+                              position: 'absolute',
+                              left: `${left}px`,
+                              bottom: `${bottom}px`,
+                              width: `${drawW}px`,
+                              height: `${drawH}px`,
+                              maxWidth: 'none',
+                            }}
+                          />
+                          {fitMode === 'contain' && padPx > 0 && (
+                            <div
+                              aria-hidden="true"
+                              style={{ inset: `${padPx}px` }}
+                              className="pointer-events-none absolute border border-dashed border-primary/55"
+                            />
+                          )}
+                        </div>
+                      </div>
+
+                      {pageCount > 1 && (
+                        <button
+                          type="button"
+                          disabled={pageLoading || currentPage >= pageCount}
+                          onClick={() => handlePageChange(currentPage + 1)}
+                          aria-label="Next page"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 z-10 inline-flex size-10 sm:size-11 items-center justify-center rounded-full border border-border-control/55 bg-surface-elevated/95 text-foreground shadow-[var(--shadow-bench)] transition-[opacity,transform,border-color] hover:border-border-strong active:scale-95 disabled:opacity-30 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <ChevronRight className="size-4 sm:size-5" />
+                        </button>
                       )}
                     </div>
-                  </div>
-                </div>
+                  </>
+                )}
               </div>
-            );
-          })()}
-
-          {/* Paper & Scaling Controls (flat hairline layout) */}
-          <div className={`space-y-4 ${previewThumb.url ? 'pt-3 border-t border-border' : ''}`}>
-            <div className="space-y-1.5">
-              <span className="text-xs font-mono text-muted-foreground block">Target paper size</span>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(Object.keys(PDF_PAPER_DIMS_PT) as StandardPdfPaper[]).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    aria-pressed={paper === p}
-                    onClick={() => setPaper(p)}
-                    className={`min-h-[44px] px-3 text-xs font-mono rounded border transition-colors ${
-                      paper === p
-                        ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                        : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                    }`}
-                  >
-                    {PDF_PAPER_DIMS_PT[p].label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-              <div className="space-y-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-mono text-muted-foreground">Orientation</span>
-                  <HelpTooltip
-                    label="How orientation works"
-                    text="Auto keeps each page portrait or landscape as it is now. Choose Portrait or Landscape to force every page to match."
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-1 rounded border border-border bg-background p-1">
-                  {(['auto', 'portrait', 'landscape'] as const).map((o) => (
-                    <button
-                      key={o}
-                      type="button"
-                      aria-pressed={orientation === o}
-                      onClick={() => setOrientation(o)}
-                      className={`min-h-[44px] text-xs font-mono capitalize rounded-sm transition-colors ${
-                        orientation === o
-                          ? 'bg-accent text-accent-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {o}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-mono text-muted-foreground">Scaling</span>
-                  <HelpTooltip
-                    label="Fit cleanly vs Fill page"
-                    text="Fit cleanly keeps the whole page visible inside the target sheet. Fill page stretches to cover the whole sheet and crops overhanging edges."
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-1 rounded border border-border bg-background p-1">
-                  {([
-                    { id: 'contain', label: 'Fit cleanly' },
-                    { id: 'cover', label: 'Fill page' },
-                  ] as const).map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      aria-pressed={fitMode === f.id}
-                      onClick={() => setFitMode(f.id)}
-                      className={`min-h-[44px] text-xs font-mono rounded-sm transition-colors ${
-                        fitMode === f.id
-                          ? 'bg-accent text-accent-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {fitMode === 'contain' && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                    <span className="inline-flex items-center gap-1 text-muted-foreground">
-                      Padding
-                      <HelpTooltip
-                        label="Padding range"
-                        text="Adds 0 pt to 48 pt inner margin around the fitted page inside the target sheet."
-                      />
-                    </span>
-                    <span className="font-semibold">{marginPt} pt</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={48}
-                    step={4}
-                    value={marginPt}
-                    onChange={(e) => setMarginPt(parseInt(e.target.value, 10))}
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-              )}
-            </div>
-
-            {fitMode === 'cover' && (
-              <p className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-700 dark:text-amber-300">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span>Fill page scales to cover the sheet; faint outer edges outside the dashed border will crop on export.</span>
-              </p>
             )}
 
-            <PdfPageScopeSelector
-              pageCount={pageCount}
-              scope={pageScope}
-              onChange={setPageScope}
-              onClearError={() => job.setError('')}
-            />
+            {hasFreshResult && job.snapshot && (
+              <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                      <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path
+                          d="M5 13l4 4L19 7"
+                          stroke="currentColor"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="rb-check-path"
+                        />
+                      </svg>
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                      <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                        {job.snapshot.filename} · {plural(job.snapshot.meta?.pageCount ?? resolvedScope.pages.length, 'page')} ·{' '}
+                        {formatBytes(job.snapshot.size)}
+                      </p>
+                    </div>
+                  </div>
+                  <ActionTooltip label="Download resized PDF">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="outline"
+                      aria-label="Download resized PDF"
+                      onClick={handleDownload}
+                      className="shrink-0"
+                    >
+                      <Download className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+                <PdfOutputPreview blob={job.snapshot.blob} label="Resized PDF preview" />
+              </div>
+            )}
           </div>
 
-          {/* Unboxed Inline Summary */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 py-2.5 border-y border-border/70 text-xs font-mono text-muted-foreground">
-            <span>
-              Sheet:{' '}
-              <strong className="text-foreground">
-                {Math.round(previewPlacement.targetW)}×{Math.round(previewPlacement.targetH)} pt ({paper.toUpperCase()})
-              </strong>
-            </span>
-            <span>
-              Scaling:{' '}
-              <strong className="text-foreground">
-                {fitMode === 'contain' ? `Fit (${marginPt} pt pad)` : 'Fill (crop overhang)'}
-              </strong>
-            </span>
-            <span>
-              Target pages: <strong className="text-foreground">{resolvedScope.pages.length} of {pageCount}</strong>
-            </span>
-            <span>Lossless vector PDF</span>
-          </div>
-
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              disabled={job.processing || Boolean(resolvedScope.error)}
-              onClick={handleResize}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Scaling className="w-4 h-4 mr-1.5" />
-              {job.processing ? 'Resizing PDF...' : `Resize PDF to ${paper.toUpperCase()}`}
-            </Button>
-          </div>
-          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
-        </div>
-      )}
-
-      {job.processing && (
-        <ProcessingStatusBar status={job.statusText} progress={job.progress} onCancel={() => job.cancel()} />
-      )}
-
-      {job.snapshot && job.isStale && <StaleResultNotice />}
-
-      {job.snapshot && !job.isStale && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={job.snapshot.formatLabel}
-            sizeBytes={job.snapshot.size}
-            onReset={handleReset}
+          <ProcessingStageOverlay
+            open={job.processing}
+            title={job.statusText || 'Resizing PDF…'}
+            progress={job.progress}
+            stage={processingStage}
+            detail={`Formatting ${plural(resolvedScope.pages.length, 'page')} to ${paper.toUpperCase()}`}
+            onCancel={() => {
+              job.cancel();
+              toast.info('Resize cancelled');
+            }}
+            returnFocusRef={resizeBtnRef}
+            successFocusRef={downloadBtnRef}
+            lastOutcome={lastOutcome}
           />
-          <PdfOutputPreview blob={job.snapshot.blob} label="Resized PDF preview" />
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() => job.snapshot && triggerDownload(job.snapshot.url, job.snapshot.filename)}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download Resized PDF
-            </Button>
-          </div>
         </div>
+      )}
+
+      {isMobile && (
+        <AppDrawer
+          open={customizeOpen}
+          onOpenChange={setCustomizeOpen}
+          title="Customize resize"
+          description="Set paper size, orientation, scaling, padding, and pages."
+        >
+          {customizeContent}
+        </AppDrawer>
       )}
     </div>
   );
