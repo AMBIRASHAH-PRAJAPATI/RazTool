@@ -1,6 +1,20 @@
-import { useEffect, useState } from 'react';
-import { Check, Copy, Download, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  FilePlus2,
+  RotateCcw,
+  ShieldCheck,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { ActionTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import {
   downloadBlob,
   extractExifSummary,
@@ -9,11 +23,7 @@ import {
 } from '@/lib/imageUtils';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import {
-  ImageFileHeader,
-  MediaDropzone,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -50,6 +60,7 @@ const ImageMetadataTool = () => {
   const [report, setReport] = useState<ImageMetadataReport | null>(null);
   const [copied, setCopied] = useState(false);
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/jpeg');
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
 
   const settingsKey = sourceFile ? `${sourceFile.name}:${sourceFile.size}:${outputMime}` : '';
 
@@ -86,6 +97,7 @@ const ImageMetadataTool = () => {
     if (!report) return;
     await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
     setCopied(true);
+    toast.success('JSON copied');
     setTimeout(() => setCopied(false), 1800);
   };
 
@@ -105,143 +117,240 @@ const ImageMetadataTool = () => {
   const handleReset = () => reset(() => setReport(null));
 
   const exifEntries = report ? Object.entries(report.exif) : [];
+  const hasFreshResult = Boolean(cleanBlob && resultSnapshot && !isResultStale);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
       {!sourceFile && (
-        <MediaDropzone
-          kind="image"
-          accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-          title="Drop an image to inspect dimensions, EXIF tags, or strip metadata"
-          formatsLabel="JPG, PNG, WebP, GIF, BMP"
-          maxSizeLabel="Recommended max: 50 MB"
-          onFileSelected={handleFileSelected}
-        />
-      )}
-
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
-
-      {sourceFile && report && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={report.fileName}
-            metaText={`${formatBytes(report.fileSizeBytes)} · ${report.width}×${report.height} (${report.megapixels} MP)`}
-            onReset={handleReset}
+        <div className="space-y-3">
+          <FileDropzone
+            kind="image"
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-            onFileSelected={handleFileSelected}
+            title="Drop an image to inspect or strip EXIF metadata"
+            formatsHint="JPG, PNG, WebP, GIF, BMP"
+            limitHint="Max 50 MB"
+            onFiles={(files) => {
+              if (files[0]) void handleFileSelected(files[0]);
+            }}
           />
-
-          {previewUrl && (
-            <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-              <img
-                src={previewUrl}
-                alt={report.fileName}
-                className="max-h-[240px] w-auto rounded border border-border object-contain"
-              />
-            </div>
-          )}
-
-          <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-            {[
-              { label: 'Dimensions', value: `${report.width} × ${report.height}` },
-              { label: 'Aspect Ratio', value: report.aspectRatio },
-              { label: 'MIME Type', value: report.mimeType },
-              { label: 'File Size', value: formatBytes(report.fileSizeBytes) },
-            ].map((item) => (
-              <div key={item.label}>
-                <span className="text-muted-foreground block text-[11px]">{item.label}</span>
-                <span className="font-semibold text-foreground mt-0.5 block truncate">{item.value}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-mono font-semibold text-foreground">EXIF / Camera Metadata</p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleCopyJson}
-                className="min-h-[44px]"
-              >
-                {copied ? <Check className="w-3.5 h-3.5 mr-1.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 mr-1.5 shrink-0" />}
-                <span>{copied ? 'Copied JSON' : 'Copy JSON'}</span>
-              </Button>
-            </div>
-            {exifEntries.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                No EXIF camera or GPS tags found in this file header.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs font-mono ph-no-capture">
-                {exifEntries.map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-2 py-1.5 border-b border-border/60">
-                    <span className="text-muted-foreground">{k}</span>
-                    <span className="text-foreground font-semibold">{String(v)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border">
-            <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
-              {([
-                { id: 'image/jpeg', label: 'JPG' },
-                { id: 'image/png', label: 'PNG' },
-                { id: 'image/webp', label: 'WEBP' },
-              ] as const).map((fmt) => (
-                <button
-                  key={fmt.id}
-                  type="button"
-                  aria-pressed={outputMime === fmt.id}
-                  onClick={() => setOutputMime(fmt.id)}
-                  className={`min-h-[44px] px-3 text-xs font-mono rounded-sm transition-colors ${
-                    outputMime === fmt.id
-                      ? 'bg-primary text-primary-foreground font-semibold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {fmt.label}
-                </button>
-              ))}
-            </div>
-
-            <Button
-              type="button"
-              disabled={isProcessing}
-              onClick={handleStripExif}
-              className="w-full sm:w-auto min-w-0 min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <ShieldCheck className="w-4 h-4 mr-1.5 shrink-0" />
-              <span className="truncate">
-                {isProcessing ? 'Cleaning...' : 'Strip Metadata & Export'}
-              </span>
-            </Button>
-          </div>
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
       )}
 
-      {isResultStale && <StaleResultNotice />}
+      {sourceFile && report && (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={isProcessing || undefined}
+            aria-hidden={isProcessing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified flat single-row toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={report.fileName}>
+                  {report.fileName}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(report.fileSizeBytes)} · {report.width}×{report.height} ({report.megapixels} MP)
+                </p>
+              </div>
 
-      {cleanBlob && resultSnapshot && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={`${resultSnapshot.ext.toUpperCase()} · EXIF Stripped`}
-            sizeBytes={resultSnapshot.size}
-            onReset={handleReset}
-          />
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() => downloadBlob(cleanBlob, `${stripExtension(sourceFile.name)}_clean.${resultSnapshot.ext}`)}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5 shrink-0" />
-              Download Clean {resultSnapshot.ext.toUpperCase()}
-            </Button>
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace image">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace image"
+                      disabled={isProcessing}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Copy JSON">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Copy JSON report"
+                      onClick={handleCopyJson}
+                    >
+                      {copied ? <Check className="size-4 text-success-ink" /> : <Copy className="size-4" />}
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={isProcessing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                {hasFreshResult && cleanBlob && resultSnapshot ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      downloadBlob(cleanBlob, `${stripExtension(sourceFile.name)}_clean.${resultSnapshot.ext}`);
+                      toast.success('Download started');
+                    }}
+                    className="w-full sm:w-auto sm:min-w-[148px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download {resultSnapshot.ext.toUpperCase()}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={isProcessing}
+                    disabled={isProcessing}
+                    onClick={handleStripExif}
+                    className="w-full sm:w-auto sm:min-w-[148px]"
+                  >
+                    {!isProcessing && <ShieldCheck className="size-4" />}
+                    Strip EXIF
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-5">
+              {previewUrl && (
+                <div className="flex justify-center bg-surface-sunken rounded-lg p-4">
+                  <img
+                    src={previewUrl}
+                    alt={report.fileName}
+                    className="max-h-[240px] w-auto rounded border border-border-subtle object-contain"
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 border-y border-border-subtle font-mono text-xs tabular-nums">
+                {[
+                  { label: 'Dimensions', value: `${report.width}×${report.height}` },
+                  { label: 'Aspect ratio', value: report.aspectRatio },
+                  { label: 'MIME type', value: report.mimeType },
+                  { label: 'File size', value: formatBytes(report.fileSizeBytes) },
+                ].map((item) => (
+                  <div key={item.label}>
+                    <span className="text-muted-foreground block text-[11px]">{item.label}</span>
+                    <span className="font-semibold text-foreground mt-0.5 block truncate">{item.value}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-foreground">EXIF / Camera tags</p>
+                {exifEntries.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No EXIF camera or GPS tags found in this file header.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 font-mono text-xs ph-no-capture">
+                    {exifEntries.map(([k, v]) => (
+                      <div key={k} className="flex justify-between gap-2 py-1.5 border-b border-border-subtle">
+                        <span className="text-muted-foreground">{k}</span>
+                        <span className="text-foreground font-semibold truncate">{String(v)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border-subtle">
+                <span className="text-xs font-medium text-muted-foreground">Clean export format</span>
+                <SegmentedControl
+                  value={outputMime}
+                  onValueChange={setOutputMime}
+                  ariaLabel="Clean export format"
+                  size="sm"
+                  options={[
+                    { value: 'image/jpeg', label: 'JPG' },
+                    { value: 'image/png', label: 'PNG' },
+                    { value: 'image/webp', label: 'WEBP' },
+                  ]}
+                />
+              </div>
+
+              {isResultStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Export format changed. Strip EXIF again to update the download.
+                </p>
+              )}
+              {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+            </div>
           </div>
+
+          {hasFreshResult && cleanBlob && resultSnapshot && (
+            <div className="px-4 py-4 sm:px-5 space-y-2 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Metadata stripped</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {stripExtension(sourceFile.name)}_clean.{resultSnapshot.ext} · {formatBytes(resultSnapshot.size)}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label="Download clean image">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Download clean image"
+                    onClick={() => {
+                      downloadBlob(cleanBlob, `${stripExtension(sourceFile.name)}_clean.${resultSnapshot.ext}`);
+                      toast.success('Download started');
+                    }}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+            </div>
+          )}
+
+          <ProcessingStageOverlay
+            open={isProcessing}
+            title="Stripping metadata…"
+            progress={null}
+            stage="process"
+            detail="Re-encoding clean image pixels locally"
+          />
         </div>
       )}
     </div>

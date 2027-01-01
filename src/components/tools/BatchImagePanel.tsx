@@ -98,11 +98,10 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
   return (
     <div className="space-y-4">
       {/* Queue Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border-subtle">
         <div className="min-w-0">
-          <p className="text-sm font-mono font-semibold text-foreground">
-            Batch queue ({items.length} {items.length === 1 ? 'image' : 'images'} ·{' '}
-            {formatBytes(totalInputBytes)})
+          <p className="text-sm font-mono font-semibold text-foreground tabular-nums">
+            {items.length} {items.length === 1 ? 'image' : 'images'} · {formatBytes(totalInputBytes)}
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
@@ -154,7 +153,7 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
       </div>
 
       {/* Queue List (supports Drag-and-Drop sorting + Click-to-Inspect + 44px Remove) */}
-      <ul className="divide-y divide-border border-y border-border bg-background max-h-[280px] overflow-y-auto">
+      <ul className="divide-y divide-border-subtle border-y border-border-subtle bg-card max-h-[280px] overflow-y-auto">
         {items.map((item, idx) => {
           const isDragSource = dragIdx === idx;
           const isDragTarget = dragOverIdx === idx && dragIdx !== idx;
@@ -225,13 +224,12 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
 
       {/* Batch Output Results (flat layout inside result panel, no nested stacked boxes) */}
       {items.length > 0 && results.length > 0 && !isStale && zipBlob && (
-        <div className="pt-3 border-t border-border space-y-3">
+        <div className="pt-3 border-t border-border-subtle space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-              <CheckCircle2 className="w-4 h-4 text-success-ink shrink-0" />
+            <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
+              <CheckCircle2 className="size-4 text-success-ink shrink-0" />
               <span className="font-semibold text-foreground">
-                {results.length} files ready · {formatBytes(totalInputBytes)} →{' '}
-                {formatBytes(totalOutputBytes)}
+                {results.length} ready · {formatBytes(totalInputBytes)} → {formatBytes(totalOutputBytes)}
               </span>
               <span className="text-muted-foreground">
                 ({savedPct >= 0 ? `${savedPct}% smaller` : `${Math.abs(savedPct)}% larger`})
@@ -240,14 +238,14 @@ export const BatchImagePanel: React.FC<BatchImagePanelProps> = ({
             <Button
               type="button"
               onClick={() => downloadBlob(zipBlob, zipFilename)}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
+              className="w-full sm:w-auto min-h-[44px]"
             >
-              <PackageCheck className="w-4 h-4 mr-1.5" />
-              Download All ZIP ({formatBytes(zipBlob.size)})
+              <PackageCheck className="size-4" />
+              Download ZIP ({formatBytes(zipBlob.size)})
             </Button>
           </div>
 
-          <ul className="divide-y divide-border border-y border-border max-h-[240px] overflow-y-auto">
+          <ul className="divide-y divide-border-subtle border-y border-border-subtle max-h-[240px] overflow-y-auto">
             {results.map((r) => (
               <li
                 key={r.id}

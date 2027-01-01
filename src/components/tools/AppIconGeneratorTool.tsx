@@ -1,7 +1,26 @@
-import { useEffect, useState } from 'react';
-import { AlertTriangle, CircleDashed, Download, PackageCheck, RotateCcw, Sparkles, Undo2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CircleDashed,
+  Download,
+  FilePlus2,
+  PackageCheck,
+  RotateCcw,
+  Sparkles,
+  Undo2,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { SliderField } from '@/components/ui/slider';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { ColorPicker } from '@/components/ui/color-picker';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import {
   canvasToBlob,
   createOutputCanvas,
@@ -11,12 +30,10 @@ import {
   validateImageFile,
 } from '@/lib/imageUtils';
 import { buildZipBlob } from '@/lib/zipBuilder';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useSnapshotHistory } from '@/lib/useSnapshotHistory';
 import {
-  ImageFileHeader,
-  MediaDropzone,
-  StaleResultNotice,
   ToolErrorBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
@@ -111,6 +128,9 @@ const AppIconGeneratorTool = () => {
   const [radiusPct, setRadiusPct] = useState(18);
   const [appName, setAppName] = useState('My App');
   const [showSafeZone, setShowSafeZone] = useState(true);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const isMobile = useIsMobile();
 
   const history = useSnapshotHistory<IconSettingsSnapshot>(
     () => ({ bgMode, bgHex, paddingPct, radiusPct, appName }),
@@ -293,346 +313,402 @@ const AppIconGeneratorTool = () => {
     setError('');
   };
 
-  return (
-    <div className="space-y-5">
-      {!sourceFile && (
-        <MediaDropzone
-          kind="image"
-          accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
-          title="Drop a logo or square graphic to build a full Favicon + PWA icon ZIP"
-          formatsLabel="PNG, SVG, JPG, WebP · Exports 16px–512px PNGs, favicon.ico & webmanifest"
-          maxSizeLabel="Recommended source: 512×512 px or SVG"
-          onFileSelected={handleFileSelected}
+  const hasFreshResult = Boolean(zipBlob && !isStale && icons.length > 0 && sourceFile);
+  const modifiedCount =
+    (bgMode !== 'transparent' ? 1 : 0) +
+    (paddingPct !== 8 ? 1 : 0) +
+    (radiusPct !== 18 ? 1 : 0) +
+    (appName !== 'My App' ? 1 : 0);
+
+  const customizeFields = (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <label htmlFor="app-icon-name" className="text-xs font-semibold text-foreground">
+              App name
+            </label>
+            <HelpTooltip
+              label="Where App Name is used"
+              text="Saved inside the generated site.webmanifest file for Android and desktop shortcuts."
+            />
+          </div>
+          <Input
+            id="app-icon-name"
+            type="text"
+            maxLength={32}
+            value={appName}
+            onFocus={history.beginGesture}
+            onBlur={history.endGesture}
+            onChange={(e) => {
+              history.commitGestureOnce();
+              setAppName(e.target.value);
+            }}
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={showSafeZone ? 'secondary' : 'outline'}
+            aria-pressed={showSafeZone}
+            onClick={() => setShowSafeZone((v) => !v)}
+          >
+            <CircleDashed className="size-3.5" />
+            {showSafeZone ? 'Hide safe zone' : 'Show safe zone'}
+          </Button>
+          <HelpTooltip
+            label="About maskable safe zone"
+            text="The dashed circle marks the inner 80% kept visible when Android shells clip maskable icons."
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border-subtle">
+        <SliderField
+          label="Padding"
+          value={paddingPct}
+          unit="%"
+          min={0}
+          max={24}
+          onValueChange={(v) => {
+            history.pushSnapshot();
+            setPaddingPct(v);
+          }}
         />
+        {bgMode === 'solid' && (
+          <SliderField
+            label="Corner radius"
+            value={radiusPct}
+            unit="%"
+            min={0}
+            max={50}
+            onValueChange={(v) => {
+              history.pushSnapshot();
+              setRadiusPct(v);
+            }}
+          />
+        )}
+      </div>
+
+      {modifiedCount > 0 && (
+        <div className="flex justify-end pt-2 border-t border-border-subtle">
+          <Button type="button" variant="ghost" size="sm" onClick={handleResetSettings}>
+            Reset defaults
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
+      {!sourceFile && (
+        <div className="space-y-3">
+          <FileDropzone
+            kind="image"
+            accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
+            title="Drop a logo to build Favicon + PWA icons"
+            formatsHint="PNG, SVG, JPG, WebP · 16px–512px + ICO + manifest"
+            limitHint="Recommended: 512×512 px or SVG"
+            onFiles={(files) => {
+              if (files[0]) void handleFileSelected(files[0]);
+            }}
+          />
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+        </div>
       )}
 
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
-
       {sourceFile && previewUrl.url && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
-            onReset={handleReset}
-            accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
-            onFileSelected={handleFileSelected}
-          />
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={generating || undefined}
+            aria-hidden={generating || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {dims.w}×{dims.h} · 8 PNG + ICO
+                </p>
+              </div>
 
-          {Math.min(dims.w, dims.h) > 0 &&
-            Math.min(dims.w, dims.h) < 256 &&
-            sourceFile.type !== 'image/svg+xml' &&
-            !sourceFile.name.toLowerCase().endsWith('.svg') && (
-            <p
-              role="status"
-              aria-live="polite"
-              className="flex items-start gap-2 text-xs font-medium text-amber-700 dark:text-amber-300"
-            >
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                Your source image is smaller than 256 px, so large 512 px icons may look soft. Use a higher-resolution PNG or SVG for sharper results.
-              </span>
-            </p>
-          )}
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace logo">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace logo"
+                      disabled={generating}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Undo">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Undo"
+                      disabled={!history.canUndo || generating}
+                      onClick={history.undo}
+                    >
+                      <Undo2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={generating}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
 
-          {/* Live Adaptive + Maskable Preview */}
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <ActionTooltip label="Undo">
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((v) => !v)}
+                  controlsId="app-icon-customize"
+                  modifiedCount={modifiedCount}
+                  className="ml-auto sm:ml-0"
+                />
+
+                {hasFreshResult && zipBlob ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      downloadBlob(zipBlob, `${stripExtension(sourceFile.name)}_icons.zip`);
+                      toast.success('ZIP download started');
+                    }}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download ZIP
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={generating}
+                    disabled={generating}
+                    onClick={handleGenerate}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!generating && <Sparkles className="size-4" />}
+                    Build icon pack
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="app-icon-customize">
+                <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                  {customizeFields}
+                </div>
+              </CollapsiblePanel>
+            )}
+            {isMobile && (
+              <AppDrawer
+                open={customizeOpen}
+                onOpenChange={setCustomizeOpen}
+                title="Customize icon pack"
+                description="Set app name, safe zone guide, padding, and radius."
+              >
+                {customizeFields}
+              </AppDrawer>
+            )}
+
+            <div className="p-4 sm:p-5 space-y-4">
+              {Math.min(dims.w, dims.h) > 0 &&
+                Math.min(dims.w, dims.h) < 256 &&
+                sourceFile.type !== 'image/svg+xml' &&
+                !sourceFile.name.toLowerCase().endsWith('.svg') && (
+                  <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                    <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                    <span>Source is under 256 px, so 512 px icons may look soft. Use a higher-resolution PNG or SVG.</span>
+                  </p>
+                )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <SegmentedControl
+                  value={bgMode}
+                  onValueChange={(next) => {
+                    if (bgMode !== next) {
+                      history.pushSnapshot();
+                      setBgMode(next);
+                    }
+                  }}
+                  ariaLabel="Icon background mode"
+                  size="sm"
+                  options={[
+                    { value: 'transparent', label: 'Transparent' },
+                    { value: 'solid', label: 'Solid color' },
+                  ]}
+                />
+
+                {bgMode === 'solid' && (
+                  <ColorPicker
+                    value={bgHex}
+                    ariaLabel="Icon background color"
+                    onValueChange={(hex) => {
+                      history.pushSnapshot();
+                      setBgHex(hex);
+                    }}
+                  />
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-6 p-5 rounded-lg bg-surface-sunken">
+                <div className="flex flex-col items-center gap-1.5">
+                  <div
+                    style={{
+                      width: '96px',
+                      height: '96px',
+                      backgroundColor: bgMode === 'solid' ? bgHex : '#ffffff',
+                      padding: `${Math.max(2, Math.round((96 * Math.max(12, paddingPct)) / 100))}px`,
+                    }}
+                    className="relative border border-border-subtle flex items-center justify-center overflow-hidden shadow-xs"
+                  >
+                    <img src={previewUrl.url} alt="" className="w-full h-full object-contain" />
+                    {showSafeZone && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-[10%] rounded-full border-2 border-dashed border-primary/85"
+                      />
+                    )}
+                  </div>
+                  <span className="text-[11px] font-mono text-muted-foreground">Maskable</span>
+                </div>
+
+                {[96, 48, 32].map((sz) => (
+                  <div key={sz} className="flex flex-col items-center gap-1.5">
+                    <div
+                      style={{
+                        width: `${sz}px`,
+                        height: `${sz}px`,
+                        borderRadius: bgMode === 'solid' ? `${Math.round((sz * radiusPct) / 100)}px` : '8px',
+                        backgroundColor: bgMode === 'solid' ? bgHex : 'transparent',
+                        padding: `${Math.max(2, Math.round((sz * paddingPct) / 100))}px`,
+                      }}
+                      className="border border-border-subtle flex items-center justify-center overflow-hidden shadow-xs"
+                    >
+                      <img src={previewUrl.url} alt="" className="w-full h-full object-contain" />
+                    </div>
+                    <span className="text-[11px] font-mono text-muted-foreground tabular-nums">{sz}px</span>
+                  </div>
+                ))}
+              </div>
+
+              {isStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Settings changed. Build again to update the ZIP bundle.
+                </p>
+              )}
+              {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+            </div>
+          </div>
+
+          {hasFreshResult && zipBlob && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Icon pack ready</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      8 PNGs + favicon.ico + site.webmanifest · {formatBytes(zipBlob.size)}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label="Download ZIP">
                   <Button
                     type="button"
                     size="icon"
                     variant="outline"
-                    aria-label="Undo"
-                    disabled={!history.canUndo || generating}
-                    onClick={history.undo}
-                    className="min-h-[44px] min-w-[44px]"
+                    aria-label="Download icon pack ZIP"
+                    onClick={() => {
+                      downloadBlob(zipBlob, `${stripExtension(sourceFile.name)}_icons.zip`);
+                      toast.success('ZIP download started');
+                    }}
+                    className="shrink-0"
                   >
-                    <Undo2 className="w-4 h-4" />
-                  </Button>
-                </ActionTooltip>
-                <ActionTooltip label="Reset settings">
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Reset settings"
-                    disabled={generating}
-                    onClick={handleResetSettings}
-                    className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-foreground"
-                  >
-                    <RotateCcw className="w-4 h-4" />
+                    <PackageCheck className="size-4" />
                   </Button>
                 </ActionTooltip>
               </div>
-              <div className="flex items-center gap-2 ml-auto">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={showSafeZone ? 'secondary' : 'outline'}
-                  aria-pressed={showSafeZone}
-                  onClick={() => setShowSafeZone((v) => !v)}
-                  className="min-h-[44px] text-xs font-mono"
-                >
-                  <CircleDashed className="w-3.5 h-3.5 mr-1.5" />
-                  Safe zone
-                </Button>
-                <HelpTooltip
-                  label="About maskable safe zone"
-                  text="The dashed circle marks the inner 80% safe area kept visible when Android and launcher shells clip your maskable icon into circles or squircles."
-                />
-              </div>
+
+              <ul className="divide-y divide-border-subtle border-y border-border-subtle">
+                {icons.map((icon) => (
+                  <li key={icon.filename} className="py-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img src={icon.url} alt="" className="size-8 rounded border border-border-subtle object-contain bg-surface-sunken shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-mono font-semibold text-foreground truncate">{icon.filename}</p>
+                        <p className="text-[11px] font-mono text-muted-foreground">{icon.label}</p>
+                      </div>
+                    </div>
+                    <ActionTooltip label={`Download ${icon.filename}`}>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Download ${icon.filename}`}
+                        onClick={() => downloadBlob(icon.blob, icon.filename)}
+                        className="size-9 shrink-0"
+                      >
+                        <Download className="size-4" />
+                      </Button>
+                    </ActionTooltip>
+                  </li>
+                ))}
+              </ul>
             </div>
+          )}
 
-            <div className="flex flex-wrap items-center justify-center gap-6 p-5 rounded-md bg-secondary/40">
-              <div className="flex flex-col items-center gap-1.5">
-                <div
-                  style={{
-                    width: '96px',
-                    height: '96px',
-                    backgroundColor: bgMode === 'solid' ? bgHex : '#ffffff',
-                    padding: `${Math.max(2, Math.round((96 * Math.max(12, paddingPct)) / 100))}px`,
-                  }}
-                  className="relative border border-border/70 flex items-center justify-center overflow-hidden shadow-xs"
-                >
-                  <img src={previewUrl.url} alt="" className="w-full h-full object-contain" />
-                  {showSafeZone && (
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-[10%] rounded-full border-2 border-dashed border-primary/85"
-                    />
-                  )}
-                </div>
-                <span className="text-[10px] font-mono text-muted-foreground">Maskable</span>
-              </div>
-
-              {[96, 48, 32].map((sz) => (
-                <div key={sz} className="flex flex-col items-center gap-1.5">
-                  <div
-                    style={{
-                      width: `${sz}px`,
-                      height: `${sz}px`,
-                      borderRadius: bgMode === 'solid' ? `${Math.round((sz * radiusPct) / 100)}px` : '8px',
-                      backgroundColor: bgMode === 'solid' ? bgHex : 'transparent',
-                      padding: `${Math.max(2, Math.round((sz * paddingPct) / 100))}px`,
-                    }}
-                    className="border border-border/70 flex items-center justify-center overflow-hidden shadow-xs"
-                  >
-                    <img src={previewUrl.url} alt="" className="w-full h-full object-contain" />
-                  </div>
-                  <span className="text-[10px] font-mono text-muted-foreground">{sz}px</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-4 pt-3 border-t border-border">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <span className="text-xs font-mono text-muted-foreground block">Background</span>
-                <div className="grid grid-cols-2 gap-1 rounded border border-border bg-background p-1">
-                  {([
-                    { id: 'transparent', label: 'Transparent' },
-                    { id: 'solid', label: 'Solid Color' },
-                  ] as const).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={bgMode === opt.id}
-                      onClick={() => {
-                        if (bgMode !== opt.id) {
-                          history.pushSnapshot();
-                          setBgMode(opt.id);
-                        }
-                      }}
-                      className={`min-h-[44px] text-xs font-mono rounded-sm transition-colors ${
-                        bgMode === opt.id
-                          ? 'bg-primary text-primary-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center gap-1.5">
-                  <label className="text-xs font-mono text-muted-foreground">App Name</label>
-                  <HelpTooltip
-                    label="Where App Name is used"
-                    text="Saved inside the generated site.webmanifest file for Android and desktop shortcuts."
-                  />
-                </div>
-                <input
-                  type="text"
-                  maxLength={32}
-                  value={appName}
-                  onFocus={history.beginGesture}
-                  onBlur={history.endGesture}
-                  onChange={(e) => {
-                    history.commitGestureOnce();
-                    setAppName(e.target.value);
-                  }}
-                  className="w-full h-11 px-3 text-sm bg-background border border-border rounded-md"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-              {bgMode === 'solid' && (
-                <div className="flex items-center gap-2 text-xs font-mono">
-                  <input
-                    type="color"
-                    aria-label="Icon background color"
-                    value={bgHex}
-                    onClick={history.beginGesture}
-                    onBlur={history.endGesture}
-                    onChange={(e) => {
-                      history.commitGestureOnce();
-                      setBgHex(e.target.value);
-                    }}
-                    className="h-11 w-11 p-0.5 bg-background border border-border rounded cursor-pointer"
-                  />
-                  <span>Bg {bgHex.toUpperCase()}</span>
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <div className="flex justify-between items-center text-xs font-mono">
-                  <span className="text-muted-foreground inline-flex items-center gap-1">
-                    <span>Padding</span>
-                    <HelpTooltip
-                      label="About icon padding"
-                      text="Adds breathing room around your logo inside each icon box so rounded Android maskable icons do not trim the edges."
-                    />
-                  </span>
-                  <span className="font-semibold">{paddingPct}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={24}
-                  value={paddingPct}
-                  onPointerDown={history.beginGesture}
-                  onPointerUp={history.endGesture}
-                  onPointerCancel={history.endGesture}
-                  onBlur={history.endGesture}
-                  onKeyDown={history.beginGesture}
-                  onChange={(e) => {
-                    history.commitGestureOnce();
-                    setPaddingPct(parseInt(e.target.value, 10));
-                  }}
-                  className="w-full accent-lime-600 cursor-pointer"
-                />
-              </div>
-
-              {bgMode === 'solid' && (
-                <div className="space-y-1">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">Corner radius</span>
-                    <span className="font-semibold">{radiusPct}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={50}
-                    value={radiusPct}
-                    onPointerDown={history.beginGesture}
-                    onPointerUp={history.endGesture}
-                    onPointerCancel={history.endGesture}
-                    onBlur={history.endGesture}
-                    onKeyDown={history.beginGesture}
-                    onChange={(e) => {
-                      history.commitGestureOnce();
-                      setRadiusPct(parseInt(e.target.value, 10));
-                    }}
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-            <div>
-              <span className="text-[11px] text-muted-foreground block">PNG sizes</span>
-              <span className="font-semibold text-foreground">16, 32, 48, 96, 180, 192, 512px</span>
-            </div>
-            <div>
-              <span className="text-[11px] text-muted-foreground block">Extras</span>
-              <span className="font-semibold text-foreground">favicon.ico + Maskable + manifest</span>
-            </div>
-            <div>
-              <span className="text-[11px] text-muted-foreground block">Background</span>
-              <span className="font-semibold text-foreground">
-                {bgMode === 'solid' ? bgHex.toUpperCase() : 'Transparent'}
-              </span>
-            </div>
-            <div>
-              <span className="text-[11px] text-muted-foreground block">Export</span>
-              <span className="font-semibold text-foreground">ZIP Bundle</span>
-            </div>
-          </div>
-
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              disabled={generating}
-              onClick={handleGenerate}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Sparkles className="w-4 h-4 mr-1.5" />
-              {generating ? 'Building Icon Pack...' : 'Generate Icon Pack (ZIP)'}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {isStale && <StaleResultNotice message="Settings changed. Generate again to update the icon pack." />}
-
-      {zipBlob && !isStale && icons.length > 0 && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border">
-            <span className="text-sm font-semibold text-foreground">
-              Ready: 8 PNG Icons + favicon.ico + site.webmanifest
-            </span>
-            <Button
-              type="button"
-              onClick={() => downloadBlob(zipBlob, `${stripExtension(sourceFile.name)}_icons.zip`)}
-              className="min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <PackageCheck className="w-4 h-4 mr-1.5" />
-              Download All ZIP ({formatBytes(zipBlob.size)})
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {icons.map((icon) => (
-              <div key={icon.filename} className="border border-border rounded-md p-3 bg-background flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <img src={icon.url} alt="" className="w-9 h-9 rounded border border-border object-contain bg-card shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-mono font-semibold truncate">{icon.filename}</div>
-                    <div className="text-[10px] font-mono text-muted-foreground">{icon.label}</div>
-                  </div>
-                </div>
-                <ActionTooltip label={`Download ${icon.filename}`}>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Download ${icon.filename}`}
-                    onClick={() => downloadBlob(icon.blob, icon.filename)}
-                    className="shrink-0 w-11 h-11 min-w-[44px] min-h-[44px] p-0"
-                  >
-                    <Download className="w-4 h-4" />
-                  </Button>
-                </ActionTooltip>
-              </div>
-            ))}
-          </div>
+          <ProcessingStageOverlay
+            open={generating}
+            title="Building icon pack…"
+            progress={null}
+            stage="process"
+            detail="Rendering 8 PNG sizes, favicon.ico, and manifest"
+          />
         </div>
       )}
     </div>

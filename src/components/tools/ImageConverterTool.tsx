@@ -1,6 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRightLeft, Download, Plus } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  CheckCircle2,
+  Download,
+  FilePlus2,
+  RotateCcw,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SliderField } from '@/components/ui/slider';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { ActionTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import {
   downloadBlob,
   formatExtForMime,
@@ -11,13 +24,7 @@ import { useImageBatch } from '@/lib/useImageBatch';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import { BatchImagePanel } from './BatchImagePanel';
 import {
-  EstimatePanel,
-  ImageFileHeader,
-  MediaDropzone,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -124,211 +131,278 @@ const ImageConverterTool = () => {
   );
   const activeError = isBatch ? batch.error : error;
   const busy = isBatch ? batch.processing : isProcessing;
+  const hasFreshResult = Boolean(!isBatch && resultBlob && resultUrl && resultSnapshot && !isResultStale);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      <input
+        ref={promoteInputRef}
+        type="file"
+        multiple
+        accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif,.bmp"
+        className="hidden"
+        onChange={(e) => {
+          promoteToBatch(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
       {!sourceFile && !isBatch && (
-        <MediaDropzone
-          kind="image"
-          accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif,.bmp"
-          title="Drop 1 or multiple images to convert between PNG, JPG, and WebP"
-          formatsLabel="PNG, JPG, WebP, SVG, GIF, BMP"
-          maxSizeLabel="Max 50 MB per image (up to 30 images in batch)"
-          onFileSelected={handleFileSelected}
-          onFilesSelected={handleFilesSelected}
-        />
-      )}
-
-      {activeError && (
-        <ToolErrorBanner
-          message={activeError}
-          onRetry={() => (isBatch ? batch.setError('') : setError(''))}
-        />
-      )}
-
-      {(isBatch || (sourceFile && previewUrl)) && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          {isBatch ? (
-            <BatchImagePanel
-              items={batch.items}
-              results={batch.results}
-              zipBlob={batch.zipBlob}
-              zipFilename={batch.zipFilename}
-              processing={batch.processing}
-              progress={batch.progress}
-              isStale={batch.isStale}
-              accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif,.bmp"
-              onAddFiles={batch.addFiles}
-              onRemoveItem={batch.removeItem}
-              onReorderItem={batch.reorderItem}
-              onClearAll={handleReset}
-            />
-          ) : (
-            sourceFile &&
-            previewUrl && (
-              <>
-                <ImageFileHeader
-                  fileName={sourceFile.name}
-                  metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}`}
-                  onReset={handleReset}
-                  accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif,.bmp"
-                  onFileSelected={handleFileSelected}
-                />
-
-                <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-                  <img src={previewUrl} alt="Source preview" className="max-h-[260px] w-auto rounded border border-border" />
-                </div>
-              </>
-            )
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-            <div className="space-y-1.5">
-              <span className="text-xs font-mono text-muted-foreground block">Target format</span>
-              <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
-                {([
-                  { id: 'image/jpeg', label: 'JPG' },
-                  { id: 'image/png', label: 'PNG' },
-                  { id: 'image/webp', label: 'WEBP' },
-                ] as const).map((fmt) => (
-                  <button
-                    key={fmt.id}
-                    type="button"
-                    aria-pressed={outputMime === fmt.id}
-                    disabled={busy}
-                    onClick={() => setOutputMime(fmt.id)}
-                    className={`min-h-[40px] px-3.5 text-xs font-mono rounded-sm transition-colors ${
-                      outputMime === fmt.id
-                        ? 'bg-primary text-primary-foreground font-semibold'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {fmt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs font-mono">
-                <span className="text-muted-foreground">Quality</span>
-                <span className="font-semibold text-foreground">
-                  {outputMime === 'image/png' ? 'Lossless' : `${Math.round(quality * 100)}%`}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.2}
-                max={1}
-                step={0.05}
-                disabled={outputMime === 'image/png' || busy}
-                value={quality}
-                onChange={(e) => setQuality(parseFloat(e.target.value))}
-                className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-              />
-            </div>
-          </div>
-
-          <EstimatePanel
-            items={[
-              { label: 'Format', value: ext.toUpperCase() },
-              {
-                label: isBatch ? 'Files' : 'Dimensions',
-                value: isBatch ? `${batch.items.length} images` : dims.w > 0 ? `${dims.w}×${dims.h}` : '—',
-              },
-              {
-                label: 'Encoding',
-                value: outputMime === 'image/png' ? 'Lossless PNG' : `Quality ${Math.round(quality * 100)}%`,
-              },
-              {
-                label: 'Source size',
-                value: isBatch
-                  ? formatBytes(batch.items.reduce((s, i) => s + i.file.size, 0))
-                  : sourceFile
-                    ? formatBytes(sourceFile.size)
-                    : '—',
-              },
-            ]}
+        <div className="space-y-3">
+          <FileDropzone
+            kind="image"
+            multiple
+            accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif,.bmp"
+            title="Drop 1 or multiple images to convert"
+            formatsHint="PNG, JPG, WebP, SVG, GIF, BMP"
+            limitHint="Max 50 MB each · up to 30 batch"
+            onFiles={(files) => {
+              if (files.length === 1) void handleFileSelected(files[0]);
+              else if (files.length > 1) handleFilesSelected(files);
+            }}
           />
-
-          {lossyToPng && (
-            <WarningBanner message="Converting compressed JPG/WebP images to lossless PNG usually produces larger files without recovering lost detail." />
+          {activeError && (
+            <ToolErrorBanner
+              message={activeError}
+              onRetry={() => (isBatch ? batch.setError('') : setError(''))}
+            />
           )}
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {!isBatch && (
-              <>
-                <input
-                  ref={promoteInputRef}
-                  type="file"
-                  multiple
-                  accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif,.bmp"
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  className="sr-only"
-                  onChange={(e) => {
-                    promoteToBatch(e.target.files);
-                    e.target.value = '';
-                  }}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => promoteInputRef.current?.click()}
-                  className="min-h-[40px]"
-                >
-                  <Plus className="w-3.5 h-3.5 mr-1" />
-                  Add more for Batch ZIP
-                </Button>
-              </>
-            )}
-
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={handleConvert}
-              className="w-full sm:w-auto sm:ml-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <ArrowRightLeft className="w-4 h-4 mr-1.5" />
-              {busy
-                ? 'Converting...'
-                : isBatch
-                  ? `Convert ${batch.items.length} Images to ${ext.toUpperCase()} (ZIP)`
-                  : `Convert to ${ext.toUpperCase()}`}
-            </Button>
-          </div>
         </div>
       )}
 
-      {((!isBatch && isResultStale) || (isBatch && batch.isStale)) && <StaleResultNotice />}
+      {(isBatch || (sourceFile && previewUrl)) && (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={busy || undefined}
+            aria-hidden={busy || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {isBatch ? (
+              <div className="p-4 sm:p-5 space-y-4">
+                <BatchImagePanel
+                  items={batch.items}
+                  results={batch.results}
+                  zipBlob={batch.zipBlob}
+                  zipFilename={batch.zipFilename}
+                  processing={batch.processing}
+                  progress={batch.progress}
+                  isStale={batch.isStale}
+                  accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif,.bmp"
+                  onAddFiles={batch.addFiles}
+                  onRemoveItem={batch.removeItem}
+                  onReorderItem={batch.reorderItem}
+                  onClearAll={handleReset}
+                />
+              </div>
+            ) : (
+              sourceFile &&
+              previewUrl && (
+                <>
+                  {/* Unified flat single-row toolbar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+                    <div className="min-w-0 flex-1 sm:flex-initial">
+                      <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                        {sourceFile.name}
+                      </p>
+                      <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {formatBytes(sourceFile.size)} · {dims.w}×{dims.h} → {ext.toUpperCase()}
+                      </p>
+                    </div>
 
-      {!isBatch && resultBlob && resultUrl && resultSnapshot && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
-            sizeBytes={resultSnapshot.size}
-            onReset={handleReset}
-          />
-          {outputIsLarger && (
-            <WarningBanner
-              message={`Converted ${resultSnapshot.ext.toUpperCase()} (${formatBytes(resultSnapshot.size)}) is larger than the original (${formatBytes(sourceFile.size)}). Try WebP or lower JPG quality for a smaller file.`}
-            />
+                    <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                      <div className="flex items-center gap-1">
+                        <ActionTooltip label="Add images for batch">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label="Add images for batch ZIP"
+                            disabled={busy}
+                            onClick={() => promoteInputRef.current?.click()}
+                          >
+                            <FilePlus2 className="size-4" />
+                          </Button>
+                        </ActionTooltip>
+                        <ActionTooltip label="Start over">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label="Start over"
+                            disabled={busy}
+                            onClick={handleReset}
+                            className="text-muted-foreground hover:text-destructive-ink"
+                          >
+                            <RotateCcw className="size-4" />
+                          </Button>
+                        </ActionTooltip>
+                      </div>
+
+                      {hasFreshResult && resultBlob && resultSnapshot ? (
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}.${resultSnapshot.ext}`);
+                            toast.success('Download started');
+                          }}
+                          className="w-full sm:w-auto sm:min-w-[144px]"
+                        >
+                          <CheckCircle2 className="size-4" />
+                          Download {resultSnapshot.ext.toUpperCase()}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          loading={busy}
+                          disabled={busy}
+                          onClick={handleConvert}
+                          className="w-full sm:w-auto sm:min-w-[144px]"
+                        >
+                          {!busy && <ArrowRightLeft className="size-4" />}
+                          Convert to {ext.toUpperCase()}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="p-4 sm:p-5 bg-surface-sunken/55 flex justify-center">
+                    <img
+                      src={previewUrl}
+                      alt="Source preview"
+                      className="max-h-[260px] w-auto rounded border border-border-subtle bg-white shadow-sm object-contain"
+                    />
+                  </div>
+                </>
+              )
+            )}
+
+            <div className="p-4 sm:p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                <div className="space-y-1.5">
+                  <span className="text-xs font-semibold text-foreground block">Target format</span>
+                  <SegmentedControl
+                    value={outputMime}
+                    onValueChange={setOutputMime}
+                    ariaLabel="Target format"
+                    size="sm"
+                    options={[
+                      { value: 'image/jpeg', label: 'JPG', disabled: busy },
+                      { value: 'image/png', label: 'PNG', disabled: busy },
+                      { value: 'image/webp', label: 'WEBP', disabled: busy },
+                    ]}
+                  />
+                </div>
+
+                <SliderField
+                  label="Quality"
+                  value={Math.round(quality * 100)}
+                  formatValue={(v) => (outputMime === 'image/png' ? 'Lossless' : `${v}%`)}
+                  min={20}
+                  max={100}
+                  step={5}
+                  disabled={outputMime === 'image/png' || busy}
+                  onValueChange={(v) => setQuality(v / 100)}
+                />
+              </div>
+
+              {lossyToPng && (
+                <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>Converting JPG/WebP to lossless PNG usually increases file size without recovering lost detail.</span>
+                </p>
+              )}
+
+              {((!isBatch && isResultStale) || (isBatch && batch.isStale)) && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Format or quality changed. Convert again to update the download.
+                </p>
+              )}
+
+              {activeError && (
+                <ToolErrorBanner
+                  message={activeError}
+                  onRetry={() => (isBatch ? batch.setError('') : setError(''))}
+                />
+              )}
+
+              {isBatch && (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    loading={busy}
+                    disabled={busy}
+                    onClick={handleConvert}
+                    className="w-full sm:w-auto sm:min-w-[180px]"
+                  >
+                    {!busy && <ArrowRightLeft className="size-4" />}
+                    Convert {batch.items.length} to {ext.toUpperCase()} (ZIP)
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {hasFreshResult && resultBlob && resultUrl && resultSnapshot && sourceFile && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {stripExtension(sourceFile.name)}.{resultSnapshot.ext} · {formatBytes(resultSnapshot.size)} · {resultSnapshot.width}×{resultSnapshot.height}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label={`Download ${resultSnapshot.ext.toUpperCase()}`}>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label={`Download ${resultSnapshot.ext.toUpperCase()}`}
+                    onClick={() => {
+                      downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}.${resultSnapshot.ext}`);
+                      toast.success('Download started');
+                    }}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              {outputIsLarger && (
+                <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    Output ({formatBytes(resultSnapshot.size)}) is larger than original ({formatBytes(sourceFile.size)}). Try WebP or lower quality.
+                  </span>
+                </p>
+              )}
+              <div className="flex justify-center bg-surface-sunken rounded-lg p-3">
+                <img src={resultUrl} alt="Converted preview" className="max-h-[260px] w-auto rounded border border-border-subtle object-contain" />
+              </div>
+            </div>
           )}
-          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img src={resultUrl} alt="Converted preview" className="max-h-[280px] w-auto rounded border border-border" />
-          </div>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}.${resultSnapshot.ext}`)}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download {resultSnapshot.ext.toUpperCase()}
-            </Button>
-          </div>
+
+          <ProcessingStageOverlay
+            open={busy}
+            title={isBatch ? 'Converting images…' : `Converting to ${ext.toUpperCase()}…`}
+            progress={isBatch && batch.progress.total > 0 ? Math.round((batch.progress.done / batch.progress.total) * 100) : null}
+            stage="process"
+            detail={isBatch ? `${batch.progress.done} of ${batch.progress.total} done` : 'Encoding locally in browser'}
+          />
         </div>
       )}
     </div>

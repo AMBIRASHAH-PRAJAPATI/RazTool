@@ -1,24 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Minimize2, Plus } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FilePlus2,
+  Minimize2,
+  RotateCcw,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { HelpTooltip } from '@/components/ui/tooltip';
+import { SliderField } from '@/components/ui/slider';
+import { NumberField } from '@/components/ui/number-field';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import {
   downloadBlob,
   formatExtForMime,
   stripExtension,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useImageBatch } from '@/lib/useImageBatch';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import { BatchImagePanel } from './BatchImagePanel';
 import {
-  EstimatePanel,
-  ImageFileHeader,
-  MediaDropzone,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -55,9 +65,10 @@ const ImageCompressorTool = () => {
   const [compressMode, setCompressMode] = useState<'quality' | 'target'>('quality');
   const [quality, setQuality] = useState(0.75);
   const [targetKb, setTargetKb] = useState(200);
-  const [targetKbDraft, setTargetKbDraft] = useState('200');
   const [maxWidth, setMaxWidth] = useState(0);
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/webp');
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const isMobile = useIsMobile();
 
   const isBatch = batch.items.length > 0;
   const activeSettingsHash = `${compressMode}:${outputMime}:${
@@ -98,17 +109,6 @@ const ImageCompressorTool = () => {
     } else {
       batch.addFiles(picked);
     }
-  };
-
-  const commitTargetKb = (raw: string) => {
-    const parsed = parseInt(raw.trim(), 10);
-    if (!Number.isFinite(parsed)) {
-      setTargetKbDraft(String(targetKb));
-      return;
-    }
-    const clean = Math.max(10, Math.min(10240, parsed));
-    setTargetKb(clean);
-    setTargetKbDraft(String(clean));
   };
 
   const compressDraw = (
@@ -153,7 +153,6 @@ const ImageCompressorTool = () => {
     setCompressMode('quality');
     setQuality(0.75);
     setTargetKb(200);
-    setTargetKbDraft('200');
     setMaxWidth(0);
     setOutputMime(sourceFile?.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp');
   };
@@ -176,351 +175,422 @@ const ImageCompressorTool = () => {
       : 0;
   const activeError = isBatch ? batch.error : error;
   const busy = isBatch ? batch.processing : isProcessing;
+  const hasFreshResult = Boolean(!isBatch && resultBlob && resultUrl && resultSnapshot && !isResultStale);
+  const modifiedCount =
+    (compressMode !== 'quality' ? 1 : 0) +
+    (maxWidth !== 0 ? 1 : 0) +
+    (outputMime !== (sourceFile?.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp') ? 1 : 0);
 
-  return (
-    <div className="space-y-5">
-      {!sourceFile && !isBatch && (
-        <MediaDropzone
-          kind="image"
-          accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-          title="Drop 1 or multiple images to compress by quality or target KB (supports batch ZIP)"
-          formatsLabel="JPG, PNG, WebP, GIF, BMP"
-          maxSizeLabel="Max 50 MB per image (up to 30 images in batch)"
-          onFileSelected={handleFileSelected}
-          onFilesSelected={handleFilesSelected}
-        />
-      )}
-
-      {activeError && (
-        <ToolErrorBanner
-          message={activeError}
-          onRetry={() => (isBatch ? batch.setError('') : setError(''))}
-        />
-      )}
-
-      {(isBatch || (sourceFile && previewUrl)) && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          {isBatch ? (
-            <BatchImagePanel
-              items={batch.items}
-              results={batch.results}
-              zipBlob={batch.zipBlob}
-              zipFilename={batch.zipFilename}
-              processing={batch.processing}
-              progress={batch.progress}
-              isStale={batch.isStale}
-              accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-              onAddFiles={batch.addFiles}
-              onRemoveItem={batch.removeItem}
-              onReorderItem={batch.reorderItem}
-              onClearAll={handleReset}
+  const customizeFields = (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-semibold text-foreground">Max width</span>
+            <HelpTooltip
+              label="About max width"
+              text="Scales down oversized photos before compressing them, making a big difference for phone camera shots."
             />
-          ) : (
-            sourceFile &&
-            previewUrl && (
-              <>
-                <ImageFileHeader
-                  fileName={sourceFile.name}
-                  metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}${
-                    estW > 0 && estW < dims.w ? ` → ${estW}×${estH}` : ''
-                  }`}
-                  onReset={handleReset}
-                  onResetSettings={handleResetSettings}
-                  accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-                  onFileSelected={handleFileSelected}
-                />
-
-                <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-                  <img src={previewUrl} alt="Source preview" className="max-h-[260px] w-auto rounded border border-border" />
-                </div>
-              </>
-            )
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-md bg-background border border-border space-y-3">
-              <div className="grid grid-cols-2 gap-1 rounded border border-border bg-card p-1">
-                {[
-                  { id: 'quality' as const, label: 'Quality (%)' },
-                  { id: 'target' as const, label: 'Target Size (KB)' },
-                ].map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    aria-pressed={compressMode === m.id}
-                    disabled={busy}
-                    onClick={() => {
-                      setCompressMode(m.id);
-                      if (m.id === 'target' && outputMime === 'image/png') {
-                        setOutputMime('image/webp');
-                      }
-                    }}
-                    className={`min-h-[36px] text-xs font-mono rounded-sm transition-colors ${
-                      compressMode === m.id
-                        ? 'bg-primary text-primary-foreground font-semibold'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-
-              {compressMode === 'quality' ? (
-                <div className="space-y-2">
-                  <div className="flex justify-between items-center text-xs font-mono">
-                    <span className="text-muted-foreground inline-flex items-center gap-1">
-                      <span>Quality</span>
-                      <HelpTooltip
-                        label="About image quality"
-                        text="WebP and JPG support adjustable lossy compression. PNG exports without quality loss, so choose WebP or set a smaller Max width to shrink PNG files."
-                      />
-                    </span>
-                    <span className="font-semibold text-foreground">
-                      {outputMime === 'image/png' ? 'Lossless (PNG)' : `${Math.round(quality * 100)}%`}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={0.95}
-                    step={0.05}
-                    disabled={outputMime === 'image/png' || busy}
-                    value={quality}
-                    onChange={(e) => setQuality(parseFloat(e.target.value))}
-                    className="w-full accent-lime-600 cursor-pointer disabled:opacity-40"
-                  />
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {TARGET_KB_PRESETS.map((kb) => (
-                      <button
-                        key={kb}
-                        type="button"
-                        aria-pressed={targetKb === kb}
-                        disabled={busy}
-                        onClick={() => {
-                          setTargetKb(kb);
-                          setTargetKbDraft(String(kb));
-                        }}
-                        className={`min-h-[36px] text-xs font-mono rounded border transition-colors ${
-                          targetKb === kb
-                            ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                            : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                        }`}
-                      >
-                        {kb} KB
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center gap-1 shrink-0">
-                      <label htmlFor="target-kb-input" className="text-xs font-mono text-muted-foreground">
-                        Max KB:
-                      </label>
-                      <HelpTooltip
-                        label="How Max KB works"
-                        text="Automatically tests lower quality steps until the exported JPG or WebP fits under your target file size."
-                      />
-                    </div>
-                    <input
-                      id="target-kb-input"
-                      type="number"
-                      inputMode="numeric"
-                      min={10}
-                      max={10240}
-                      disabled={busy}
-                      value={targetKbDraft}
-                      onChange={(e) => setTargetKbDraft(e.target.value)}
-                      onBlur={(e) => commitTargetKb(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          commitTargetKb(e.currentTarget.value);
-                        }
-                      }}
-                      className="w-full h-10 px-3 text-xs font-mono bg-card border border-border rounded-md"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="p-4 rounded-md bg-background border border-border space-y-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-1">
-                  <span className="text-xs font-mono text-muted-foreground">Max width</span>
-                  <HelpTooltip
-                    label="About max width"
-                    text="Scales down oversized photos before compressing them, which makes a big difference for large phone camera images."
-                  />
-                </div>
-                <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
-                  {MAX_WIDTH_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      aria-pressed={maxWidth === opt.value}
-                      disabled={busy}
-                      onClick={() => setMaxWidth(opt.value)}
-                      className={`min-h-[38px] px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
-                        maxWidth === opt.value
-                          ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                          : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="text-xs font-mono text-muted-foreground block">Output format</span>
-                <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-card p-1">
-                  {([
-                    { id: 'image/webp', label: 'WEBP' },
-                    { id: 'image/jpeg', label: 'JPG' },
-                    { id: 'image/png', label: 'PNG' },
-                  ] as const).map((fmt) => (
-                    <button
-                      key={fmt.id}
-                      type="button"
-                      aria-pressed={outputMime === fmt.id}
-                      disabled={busy || (compressMode === 'target' && fmt.id === 'image/png')}
-                      onClick={() => setOutputMime(fmt.id)}
-                      className={`min-h-[38px] px-3 py-1 text-xs font-mono rounded-sm transition-colors disabled:opacity-40 ${
-                        outputMime === fmt.id
-                          ? 'bg-primary text-primary-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {fmt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
           </div>
+          <SegmentedControl
+            value={String(maxWidth)}
+            onValueChange={(v) => setMaxWidth(Number(v))}
+            ariaLabel="Max width"
+            size="sm"
+            options={MAX_WIDTH_OPTIONS.map((opt) => ({
+              value: String(opt.value),
+              label: opt.value === 0 ? 'Orig' : String(opt.value),
+              disabled: busy,
+            }))}
+          />
+        </div>
 
-          <EstimatePanel
-            items={[
-              {
-                label: 'Format',
-                value: outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG',
-              },
-              {
-                label: isBatch ? 'Max width' : 'Dimensions',
-                value: isBatch ? (maxWidth > 0 ? `≤ ${maxWidth}px` : 'Original') : dims.w > 0 ? `${estW}×${estH}` : '—',
-              },
-              {
-                label: 'Compression',
-                value:
-                  compressMode === 'target'
-                    ? `Target ≤ ${targetKb} KB`
-                    : outputMime === 'image/png'
-                      ? 'Lossless PNG'
-                      : `Lossy ${Math.round(quality * 100)}%`,
-              },
-              {
-                label: isBatch ? 'Batch count' : 'Source size',
-                value: isBatch
-                  ? `${batch.items.length} ${batch.items.length === 1 ? 'image' : 'images'}`
-                  : sourceFile
-                    ? formatBytes(sourceFile.size)
-                    : '—',
-              },
+        <div className="space-y-1.5">
+          <span className="text-xs font-semibold text-foreground block">Output format</span>
+          <SegmentedControl
+            value={outputMime}
+            onValueChange={setOutputMime}
+            ariaLabel="Output format"
+            size="sm"
+            options={[
+              { value: 'image/webp', label: 'WEBP', disabled: busy },
+              { value: 'image/jpeg', label: 'JPG', disabled: busy },
+              { value: 'image/png', label: 'PNG', disabled: busy || compressMode === 'target' },
             ]}
           />
+        </div>
+      </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {!isBatch && (
-              <>
-                <input
-                  ref={promoteInputRef}
-                  type="file"
-                  multiple
-                  accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  className="sr-only"
-                  onChange={(e) => {
-                    promoteToBatch(e.target.files);
-                    e.target.value = '';
-                  }}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => promoteInputRef.current?.click()}
-                  className="min-h-[40px]"
-                >
-                  <Plus className="w-3.5 h-3.5 mr-1" />
-                  Add more for Batch ZIP
-                </Button>
-              </>
-            )}
-
-            <Button
-              type="button"
+      {compressMode === 'target' && (
+        <div className="space-y-2.5 pt-3 border-t border-border-subtle">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="target-kb-input" className="text-xs font-semibold text-foreground">
+              Target max KB
+            </label>
+            <NumberField
+              id="target-kb-input"
+              value={targetKb}
+              onValueChange={setTargetKb}
+              min={10}
+              max={10240}
+              step={25}
+              unit="KB"
+              ariaLabel="Target maximum KB"
               disabled={busy}
-              onClick={handleCompress}
-              className="w-full sm:w-auto sm:ml-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Minimize2 className="w-4 h-4 mr-1.5" />
-              {busy
-                ? 'Compressing...'
-                : isBatch
-                  ? `Compress ${batch.items.length} Images (ZIP)`
-                  : compressMode === 'target'
-                    ? `Compress ≤ ${targetKb} KB`
-                    : 'Compress Image'}
-            </Button>
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {TARGET_KB_PRESETS.map((kb) => (
+              <button
+                key={kb}
+                type="button"
+                aria-pressed={targetKb === kb}
+                disabled={busy}
+                onClick={() => setTargetKb(kb)}
+                className={`min-h-[36px] px-3 text-xs font-mono rounded-md border transition-colors ${
+                  targetKb === kb
+                    ? 'border-primary bg-primary-soft text-primary-ink font-semibold'
+                    : 'border-border-control bg-card text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {kb} KB
+              </button>
+            ))}
           </div>
         </div>
       )}
 
-      {((!isBatch && isResultStale) || (isBatch && batch.isStale)) && <StaleResultNotice />}
+      {modifiedCount > 0 && (
+        <div className="flex justify-end pt-2 border-t border-border-subtle">
+          <Button type="button" variant="ghost" size="sm" onClick={handleResetSettings}>
+            Reset defaults
+          </Button>
+        </div>
+      )}
+    </div>
+  );
 
-      {!isBatch && resultBlob && resultUrl && resultSnapshot && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
-            sizeBytes={resultSnapshot.size}
-            onReset={handleReset}
+  return (
+    <div className="space-y-4">
+      <input
+        ref={promoteInputRef}
+        type="file"
+        multiple
+        accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+        className="hidden"
+        onChange={(e) => {
+          promoteToBatch(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {!sourceFile && !isBatch && (
+        <div className="space-y-3">
+          <FileDropzone
+            kind="image"
+            multiple
+            accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+            title="Drop 1 or multiple images to compress"
+            formatsHint="JPG, PNG, WebP, GIF, BMP · quality or target KB"
+            limitHint="Max 50 MB each · up to 30 batch"
+            onFiles={(files) => {
+              if (files.length === 1) void handleFileSelected(files[0]);
+              else if (files.length > 1) handleFilesSelected(files);
+            }}
           />
-          <p className="text-xs font-mono text-muted-foreground">
-            Original: {formatBytes(sourceFile.size)} → Compressed: {formatBytes(resultSnapshot.size)}{' '}
-            <span className="font-semibold text-foreground">
-              ({deltaPct >= 0 ? `${deltaPct}% smaller` : `${Math.abs(deltaPct)}% larger`})
-            </span>
-          </p>
-          {missedTarget && (
-            <WarningBanner
-              message={`Smallest size at ${resultSnapshot.width}×${resultSnapshot.height} is ${formatBytes(resultSnapshot.size)} (above ${targetKb} KB). Lower Max width (e.g. 1280 px or 800 px) to hit smaller KB targets.`}
+          {activeError && (
+            <ToolErrorBanner
+              message={activeError}
+              onRetry={() => (isBatch ? batch.setError('') : setError(''))}
             />
           )}
-          {outputIsLarger && !missedTarget && (
-            <WarningBanner
-              message={`Compressed file (${formatBytes(resultSnapshot.size)}) ended up larger than the original (${formatBytes(sourceFile.size)}). Lower Quality, set Max width, or pick WebP.`}
-            />
+        </div>
+      )}
+
+      {(isBatch || (sourceFile && previewUrl)) && (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={busy || undefined}
+            aria-hidden={busy || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {isBatch ? (
+              <div className="p-4 sm:p-5">
+                <BatchImagePanel
+                  items={batch.items}
+                  results={batch.results}
+                  zipBlob={batch.zipBlob}
+                  zipFilename={batch.zipFilename}
+                  processing={batch.processing}
+                  progress={batch.progress}
+                  isStale={batch.isStale}
+                  accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+                  onAddFiles={batch.addFiles}
+                  onRemoveItem={batch.removeItem}
+                  onReorderItem={batch.reorderItem}
+                  onClearAll={handleReset}
+                />
+              </div>
+            ) : (
+              sourceFile &&
+              previewUrl && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+                    <div className="min-w-0 flex-1 sm:flex-initial">
+                      <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                        {sourceFile.name}
+                      </p>
+                      <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {formatBytes(sourceFile.size)} · {estW}×{estH} · {outputMime.split('/')[1]?.toUpperCase()}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                      <div className="flex items-center gap-1">
+                        <ActionTooltip label="Add images for batch">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label="Add images for batch ZIP"
+                            disabled={busy}
+                            onClick={() => promoteInputRef.current?.click()}
+                          >
+                            <FilePlus2 className="size-4" />
+                          </Button>
+                        </ActionTooltip>
+                        <ActionTooltip label="Start over">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label="Start over"
+                            disabled={busy}
+                            onClick={handleReset}
+                            className="text-muted-foreground hover:text-destructive-ink"
+                          >
+                            <RotateCcw className="size-4" />
+                          </Button>
+                        </ActionTooltip>
+                      </div>
+
+                      <CustomizeToggle
+                        open={customizeOpen}
+                        onToggle={() => setCustomizeOpen((v) => !v)}
+                        controlsId="img-compress-customize"
+                        modifiedCount={modifiedCount}
+                        className="ml-auto sm:ml-0"
+                      />
+
+                      {hasFreshResult && resultBlob && resultSnapshot ? (
+                        <Button
+                          type="button"
+                          onClick={() => {
+                            downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_compressed.${resultSnapshot.ext}`);
+                            toast.success('Download started');
+                          }}
+                          className="w-full sm:w-auto sm:min-w-[144px]"
+                        >
+                          <CheckCircle2 className="size-4" />
+                          Download {resultSnapshot.ext.toUpperCase()}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          loading={busy}
+                          disabled={busy}
+                          onClick={handleCompress}
+                          className="w-full sm:w-auto sm:min-w-[144px]"
+                        >
+                          {!busy && <Minimize2 className="size-4" />}
+                          {compressMode === 'target' ? `Compress ≤ ${targetKb} KB` : 'Compress'}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {!isMobile && (
+                    <CollapsiblePanel open={customizeOpen} id="img-compress-customize">
+                      <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                        {customizeFields}
+                      </div>
+                    </CollapsiblePanel>
+                  )}
+                  {isMobile && (
+                    <AppDrawer
+                      open={customizeOpen}
+                      onOpenChange={setCustomizeOpen}
+                      title="Customize compression"
+                      description="Set max width, output format, or target KB."
+                    >
+                      {customizeFields}
+                    </AppDrawer>
+                  )}
+
+                  <div className="p-4 sm:p-5 bg-surface-sunken/55 flex justify-center">
+                    <img
+                      src={previewUrl}
+                      alt="Source preview"
+                      className="max-h-[260px] w-auto rounded border border-border-subtle bg-white shadow-sm object-contain"
+                    />
+                  </div>
+                </>
+              )
+            )}
+
+            <div className="p-4 sm:p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                <SegmentedControl
+                  value={compressMode}
+                  onValueChange={(m) => {
+                    setCompressMode(m);
+                    if (m === 'target' && outputMime === 'image/png') setOutputMime('image/webp');
+                  }}
+                  ariaLabel="Compression mode"
+                  size="sm"
+                  options={[
+                    { value: 'quality', label: 'Quality (%)', disabled: busy },
+                    { value: 'target', label: 'Target KB', disabled: busy },
+                  ]}
+                />
+
+                {compressMode === 'quality' ? (
+                  <SliderField
+                    label="Quality"
+                    value={Math.round(quality * 100)}
+                    formatValue={(v) => (outputMime === 'image/png' ? 'Lossless' : `${v}%`)}
+                    min={10}
+                    max={95}
+                    step={5}
+                    disabled={outputMime === 'image/png' || busy}
+                    onValueChange={(v) => setQuality(v / 100)}
+                  />
+                ) : (
+                  <div className="flex items-center justify-between gap-2 text-xs font-mono text-muted-foreground tabular-nums">
+                    <span>Budget</span>
+                    <strong className="text-foreground">≤ {targetKb} KB</strong>
+                  </div>
+                )}
+              </div>
+
+              {isBatch && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CustomizeToggle
+                    open={customizeOpen}
+                    onToggle={() => setCustomizeOpen((v) => !v)}
+                    controlsId="img-compress-batch-customize"
+                    modifiedCount={modifiedCount}
+                  />
+                  <Button
+                    type="button"
+                    loading={busy}
+                    disabled={busy}
+                    onClick={handleCompress}
+                    className="w-full sm:w-auto sm:min-w-[180px]"
+                  >
+                    {!busy && <Minimize2 className="size-4" />}
+                    Compress {batch.items.length} (ZIP)
+                  </Button>
+                </div>
+              )}
+
+              {isBatch && !isMobile && (
+                <CollapsiblePanel open={customizeOpen} id="img-compress-batch-customize">
+                  <div className="pt-3 border-t border-border-subtle">{customizeFields}</div>
+                </CollapsiblePanel>
+              )}
+              {isBatch && isMobile && (
+                <AppDrawer
+                  open={customizeOpen}
+                  onOpenChange={setCustomizeOpen}
+                  title="Customize compression"
+                  description="Set max width, output format, or target KB."
+                >
+                  {customizeFields}
+                </AppDrawer>
+              )}
+
+              {((!isBatch && isResultStale) || (isBatch && batch.isStale)) && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Settings changed. Compress again to update the download.
+                </p>
+              )}
+              {activeError && (
+                <ToolErrorBanner
+                  message={activeError}
+                  onRetry={() => (isBatch ? batch.setError('') : setError(''))}
+                />
+              )}
+            </div>
+          </div>
+
+          {hasFreshResult && resultBlob && resultUrl && resultSnapshot && sourceFile && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">
+                      {deltaPct >= 0 ? `${deltaPct}% smaller` : `${Math.abs(deltaPct)}% larger`}
+                    </p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {formatBytes(sourceFile.size)} → {formatBytes(resultSnapshot.size)} · {resultSnapshot.width}×{resultSnapshot.height}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label={`Download ${resultSnapshot.ext.toUpperCase()}`}>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label={`Download ${resultSnapshot.ext.toUpperCase()}`}
+                    onClick={() => {
+                      downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_compressed.${resultSnapshot.ext}`);
+                      toast.success('Download started');
+                    }}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              {missedTarget && (
+                <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>Smallest size at {resultSnapshot.width}×{resultSnapshot.height} is {formatBytes(resultSnapshot.size)} (above {targetKb} KB). Lower Max width under Customize.</span>
+                </p>
+              )}
+              {outputIsLarger && !missedTarget && (
+                <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>Output ({formatBytes(resultSnapshot.size)}) is larger than original. Lower Quality, reduce Max width, or pick WebP.</span>
+                </p>
+              )}
+              <div className="flex justify-center bg-surface-sunken rounded-lg p-3">
+                <img src={resultUrl} alt="Compressed preview" className="max-h-[260px] w-auto rounded border border-border-subtle object-contain" />
+              </div>
+            </div>
           )}
-          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img src={resultUrl} alt="Compressed preview" className="max-h-[280px] w-auto rounded border border-border" />
-          </div>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() => downloadBlob(resultBlob, `${stripExtension(sourceFile.name)}_compressed.${resultSnapshot.ext}`)}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download {resultSnapshot.ext.toUpperCase()}
-            </Button>
-          </div>
+
+          <ProcessingStageOverlay
+            open={busy}
+            title={isBatch ? 'Compressing images…' : 'Compressing image…'}
+            progress={isBatch && batch.progress.total > 0 ? Math.round((batch.progress.done / batch.progress.total) * 100) : null}
+            stage="process"
+            detail={isBatch ? `${batch.progress.done} of ${batch.progress.total} done` : 'Optimizing locally in browser'}
+          />
         </div>
       )}
     </div>

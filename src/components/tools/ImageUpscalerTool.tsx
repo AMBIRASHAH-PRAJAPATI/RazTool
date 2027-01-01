@@ -1,6 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Download, Scaling } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FilePlus2,
+  RotateCcw,
+  Scaling,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { SliderField } from '@/components/ui/slider';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { ActionTooltip } from '@/components/ui/tooltip';
+import { toast } from '@/components/ui/toast';
 import {
   MAX_EXPORT_SIDE,
   MAX_PREVIEW_SIDE,
@@ -14,16 +29,11 @@ import {
   stripExtension,
   type ImageOutputMime,
 } from '@/lib/imageUtils';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useImageWorkspace } from '@/lib/useImageWorkspace';
 import { ImageCompareStage } from './ImageCompareStage';
 import {
-  EstimatePanel,
-  ImageFileHeader,
-  MediaDropzone,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
-  WarningBanner,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -92,9 +102,11 @@ const ImageUpscalerTool = () => {
   const [outputMime, setOutputMime] = useState<ImageOutputMime>('image/png');
   const [quality, setQuality] = useState(0.92);
   const [comparePct, setComparePct] = useState(50);
-  const [controlsOpen, setControlsOpen] = useState(true);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const isMobile = useIsMobile();
 
   const settingsKey = sourceFile
     ? `${sourceFile.name}:${sourceFile.size}:${settings.upscale}:${settings.clarity}:${settings.sharpen}:${settings.smoothness}:${settings.smoothSkinOnly}:${settings.denoise}:${settings.autoContrast}:${settings.exposure}:${settings.vibrance}:${outputMime}:${outputMime === 'image/png' ? 'lossless' : quality.toFixed(2)}`
@@ -176,255 +188,319 @@ const ImageUpscalerTool = () => {
     dims.w > 0 && dims.h > 0
       ? computeTargetDimensions(dims.w, dims.h, settings.upscale)
       : { width: 0, height: 0, capped: false };
-  const activePresetLabel =
-    preset === 'custom' ? 'Custom' : (PRESETS.find((p) => p.id === preset)?.label ?? 'Original Color');
   const outputLabel = outputMime === 'image/png' ? 'PNG' : outputMime === 'image/webp' ? 'WEBP' : 'JPG';
+  const hasFreshResult = Boolean(resultBlob && resultUrl && resultSnapshot && !isResultStale);
+  const modifiedCount =
+    (preset !== 'original' ? 1 : 0) +
+    (settings.upscale !== 2 ? 1 : 0) +
+    (outputMime !== 'image/png' ? 1 : 0);
+
+  const customizeFields = (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {PRESETS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={preset === item.id}
+            onClick={() => handlePreset(item.id)}
+            className={`min-h-[44px] px-3 py-1.5 text-left rounded-md border transition-colors ${
+              preset === item.id
+                ? 'border-primary bg-primary-soft text-primary-ink'
+                : 'border-border-control bg-card text-foreground hover:border-border-strong'
+            }`}
+          >
+            <div className="text-xs font-semibold">{item.label}</div>
+            <div className="text-[11px] text-muted-foreground">{item.hint}</div>
+          </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { key: 'clarity' as const, label: 'Clarity', min: 0, max: 100, val: settings.clarity },
+          { key: 'sharpen' as const, label: 'Sharpen', min: 0, max: 100, val: settings.sharpen },
+          { key: 'smoothness' as const, label: 'Skin smooth', min: 0, max: 100, val: settings.smoothness },
+          { key: 'denoise' as const, label: 'Denoise', min: 0, max: 100, val: settings.denoise },
+        ].map((item) => (
+          <SliderField
+            key={item.key}
+            label={item.label}
+            value={item.val}
+            unit="%"
+            min={item.min}
+            max={item.max}
+            onValueChange={(v) => updateSlider(item.key, v)}
+          />
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-border-subtle">
+        <div className="flex flex-wrap items-center gap-4">
+          <SegmentedControl
+            value={outputMime}
+            onValueChange={setOutputMime}
+            ariaLabel="Output format"
+            size="sm"
+            options={[
+              { value: 'image/png', label: 'PNG' },
+              { value: 'image/jpeg', label: 'JPG' },
+              { value: 'image/webp', label: 'WEBP' },
+            ]}
+          />
+          {outputMime !== 'image/png' && (
+            <div className="min-w-[160px]">
+              <SliderField
+                label="Quality"
+                value={Math.round(quality * 100)}
+                unit="%"
+                min={60}
+                max={100}
+                step={2}
+                onValueChange={(v) => setQuality(v / 100)}
+              />
+            </div>
+          )}
+        </div>
+        {modifiedCount > 0 && (
+          <Button type="button" variant="ghost" size="sm" onClick={handleResetSettings}>
+            Reset defaults
+          </Button>
+        )}
+      </div>
+    </div>
+  );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
       {!sourceFile && (
-        <MediaDropzone
-          kind="image"
-          accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-          title="Drop an image to upscale 1.5×, 2×, 3×, or 4× with clean detail"
-          formatsLabel="PNG, JPG, WebP, GIF, BMP"
-          maxSizeLabel="Recommended max: 50 MB"
-          onFileSelected={handleFileSelected}
-        />
-      )}
-
-      {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
-
-      {sourceFile && previewUrl && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-4">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)} · ${dims.w}×${dims.h}${
-              target.width > 0 ? ` → ${target.width}×${target.height} (${settings.upscale}×)` : ''
-            }`}
-            onReset={handleReset}
-            onResetSettings={handleResetSettings}
+        <div className="space-y-3">
+          <FileDropzone
+            kind="image"
             accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp"
-            onFileSelected={handleFileSelected}
+            title="Drop an image to upscale 1.5×–4×"
+            formatsHint="PNG, JPG, WebP, GIF, BMP · Lanczos-3 + sharpen"
+            limitHint="Max 50 MB"
+            onFiles={(files) => {
+              if (files[0]) void handleFileSelected(files[0]);
+            }}
           />
-
-          <ImageCompareStage
-            beforeUrl={previewUrl}
-            canvasRef={previewCanvasRef}
-            beforeLabel="Original"
-            afterLabel={`Upscaled ${settings.upscale}×`}
-            caption={`Drag divider to compare Original vs ${settings.upscale}× (click 2× Inspect for edge detail)`}
-            comparePct={comparePct}
-            onComparePctChange={setComparePct}
-          />
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-mono">
-              <span className="text-muted-foreground">Scale factor</span>
-              <span className="font-semibold text-foreground">
-                {target.width > 0 ? `${dims.w}×${dims.h} → ${target.width}×${target.height}` : `${settings.upscale}×`}
-              </span>
-            </div>
-            <div className="grid grid-cols-5 gap-2">
-              {SCALE_OPTIONS.map((factor) => (
-                <button
-                  key={factor}
-                  type="button"
-                  aria-pressed={settings.upscale === factor}
-                  onClick={() => setSettings((prev) => ({ ...prev, upscale: factor }))}
-                  className={`min-h-[42px] text-xs font-mono rounded-md border transition-colors ${
-                    settings.upscale === factor
-                      ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                      : 'bg-background text-muted-foreground border-border hover:text-foreground hover:border-foreground/40'
-                  }`}
-                >
-                  {factor}×
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Preset & Sliders Accordion */}
-          <div className="rounded-md border border-border bg-background/60 overflow-hidden">
-            <button
-              type="button"
-              aria-expanded={controlsOpen}
-              onClick={() => setControlsOpen((o) => !o)}
-              className="w-full min-h-[42px] px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-secondary/40 transition-colors cursor-pointer"
-            >
-              <span className="flex flex-wrap items-center gap-2 text-xs font-mono min-w-0">
-                <span className="text-muted-foreground">Preset</span>
-                <span className="px-2 py-0.5 rounded bg-accent text-accent-foreground border border-foreground/15 font-semibold shrink-0">
-                  {activePresetLabel}
-                </span>
-                <span className="text-[11px] text-muted-foreground truncate">
-                  Clarity {settings.clarity}% · Sharpen {settings.sharpen}% · Clean {settings.denoise}%
-                </span>
-              </span>
-              <ChevronDown
-                className={`w-4 h-4 text-muted-foreground shrink-0 transition-transform ${
-                  controlsOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {controlsOpen && (
-              <div className="p-3 space-y-3 border-t border-border">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {PRESETS.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-pressed={preset === item.id}
-                      onClick={() => handlePreset(item.id)}
-                      className={`min-h-[48px] px-3 py-2 text-left rounded-md border transition-colors ${
-                        preset === item.id
-                          ? 'bg-primary text-primary-foreground border-foreground/20'
-                          : 'bg-background text-foreground border-border hover:border-foreground/40'
-                      }`}
-                    >
-                      <div className="text-xs font-mono font-semibold">{item.label}</div>
-                      <div
-                        className={`text-[11px] ${
-                          preset === item.id ? 'text-primary-foreground/80' : 'text-muted-foreground'
-                        }`}
-                      >
-                        {item.hint}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  {[
-                    { key: 'clarity' as const, label: 'HD Clarity', min: 0, max: 100, unit: '%', val: settings.clarity },
-                    { key: 'sharpen' as const, label: 'Detail Sharpen', min: 0, max: 100, unit: '%', val: settings.sharpen },
-                    { key: 'smoothness' as const, label: 'Skin Smoothness', min: 0, max: 100, unit: '%', val: settings.smoothness },
-                    { key: 'denoise' as const, label: 'Compression Clean', min: 0, max: 100, unit: '%', val: settings.denoise },
-                  ].map((item) => (
-                    <div key={item.key} className="p-3 rounded-md bg-background border border-border space-y-1.5">
-                      <div className="flex justify-between text-xs font-mono">
-                        <span className="text-muted-foreground">{item.label}</span>
-                        <span className="font-semibold text-foreground">{item.val}{item.unit}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={item.min}
-                        max={item.max}
-                        value={item.val}
-                        aria-label={item.label}
-                        onChange={(e) => updateSlider(item.key, parseInt(e.target.value, 10))}
-                        className="w-full accent-lime-600 cursor-pointer"
-                      />
-                    </div>
-                  ))}
-                </div>
-
-                <EstimatePanel
-                  items={[
-                    { label: 'Original', value: dims.w > 0 ? `${dims.w}×${dims.h}` : '—' },
-                    { label: `Upscaled (${settings.upscale}×)`, value: target.width > 0 ? `${target.width}×${target.height}` : '—' },
-                    { label: 'Method', value: 'Lanczos-3 + Unsharp' },
-                    { label: 'Format', value: outputLabel },
-                  ]}
-                />
-              </div>
-            )}
-          </div>
-
-          {target.capped && (
-            <WarningBanner
-              message={`Output dimensions are capped at ${MAX_EXPORT_SIDE}px on the longest side to keep browser memory safe.`}
-            />
-          )}
-
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-2 border-t border-border">
-            <div className="flex flex-wrap items-end gap-4">
-              <div className="space-y-1.5">
-                <span className="text-xs font-mono text-muted-foreground block">Output format</span>
-                <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
-                  {([
-                    { id: 'image/png', label: 'PNG' },
-                    { id: 'image/jpeg', label: 'JPG' },
-                    { id: 'image/webp', label: 'WEBP' },
-                  ] as const).map((fmt) => (
-                    <button
-                      key={fmt.id}
-                      type="button"
-                      aria-pressed={outputMime === fmt.id}
-                      onClick={() => setOutputMime(fmt.id)}
-                      className={`min-h-[40px] px-3 text-xs font-mono rounded-sm transition-colors ${
-                        outputMime === fmt.id
-                          ? 'bg-primary text-primary-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {fmt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {outputMime !== 'image/png' && (
-                <div className="space-y-1 min-w-[140px]">
-                  <div className="flex justify-between text-xs font-mono">
-                    <span className="text-muted-foreground">Quality</span>
-                    <span className="font-semibold text-foreground">{Math.round(quality * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.6}
-                    max={1}
-                    step={0.02}
-                    value={quality}
-                    aria-label="Export quality"
-                    onChange={(e) => setQuality(parseFloat(e.target.value))}
-                    className="w-full accent-lime-600 cursor-pointer"
-                  />
-                </div>
-              )}
-            </div>
-
-            <Button
-              type="button"
-              disabled={isProcessing}
-              onClick={handleUpscale}
-              className="w-full sm:w-auto min-h-[44px] bg-primary text-primary-foreground border border-foreground/20 hover:brightness-95"
-            >
-              <Scaling className="w-4 h-4 mr-1.5" />
-              {isProcessing ? 'Upscaling...' : `Upscale ${settings.upscale}× & Export`}
-            </Button>
-          </div>
+          {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
         </div>
       )}
 
-      {isResultStale && <StaleResultNotice />}
+      {sourceFile && previewUrl && (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={isProcessing || undefined}
+            aria-hidden={isProcessing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground" title={sourceFile.name}>
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)} · {dims.w}×{dims.h}
+                  {target.width > 0 ? ` → ${target.width}×${target.height}` : ''} · {outputLabel}
+                </p>
+              </div>
 
-      {resultBlob && resultUrl && resultSnapshot && sourceFile && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={`${resultSnapshot.ext.toUpperCase()} · ${resultSnapshot.width}×${resultSnapshot.height}`}
-            sizeBytes={resultSnapshot.size}
-            onReset={handleReset}
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace image">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace image"
+                      disabled={isProcessing}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={isProcessing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((v) => !v)}
+                  controlsId="img-upscale-customize"
+                  modifiedCount={modifiedCount}
+                  className="ml-auto sm:ml-0"
+                />
+
+                {hasFreshResult && resultBlob && resultSnapshot ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      downloadBlob(
+                        resultBlob,
+                        `${stripExtension(sourceFile.name)}_${settings.upscale}x.${resultSnapshot.ext}`
+                      );
+                      toast.success('Download started');
+                    }}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download {resultSnapshot.ext.toUpperCase()}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={isProcessing}
+                    disabled={isProcessing}
+                    onClick={handleUpscale}
+                    className="w-full sm:w-auto sm:min-w-[144px]"
+                  >
+                    {!isProcessing && <Scaling className="size-4" />}
+                    Upscale {settings.upscale}×
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="img-upscale-customize">
+                <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                  {customizeFields}
+                </div>
+              </CollapsiblePanel>
+            )}
+            {isMobile && (
+              <AppDrawer
+                open={customizeOpen}
+                onOpenChange={setCustomizeOpen}
+                title="Customize upscaler"
+                description="Choose preset, detail sliders, and output format."
+              >
+                {customizeFields}
+              </AppDrawer>
+            )}
+
+            <div className="p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-semibold text-foreground">Scale factor</span>
+                <SegmentedControl
+                  value={String(settings.upscale)}
+                  onValueChange={(v) => setSettings((prev) => ({ ...prev, upscale: Number(v) as UpscaleFactor }))}
+                  ariaLabel="Scale factor"
+                  size="sm"
+                  options={SCALE_OPTIONS.map((factor) => ({
+                    value: String(factor),
+                    label: `${factor}×`,
+                  }))}
+                />
+              </div>
+
+              <ImageCompareStage
+                beforeUrl={previewUrl}
+                canvasRef={previewCanvasRef}
+                beforeLabel="Original"
+                afterLabel={`Upscaled ${settings.upscale}×`}
+                caption={`Drag divider to compare Original vs ${settings.upscale}×`}
+                comparePct={comparePct}
+                onComparePctChange={setComparePct}
+              />
+
+              {target.capped && (
+                <p className="inline-flex items-start gap-1.5 text-xs text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>Output is capped at {MAX_EXPORT_SIDE}px on the longest side to keep browser memory safe.</span>
+                </p>
+              )}
+
+              {isResultStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Upscale settings changed. Run again to update the download.
+                </p>
+              )}
+              {error && <ToolErrorBanner message={error} onRetry={() => setError('')} />}
+            </div>
+          </div>
+
+          {hasFreshResult && resultBlob && resultUrl && resultSnapshot && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {stripExtension(sourceFile.name)}_{settings.upscale}x.{resultSnapshot.ext} · {formatBytes(resultSnapshot.size)} · {resultSnapshot.width}×{resultSnapshot.height}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label={`Download ${resultSnapshot.ext.toUpperCase()}`}>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label={`Download ${resultSnapshot.ext.toUpperCase()}`}
+                    onClick={() => {
+                      downloadBlob(
+                        resultBlob,
+                        `${stripExtension(sourceFile.name)}_${settings.upscale}x.${resultSnapshot.ext}`
+                      );
+                      toast.success('Download started');
+                    }}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              <div className="flex justify-center bg-surface-sunken rounded-lg p-3">
+                <img src={resultUrl} alt="Upscaled output preview" className="max-h-[280px] w-auto rounded border border-border-subtle object-contain" />
+              </div>
+            </div>
+          )}
+
+          <ProcessingStageOverlay
+            open={isProcessing}
+            title={`Upscaling ${settings.upscale}×…`}
+            progress={null}
+            stage="process"
+            detail="Running Lanczos-3 + detail sharpening locally"
           />
-          <div className="flex justify-center bg-secondary/40 rounded-md p-3">
-            <img src={resultUrl} alt="Upscaled output preview" className="max-h-[320px] w-auto rounded border border-border" />
-          </div>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={() =>
-                downloadBlob(
-                  resultBlob,
-                  `${stripExtension(sourceFile.name)}_${settings.upscale}x.${resultSnapshot.ext}`
-                )
-              }
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download {resultSnapshot.ext.toUpperCase()}
-            </Button>
-          </div>
         </div>
       )}
     </div>
