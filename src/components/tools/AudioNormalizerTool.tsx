@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { AudioWaveform } from 'lucide-react';
+import { SegmentedControl } from '@/components/ui/segmented';
 import { HelpTooltip } from '@/components/ui/tooltip';
 import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
-import { EstimatePanel } from './ToolWorkspaceShell';
 
 interface LoudnessPreset {
   id: string;
@@ -12,8 +12,8 @@ interface LoudnessPreset {
 }
 
 const LOUDNESS_PRESETS: LoudnessPreset[] = [
-  { id: 'streaming', label: '-14 LUFS · Streaming', hint: 'Streaming platforms & web audio', targetLufs: -14 },
-  { id: 'podcast', label: '-16 LUFS · Podcasts', hint: 'Apple Podcasts & spoken word', targetLufs: -16 },
+  { id: 'streaming', label: '-14 LUFS · Streaming', hint: 'Streaming & web audio', targetLufs: -14 },
+  { id: 'podcast', label: '-16 LUFS · Podcasts', hint: 'Spoken word & podcasts', targetLufs: -16 },
   { id: 'balanced', label: '-18 LUFS · Balanced', hint: 'Voiceovers & headroom', targetLufs: -18 },
   { id: 'broadcast', label: '-23 LUFS · Broadcast', hint: 'EBU R128 standard', targetLufs: -23 },
 ];
@@ -29,10 +29,11 @@ const AudioNormalizerTool = () => {
 
   return (
     <SingleAudioFilterWorkspace
-      actionLabel={`Normalize to ${activePreset.targetLufs} LUFS`}
-      actionIcon={<AudioWaveform className="w-4 h-4 mr-1.5" />}
+      actionLabel={`Normalize (${activePreset.targetLufs} LUFS)`}
+      actionIcon={<AudioWaveform className="size-4" />}
       outputSuffix={`norm_${Math.abs(activePreset.targetLufs)}lufs`}
       settingsKey={`${activePreset.targetLufs}:${truePeak}`}
+      customizeModifiedCount={(presetId !== 'streaming' ? 1 : 0) + (truePeak !== -1.5 ? 1 : 0)}
       buildFFmpegArgs={({ inputName }) => [
         '-i',
         inputName,
@@ -42,88 +43,69 @@ const AudioNormalizerTool = () => {
         '-ar',
         '44100',
       ]}
-      renderControls={({ meta, processing }) => {
-        const peakAmp = meta.peaks.length > 0 ? Math.max(...meta.peaks) : 0;
-        const estPeakDb = peakAmp > 0.0001 ? `${(20 * Math.log10(peakAmp)).toFixed(1)} dB` : '< -60 dB';
-
-        return (
-          <div className="space-y-3 p-4 rounded-md bg-background border border-border">
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-mono text-muted-foreground">
-                  Target loudness preset
-                </span>
-                <HelpTooltip
-                  label="What loudness presets mean"
-                  text="Matches standard LUFS volume targets used by streaming apps and podcast players. -14 is great for YouTube and music; -16 works well for podcasts."
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                {LOUDNESS_PRESETS.map((preset) => (
+      renderCustomize={({ processing }) => (
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              Target loudness
+              <HelpTooltip
+                label="What loudness presets mean"
+                text="Matches standard LUFS volume targets used by streaming apps and podcast players. -14 is great for music; -16 works well for podcasts."
+              />
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {LOUDNESS_PRESETS.map((preset) => {
+                const active = presetId === preset.id;
+                return (
                   <button
                     key={preset.id}
                     type="button"
-                    aria-pressed={presetId === preset.id}
+                    aria-pressed={active}
                     disabled={processing}
                     onClick={() => setPresetId(preset.id)}
-                    className={`min-h-[48px] px-3 py-2 text-left rounded border transition-colors ${
-                      presetId === preset.id
-                        ? 'bg-primary text-primary-foreground border-foreground/20'
-                        : 'bg-card text-foreground border-border hover:border-foreground/40'
+                    className={`min-h-[48px] px-3 py-2 text-left rounded-md border transition-colors cursor-pointer ${
+                      active
+                        ? 'border-primary bg-primary-soft text-primary-ink'
+                        : 'border-border-control bg-card text-foreground hover:border-border-strong'
                     }`}
                   >
                     <div className="text-xs font-mono font-semibold">{preset.label}</div>
-                    <div
-                      className={`text-[11px] ${
-                        presetId === preset.id ? 'text-primary-foreground/80' : 'text-muted-foreground'
-                      }`}
-                    >
-                      {preset.hint}
-                    </div>
+                    <div className="text-[11px] text-muted-foreground">{preset.hint}</div>
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
+          </div>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-mono text-muted-foreground">
-                  True-peak ceiling
-                </span>
-                <HelpTooltip
-                  label="About true-peak ceiling"
-                  text="Keeps the loudest peaks safely below zero so audio does not crackle or clip after exporting."
-                />
-              </div>
-              <div className="grid grid-cols-3 sm:inline-flex gap-1 rounded-md border border-border bg-card p-1">
-                {TRUE_PEAK_CEILINGS.map((tp) => (
-                  <button
-                    key={tp}
-                    type="button"
-                    aria-pressed={truePeak === tp}
-                    disabled={processing}
-                    onClick={() => setTruePeak(tp)}
-                    className={`min-h-[38px] px-3 text-xs font-mono rounded-sm transition-colors ${
-                      truePeak === tp
-                        ? 'bg-accent text-accent-foreground font-semibold'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {tp.toFixed(1)} dBTP
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <EstimatePanel
-              items={[
-                { label: 'Target loudness', value: `${activePreset.targetLufs} LUFS` },
-                { label: 'Peak ceiling', value: `${truePeak.toFixed(1)} dBTP` },
-                { label: 'Detected peak', value: estPeakDb },
-                { label: 'Sample rate', value: '44.1 kHz' },
-              ]}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border-subtle">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              True-peak ceiling
+              <HelpTooltip
+                label="About true-peak ceiling"
+                text="Keeps the loudest peaks safely below zero so audio does not crackle or clip after exporting."
+              />
+            </span>
+            <SegmentedControl
+              value={String(truePeak)}
+              ariaLabel="True-peak ceiling"
+              size="sm"
+              onValueChange={(v) => setTruePeak(Number(v))}
+              options={TRUE_PEAK_CEILINGS.map((tp) => ({
+                value: String(tp),
+                label: `${tp.toFixed(1)} dBTP`,
+                disabled: processing,
+              }))}
             />
           </div>
+        </div>
+      )}
+      renderControls={({ meta }) => {
+        const peakAmp = meta.peaks.length > 0 ? Math.max(...meta.peaks) : 0;
+        const estPeakDb = peakAmp > 0.0001 ? `${(20 * Math.log10(peakAmp)).toFixed(1)} dB` : '< -60 dB';
+        return (
+          <p className="font-mono text-xs text-muted-foreground tabular-nums">
+            Target: <strong className="text-foreground">{activePreset.label}</strong> · Ceiling: <strong className="text-foreground">{truePeak.toFixed(1)} dBTP</strong> · Peak: <strong className="text-foreground">{estPeakDb}</strong>
+          </p>
         );
       }}
     />

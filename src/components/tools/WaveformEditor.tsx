@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { formatTimeSeconds } from '@/lib/audioUtils';
-import { PrecisionControlsMenu } from './ToolWorkspaceShell';
 
 interface WaveformEditorProps {
   peaks: number[];
@@ -18,10 +17,10 @@ interface WaveformEditorProps {
 
 /**
  * Shared interactive waveform editor with:
- * - filled peak bars + subtle time ruler
- * - draggable 44px touch-friendly start/end handles (pointer events, touch-action: none on handles)
+ * - filled peak bars using semantic theme tokens (light & dark safe)
+ * - draggable 44px touch-friendly start/end handles
  * - keyboard arrow nudging (0.1s, Shift = 1.0s)
- * - synchronized numeric start/end twin inputs
+ * - synchronized numeric start/end NumberFields
  */
 const WaveformEditor: React.FC<WaveformEditorProps> = ({
   peaks,
@@ -39,17 +38,6 @@ const WaveformEditor: React.FC<WaveformEditorProps> = ({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragModeRef = useRef<'start' | 'end' | null>(null);
-  const [startDraft, setStartDraft] = useState(startSec.toFixed(1));
-  const [endDraft, setEndDraft] = useState(endSec.toFixed(1));
-  const [boundsNote, setBoundsNote] = useState('');
-
-  useEffect(() => {
-    setStartDraft(startSec.toFixed(1));
-  }, [startSec]);
-
-  useEffect(() => {
-    setEndDraft(endSec.toFixed(1));
-  }, [endSec]);
 
   const safeDur = Math.max(0.2, duration);
   const startPct = Math.max(0, Math.min(100, (startSec / safeDur) * 100));
@@ -61,6 +49,13 @@ const WaveformEditor: React.FC<WaveformEditorProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const styles = getComputedStyle(canvas);
+    const activeColor =
+      tone === 'danger'
+        ? styles.getPropertyValue('--destructive').trim() || '#c42b2b'
+        : styles.getPropertyValue('--primary').trim() || '#0d7a5f';
+    const inactiveColor = styles.getPropertyValue('--muted-foreground').trim() || '#64748b';
+
     const width = canvas.width;
     const height = canvas.height;
     ctx.clearRect(0, 0, width, height);
@@ -68,7 +63,6 @@ const WaveformEditor: React.FC<WaveformEditorProps> = ({
     const startRatio = startSec / safeDur;
     const endRatio = endSec / safeDur;
     const barWidth = width / peaks.length;
-    const activeColor = tone === 'danger' ? '#dc2626' : '#84cc16';
 
     peaks.forEach((peak, idx) => {
       const ratio = idx / peaks.length;
@@ -76,9 +70,11 @@ const WaveformEditor: React.FC<WaveformEditorProps> = ({
       const barHeight = Math.max(4, peak * (height - 16));
       const x = idx * barWidth;
       const y = (height - barHeight) / 2;
-      ctx.fillStyle = inRange ? activeColor : '#94a3b8';
+      ctx.globalAlpha = inRange ? 1 : 0.35;
+      ctx.fillStyle = inRange ? activeColor : inactiveColor;
       ctx.fillRect(x + 1, y, Math.max(1.5, barWidth - 2), barHeight);
     });
+    ctx.globalAlpha = 1;
   }, [peaks, startSec, endSec, safeDur, tone]);
 
   const pointerToTime = (clientX: number): number => {
@@ -130,107 +126,26 @@ const WaveformEditor: React.FC<WaveformEditorProps> = ({
     }
   };
 
-  const commitNumeric = (handle: 'start' | 'end', raw: string) => {
-    const parsed = parseFloat(raw.trim());
-    if (!Number.isFinite(parsed)) {
-      setStartDraft(startSec.toFixed(1));
-      setEndDraft(endSec.toFixed(1));
-      setBoundsNote(`Enter a time in seconds between 0 and ${safeDur.toFixed(1)}.`);
-      return;
-    }
-    const target = handle === 'start'
-      ? Math.max(0, Math.min(endSec - minGapSec, parsed))
-      : Math.min(safeDur, Math.max(startSec + minGapSec, parsed));
-    const rounded = Number(target.toFixed(1));
-    setBoundsNote(
-      Math.abs(rounded - parsed) > 0.05
-        ? `Adjusted ${handle} time from ${parsed}s to ${rounded}s to stay within track bounds.`
-        : ''
-    );
-    onScrubStart?.();
-    if (handle === 'start') onChange(rounded, endSec);
-    else onChange(startSec, rounded);
-  };
-
   const overlayClass =
     tone === 'danger'
-      ? 'bg-red-500/15 border-x-2 border-red-600'
-      : 'bg-primary/15 border-x-2 border-foreground';
-  const handleBarClass = tone === 'danger' ? 'bg-red-600' : 'bg-foreground';
+      ? 'bg-destructive/15 border-x-2 border-destructive'
+      : 'bg-primary/15 border-x-2 border-primary';
+  const handleBarClass = tone === 'danger' ? 'bg-destructive' : 'bg-primary';
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-muted-foreground">
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs text-muted-foreground tabular-nums">
         <span>
           {selectionLabel}:{' '}
           <strong className="text-foreground">
             {formatTimeSeconds(startSec)} → {formatTimeSeconds(endSec)} ({formatTimeSeconds(endSec - startSec)})
           </strong>
         </span>
-        <div className="flex items-center gap-2 ml-auto">
-          {trailingToolbar}
-          <PrecisionControlsMenu
-            label="Controls"
-            title="Selection Timestamps"
-            disabled={disabled}
-          >
-          <div className="grid grid-cols-2 gap-2.5">
-            <label className="text-xs font-mono space-y-1">
-              <span className="text-muted-foreground block">Start (sec)</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                min={0}
-                max={Number(Math.max(0, endSec - minGapSec).toFixed(1))}
-                step={0.1}
-                value={startDraft}
-                disabled={disabled}
-                onChange={(e) => setStartDraft(e.target.value)}
-                onBlur={(e) => commitNumeric('start', e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commitNumeric('start', e.currentTarget.value);
-                  }
-                }}
-                className="w-full h-10 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
-              />
-            </label>
-
-            <label className="text-xs font-mono space-y-1">
-              <span className="text-muted-foreground block">End (sec)</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                min={Number(Math.min(safeDur, startSec + minGapSec).toFixed(1))}
-                max={Number(safeDur.toFixed(1))}
-                step={0.1}
-                value={endDraft}
-                disabled={disabled}
-                onChange={(e) => setEndDraft(e.target.value)}
-                onBlur={(e) => commitNumeric('end', e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commitNumeric('end', e.currentTarget.value);
-                  }
-                }}
-                className="w-full h-10 px-2.5 rounded-md border border-border bg-background text-xs font-mono"
-              />
-            </label>
-          </div>
-          {boundsNote && (
-            <p className="text-[11px] font-mono text-amber-800 dark:text-amber-300">{boundsNote}</p>
-          )}
-        </PrecisionControlsMenu>
-        </div>
+        {trailingToolbar && <div className="flex items-center gap-2 ml-auto">{trailingToolbar}</div>}
       </div>
 
-      <div className="bg-background border border-border rounded-md p-3 space-y-1.5">
-        <div
-          ref={trackRef}
-          className="relative h-28 select-none overflow-visible"
-        >
+      <div className="rounded-lg bg-surface-sunken p-3 space-y-2">
+        <div ref={trackRef} className="relative h-28 select-none overflow-visible">
           <canvas ref={canvasRef} width={760} height={112} className="w-full h-full block rounded-xs" />
 
           {/* Shaded selection window */}
@@ -287,18 +202,12 @@ const WaveformEditor: React.FC<WaveformEditorProps> = ({
         </div>
 
         {/* Time ruler */}
-        <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground pt-1 border-t border-border/60">
+        <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground pt-1 border-t border-border-subtle tabular-nums">
           <span>0:00.0</span>
-          <span className="text-foreground font-semibold">
-            {selectionLabel}: {formatTimeSeconds(endSec - startSec)}
-          </span>
+          <span className="text-foreground font-semibold">{formatTimeSeconds(endSec - startSec)}</span>
           <span>{formatTimeSeconds(safeDur)}</span>
         </div>
       </div>
-
-      {boundsNote && (
-        <p className="text-xs font-mono text-amber-800 dark:text-amber-300">{boundsNote}</p>
-      )}
     </div>
   );
 };

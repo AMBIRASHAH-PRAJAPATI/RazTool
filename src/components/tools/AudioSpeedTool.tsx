@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Gauge } from 'lucide-react';
+import { SliderField } from '@/components/ui/slider';
 import { HelpTooltip } from '@/components/ui/tooltip';
 import { buildAtempoChain, formatTimeSeconds } from '@/lib/audioUtils';
 import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
@@ -11,11 +12,12 @@ const AudioSpeedTool = () => {
 
   return (
     <SingleAudioFilterWorkspace
-      actionLabel={`Apply ${speed.toFixed(2)}x Speed`}
-      actionIcon={<Gauge className="w-4 h-4 mr-1.5" />}
+      actionLabel={`Apply ${speed.toFixed(2)}×`}
+      actionIcon={<Gauge className="size-4" />}
       outputSuffix={`speed_${speed.toFixed(2)}x`}
       settingsKey={speed.toFixed(2)}
       previewPlaybackRate={speed}
+      customizeModifiedCount={Math.abs(speed - 1.25) >= 0.01 ? 1 : 0}
       getExpectedDurationSec={(meta) => meta.duration / speed}
       buildFFmpegArgs={({ inputName }) => [
         '-i',
@@ -25,47 +27,51 @@ const AudioSpeedTool = () => {
         buildAtempoChain(speed),
       ]}
       renderControls={({ meta, processing }) => (
-        <div className="space-y-3 pt-3 border-t border-border">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-            <label htmlFor="speed-range" className="text-muted-foreground inline-flex items-center gap-1.5">
-              <span>Playback speed (pitch preserved)</span>
+        <SliderField
+          id="speed-range"
+          label={
+            <span className="inline-flex items-center gap-1.5">
+              Playback speed (pitch preserved)
               <HelpTooltip
                 label="About live speed preview"
                 text="Changing the speed immediately updates the preview player above so you can hear the tempo before exporting."
               />
-            </label>
-            <span className="font-bold text-foreground">
-              {speed.toFixed(2)}x · {formatTimeSeconds(meta.duration)} → {formatTimeSeconds(meta.duration / speed)}
             </span>
-          </div>
-          <input
-            id="speed-range"
-            type="range"
-            min={0.5}
-            max={2.0}
-            step={0.05}
-            value={speed}
-            disabled={processing}
-            onChange={(e) => setSpeed(parseFloat(e.target.value))}
-            className="w-full accent-lime-600 cursor-pointer"
-          />
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-            {PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                aria-pressed={Math.abs(speed - preset) < 0.01}
-                disabled={processing}
-                onClick={() => setSpeed(preset)}
-                className={`min-h-[44px] px-2.5 py-1 text-xs font-mono rounded border transition-colors ${
-                  Math.abs(speed - preset) < 0.01
-                    ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                }`}
-              >
-                {preset}x
-              </button>
-            ))}
+          }
+          value={speed}
+          min={0.5}
+          max={2.0}
+          step={0.05}
+          disabled={processing}
+          formatValue={(val) =>
+            `${val.toFixed(2)}× · ${formatTimeSeconds(meta.duration)} → ${formatTimeSeconds(meta.duration / val)}`
+          }
+          onValueChange={setSpeed}
+        />
+      )}
+      renderCustomize={({ processing }) => (
+        <div className="space-y-2">
+          <span className="text-xs font-semibold text-foreground block">Speed presets</span>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+            {PRESETS.map((preset) => {
+              const active = Math.abs(speed - preset) < 0.01;
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={processing}
+                  onClick={() => setSpeed(preset)}
+                  className={`min-h-[40px] px-2.5 text-xs font-mono font-medium rounded-md border transition-colors cursor-pointer tabular-nums ${
+                    active
+                      ? 'border-primary bg-primary-soft text-primary-ink'
+                      : 'border-border-control bg-card text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {preset}×
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

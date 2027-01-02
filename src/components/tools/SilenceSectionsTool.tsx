@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { VolumeX } from 'lucide-react';
+import { AlertTriangle, VolumeX } from 'lucide-react';
+import { NumberField } from '@/components/ui/number-field';
+import { SegmentedControl } from '@/components/ui/segmented';
 import SingleAudioFilterWorkspace, { type LoadedAudioMeta } from './SingleAudioFilterWorkspace';
 import WaveformEditor from './WaveformEditor';
 
@@ -12,8 +14,8 @@ const SilenceSectionsTool = () => {
 
   return (
     <SingleAudioFilterWorkspace
-      actionLabel={mode === 'mute' ? 'Mute Selected Range' : 'Remove Selected Range'}
-      actionIcon={<VolumeX className="w-4 h-4 mr-1.5" />}
+      actionLabel={mode === 'mute' ? 'Mute Range' : 'Remove Range'}
+      actionIcon={<VolumeX className="size-4" />}
       outputSuffix={mode === 'mute' ? 'silenced' : 'cut_range'}
       settingsKey={`${mode}:${startSec.toFixed(2)}:${endSec.toFixed(2)}`}
       getExpectedDurationSec={(meta) =>
@@ -56,8 +58,44 @@ const SilenceSectionsTool = () => {
           '[outa]',
         ];
       }}
+      renderCustomize={({ meta, processing }) => (
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-end gap-3">
+          <div className="space-y-1 sm:w-[172px]">
+            <span className="text-xs font-semibold text-foreground block">Start</span>
+            <NumberField
+              ariaLabel="Start time in seconds"
+              value={Number(startSec.toFixed(1))}
+              min={0}
+              max={Number(Math.max(0, endSec - 0.2).toFixed(1))}
+              step={0.1}
+              unit="s"
+              disabled={processing}
+              onValueChange={(val) => {
+                if (!Number.isFinite(val)) return;
+                setStartSec(Number(Math.max(0, Math.min(endSec - 0.2, val)).toFixed(1)));
+              }}
+            />
+          </div>
+          <div className="space-y-1 sm:w-[172px]">
+            <span className="text-xs font-semibold text-foreground block">End</span>
+            <NumberField
+              ariaLabel="End time in seconds"
+              value={Number(endSec.toFixed(1))}
+              min={Number(Math.min(meta.duration, startSec + 0.2).toFixed(1))}
+              max={Number(meta.duration.toFixed(1))}
+              step={0.1}
+              unit="s"
+              disabled={processing}
+              onValueChange={(val) => {
+                if (!Number.isFinite(val)) return;
+                setEndSec(Number(Math.min(meta.duration, Math.max(startSec + 0.2, val)).toFixed(1)));
+              }}
+            />
+          </div>
+        </div>
+      )}
       renderControls={({ meta, processing }) => (
-        <div className="space-y-4 p-4 rounded-md bg-background border border-border">
+        <div className="space-y-4">
           <WaveformEditor
             peaks={meta.peaks}
             duration={meta.duration}
@@ -73,30 +111,22 @@ const SilenceSectionsTool = () => {
             }}
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {([
-              { id: 'mute', label: 'Mute section (keep timing)' },
-              { id: 'remove', label: 'Remove section (shorten track)' },
-            ] as const).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={mode === opt.id}
-                disabled={processing}
-                onClick={() => setMode(opt.id)}
-                className={`min-h-[44px] px-3 py-2 text-xs font-mono rounded border transition-colors ${
-                  mode === opt.id
-                    ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                    : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            value={mode}
+            ariaLabel="Section action"
+            onValueChange={(v) => setMode(v as 'mute' | 'remove')}
+            options={[
+              { value: 'mute', label: 'Mute (keep timing)', disabled: processing },
+              { value: 'remove', label: 'Remove (shorten)', disabled: processing },
+            ]}
+          />
+
           {mode === 'remove' && meta.duration - Math.max(0, endSec - startSec) < MIN_REMAINING_SEC && (
-            <p className="text-xs font-medium text-destructive">
-              Selected range removes nearly the entire track (under {MIN_REMAINING_SEC.toFixed(2)}s left). Shorten the range or use Mute section instead.
+            <p role="status" className="inline-flex items-start gap-1.5 text-xs font-medium text-destructive-ink">
+              <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+              <span>
+                Selected range removes nearly the entire track (under {MIN_REMAINING_SEC.toFixed(2)}s left). Shorten the range or use Mute instead.
+              </span>
             </p>
           )}
         </div>

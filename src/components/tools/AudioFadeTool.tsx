@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
-import { AppSelect } from '@/components/ui/select';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { SliderField } from '@/components/ui/slider';
 import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
 
 const AudioFadeTool = () => {
@@ -10,10 +11,11 @@ const AudioFadeTool = () => {
 
   return (
     <SingleAudioFilterWorkspace
-      actionLabel="Apply Fades & Export"
-      actionIcon={<SlidersHorizontal className="w-4 h-4 mr-1.5" />}
+      actionLabel="Apply Fades"
+      actionIcon={<SlidersHorizontal className="size-4" />}
       outputSuffix="faded"
       settingsKey={`${fadeIn.toFixed(1)}:${fadeOut.toFixed(1)}:${curve}`}
+      customizeModifiedCount={curve !== 'qsin' ? 1 : 0}
       buildFFmpegArgs={({ inputName, meta }) => {
         const filters: string[] = [];
         const safeIn = Math.min(fadeIn, Math.max(0.1, meta.duration / 2));
@@ -43,7 +45,7 @@ const AudioFadeTool = () => {
             aria-hidden="true"
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
-            className="absolute inset-0 w-full h-full pointer-events-none"
+            className="absolute inset-0 w-full h-full rounded-lg pointer-events-none"
           >
             {inPct > 0 && (
               <>
@@ -86,63 +88,46 @@ const AudioFadeTool = () => {
           </svg>
         );
       }}
+      renderCustomize={({ processing }) => (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs font-semibold text-foreground">Fade curve</span>
+          <SegmentedControl
+            value={curve}
+            ariaLabel="Fade curve"
+            size="sm"
+            onValueChange={(v) => setCurve(v as 'tri' | 'qsin' | 'exp')}
+            options={[
+              { value: 'qsin', label: 'Smooth', disabled: processing },
+              { value: 'tri', label: 'Linear', disabled: processing },
+              { value: 'exp', label: 'Exponential', disabled: processing },
+            ]}
+          />
+        </div>
+      )}
       renderControls={({ meta, processing }) => (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-md bg-background border border-border">
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-xs font-mono">
-              <label htmlFor="fade-in-sec" className="text-muted-foreground">Fade In</label>
-              <span className="font-semibold text-foreground">{fadeIn.toFixed(1)}s</span>
-            </div>
-            <input
-              id="fade-in-sec"
-              type="range"
-              min={0}
-              max={Math.min(10, Number((meta.duration / 2).toFixed(1)))}
-              step={0.5}
-              value={fadeIn}
-              disabled={processing}
-              onChange={(e) => setFadeIn(parseFloat(e.target.value))}
-              className="w-full accent-lime-600"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-xs font-mono">
-              <label htmlFor="fade-out-sec" className="text-muted-foreground">Fade Out</label>
-              <span className="font-semibold text-foreground">{fadeOut.toFixed(1)}s</span>
-            </div>
-            <input
-              id="fade-out-sec"
-              type="range"
-              min={0}
-              max={Math.min(10, Number((meta.duration / 2).toFixed(1)))}
-              step={0.5}
-              value={fadeOut}
-              disabled={processing}
-              onChange={(e) => setFadeOut(parseFloat(e.target.value))}
-              className="w-full"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="fade-curve" className="text-xs font-mono text-muted-foreground block">
-              Fade curve
-            </label>
-            <AppSelect
-              id="fade-curve"
-              ariaLabel="Fade curve"
-              value={curve}
-              disabled={processing}
-              mono
-              className="w-full"
-              onValueChange={(v) => setCurve(v as 'tri' | 'qsin' | 'exp')}
-              options={[
-                { value: 'qsin', label: 'Smooth (Quarter Sine)' },
-                { value: 'tri', label: 'Linear' },
-                { value: 'exp', label: 'Exponential' },
-              ]}
-            />
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <SliderField
+            id="fade-in-sec"
+            label="Fade in"
+            value={fadeIn}
+            min={0}
+            max={Math.min(10, Number((meta.duration / 2).toFixed(1)))}
+            step={0.5}
+            disabled={processing}
+            formatValue={(val) => `${val.toFixed(1)}s`}
+            onValueChange={setFadeIn}
+          />
+          <SliderField
+            id="fade-out-sec"
+            label="Fade out"
+            value={fadeOut}
+            min={0}
+            max={Math.min(10, Number((meta.duration / 2).toFixed(1)))}
+            step={0.5}
+            disabled={processing}
+            formatValue={(val) => `${val.toFixed(1)}s`}
+            onValueChange={setFadeOut}
+          />
         </div>
       )}
     />

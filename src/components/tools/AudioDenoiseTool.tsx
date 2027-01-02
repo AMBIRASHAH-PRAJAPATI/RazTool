@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
+import { SliderField } from '@/components/ui/slider';
 import { HelpTooltip } from '@/components/ui/tooltip';
 import SingleAudioFilterWorkspace from './SingleAudioFilterWorkspace';
 
@@ -10,29 +11,29 @@ const PRESETS: Record<
   { label: string; hint: string; noiseFloorDb: number; highpassHz: number; lowpassHz: number }
 > = {
   speech: {
-    label: 'Podcast / Voice Clean',
+    label: 'Podcast / Voice',
     hint: 'Removes rumble (<90 Hz) & room hiss',
     noiseFloorDb: -22,
     highpassHz: 90,
     lowpassHz: 12000,
   },
   gentle: {
-    label: 'Gentle Hum Filter',
-    hint: 'Light hiss cleanup preserving crisp highs',
+    label: 'Gentle Hum',
+    hint: 'Light hiss cleanup keeping crisp highs',
     noiseFloorDb: -16,
     highpassHz: 75,
     lowpassHz: 0,
   },
   strong: {
-    label: 'Strong Fan / AC Clean',
-    hint: 'Aggressive background reduction for noisy rooms',
+    label: 'Strong Fan / AC',
+    hint: 'Aggressive reduction for noisy rooms',
     noiseFloorDb: -28,
     highpassHz: 120,
     lowpassHz: 10000,
   },
   custom: {
-    label: 'Custom Sliders',
-    hint: 'Dial exact noise floor & low-rumble cut',
+    label: 'Custom',
+    hint: 'Dial exact noise floor & cutoffs',
     noiseFloorDb: -22,
     highpassHz: 90,
     lowpassHz: 12000,
@@ -66,117 +67,115 @@ const AudioDenoiseTool = () => {
 
   return (
     <SingleAudioFilterWorkspace
-      actionLabel="Clean Audio & Export"
-      actionIcon={<Sparkles className="w-4 h-4 mr-1.5" />}
+      actionLabel="Clean Audio"
+      actionIcon={<Sparkles className="size-4" />}
       outputSuffix="denoised"
       settingsKey={`${preset}:${noiseFloorDb}:${highpassHz}:${lowpassHz}`}
+      customizeModifiedCount={preset !== 'speech' ? 1 : 0}
       buildFFmpegArgs={({ inputName }) => ['-i', inputName, '-vn', '-af', buildFilterChain()]}
-      renderControls={({ processing }) => (
-        <div className="space-y-4 p-4 rounded-md bg-background border border-border">
-          <div className="space-y-1.5">
-            <span className="text-xs font-mono text-muted-foreground block">Noise reduction preset</span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {(['speech', 'gentle', 'strong', 'custom'] as DenoisePresetId[]).map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  disabled={processing}
-                  aria-pressed={preset === id}
-                  onClick={() => selectPreset(id)}
-                  className={`min-h-[44px] text-left px-3 py-2 text-xs font-mono rounded border transition-colors ${
-                    preset === id
-                      ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                      : 'bg-card text-muted-foreground border-border hover:text-foreground'
-                  }`}
-                >
-                  <span className="block font-semibold text-foreground">{PRESETS[id].label}</span>
-                  <span className="block text-[11px] font-normal text-muted-foreground mt-0.5">
-                    {PRESETS[id].hint}
-                  </span>
-                </button>
-              ))}
+      renderCustomize={({ processing }) => (
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <span className="text-xs font-semibold text-foreground block">Noise reduction preset</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {(['speech', 'gentle', 'strong', 'custom'] as DenoisePresetId[]).map((id) => {
+                const active = preset === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={processing}
+                    aria-pressed={active}
+                    onClick={() => selectPreset(id)}
+                    className={`min-h-[48px] text-left px-3 py-2 rounded-md border transition-colors cursor-pointer ${
+                      active
+                        ? 'border-primary bg-primary-soft text-primary-ink'
+                        : 'border-border-control bg-card text-foreground hover:border-border-strong'
+                    }`}
+                  >
+                    <span className="block text-xs font-semibold">{PRESETS[id].label}</span>
+                    <span className="block text-[11px] text-muted-foreground mt-0.5">
+                      {PRESETS[id].hint}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-            <div className="space-y-1">
-              <div className="flex justify-between items-center text-xs font-mono">
-                <span className="text-muted-foreground inline-flex items-center gap-1">
-                  <span>Noise reduction</span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-border-subtle">
+            <SliderField
+              label={
+                <span className="inline-flex items-center gap-1">
+                  Noise reduction
                   <HelpTooltip
                     label="About noise reduction"
                     text="Controls how strongly steady background noise is reduced. High settings remove more noise but can make voices sound slightly hollow."
                   />
                 </span>
-                <span className="font-semibold">{Math.abs(noiseFloorDb)} dB</span>
-              </div>
-              <input
-                type="range"
-                min={10}
-                max={35}
-                value={Math.abs(noiseFloorDb)}
-                disabled={processing}
-                onChange={(e) => {
-                  setPreset('custom');
-                  setNoiseFloorDb(-parseInt(e.target.value, 10));
-                }}
-                className="w-full accent-lime-600 cursor-pointer"
-              />
-            </div>
+              }
+              value={Math.abs(noiseFloorDb)}
+              min={10}
+              max={35}
+              unit=" dB"
+              disabled={processing}
+              onValueChange={(val) => {
+                setPreset('custom');
+                setNoiseFloorDb(-val);
+              }}
+            />
 
-            <div className="space-y-1">
-              <div className="flex justify-between items-center text-xs font-mono">
-                <span className="text-muted-foreground inline-flex items-center gap-1">
-                  <span>Low rumble cut</span>
+            <SliderField
+              label={
+                <span className="inline-flex items-center gap-1">
+                  Low rumble cut
                   <HelpTooltip
                     label="About low rumble cut"
                     text="Trims deep bass rumble from wind, traffic, mic bumps, and air conditioning below this frequency."
                   />
                 </span>
-                <span className="font-semibold">{highpassHz} Hz</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={200}
-                step={10}
-                value={highpassHz}
-                disabled={processing}
-                onChange={(e) => {
-                  setPreset('custom');
-                  setHighpassHz(parseInt(e.target.value, 10));
-                }}
-                className="w-full accent-lime-600 cursor-pointer"
-              />
-            </div>
+              }
+              value={highpassHz}
+              min={0}
+              max={200}
+              step={10}
+              unit=" Hz"
+              disabled={processing}
+              onValueChange={(val) => {
+                setPreset('custom');
+                setHighpassHz(val);
+              }}
+            />
 
-            <div className="space-y-1">
-              <div className="flex justify-between items-center text-xs font-mono">
-                <span className="text-muted-foreground inline-flex items-center gap-1">
-                  <span>High hiss roll-off</span>
+            <SliderField
+              label={
+                <span className="inline-flex items-center gap-1">
+                  High hiss roll-off
                   <HelpTooltip
                     label="About high hiss roll-off"
                     text="Softens sharp high-pitched hiss above this limit. Set to Off if you want full vocal brightness."
                   />
                 </span>
-                <span className="font-semibold">{lowpassHz > 0 ? `${(lowpassHz / 1000).toFixed(1)} kHz` : 'Off'}</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={16000}
-                step={1000}
-                value={lowpassHz}
-                disabled={processing}
-                onChange={(e) => {
-                  setPreset('custom');
-                  setLowpassHz(parseInt(e.target.value, 10));
-                }}
-                className="w-full accent-lime-600 cursor-pointer"
-              />
-            </div>
+              }
+              value={lowpassHz}
+              min={0}
+              max={16000}
+              step={1000}
+              disabled={processing}
+              formatValue={(val) => (val > 0 ? `${(val / 1000).toFixed(1)} kHz` : 'Off')}
+              onValueChange={(val) => {
+                setPreset('custom');
+                setLowpassHz(val);
+              }}
+            />
           </div>
         </div>
+      )}
+      renderControls={() => (
+        <p className="font-mono text-xs text-muted-foreground tabular-nums">
+          Preset: <strong className="text-foreground">{PRESETS[preset].label}</strong> · {Math.abs(noiseFloorDb)} dB reduction · {highpassHz} Hz cut
+          {lowpassHz > 0 ? ` · ${(lowpassHz / 1000).toFixed(1)} kHz roll-off` : ' · Roll-off off'}
+        </p>
       )}
     />
   );
