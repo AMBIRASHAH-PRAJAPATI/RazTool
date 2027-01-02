@@ -1,4 +1,5 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -26,10 +27,18 @@ export interface AppSelectProps {
   id?: string;
 }
 
+interface MenuCoords {
+  top: number;
+  left: number;
+  minWidth: number;
+  maxHeight: number;
+  openUp: boolean;
+}
+
 /**
  * Custom accessible Select listbox replacing ugly native OS <select> menus.
- * Supports keyboard navigation (ArrowUp/Down, Home, End, Enter, Space, Escape),
- * click-outside dismissal, optional grouping, and crisp Signal Bench styling.
+ * Portals to `document.body` so menus are never clipped inside `CollapsiblePanel`,
+ * `AppDrawer`, or overflow-hidden cards.
  */
 export const AppSelect: React.FC<AppSelectProps> = ({
   value,
@@ -48,6 +57,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
+  const [coords, setCoords] = useState<MenuCoords | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -72,6 +82,32 @@ export const AppSelect: React.FC<AppSelectProps> = ({
     return Array.from(map.entries()).map(([group, items]) => ({ group, items }));
   }, [options]);
 
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const gap = 6;
+    const pad = 8;
+    const spaceBelow = window.innerHeight - rect.bottom - gap - pad;
+    const spaceAbove = rect.top - gap - pad;
+    const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+    const available = openUp ? spaceAbove : spaceBelow;
+    const maxHeight = Math.max(120, Math.min(280, available));
+    const minWidth = Math.max(rect.width, 140);
+    const estWidth = Math.min(320, Math.max(minWidth, listRef.current?.offsetWidth ?? minWidth));
+    let left = align === 'right' ? rect.right - estWidth : rect.left;
+    left = Math.max(pad, Math.min(left, window.innerWidth - estWidth - pad));
+    const top = openUp ? Math.max(pad, rect.top - gap) : rect.bottom + gap;
+    setCoords({ top, left, minWidth, maxHeight, openUp });
+  }, [align]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const raf = requestAnimationFrame(updatePosition);
+    return () => cancelAnimationFrame(raf);
+  }, [open, updatePosition, options.length]);
+
   useEffect(() => {
     if (!open) return;
     const selectedIdx = options.findIndex((o) => o.value === value && !o.disabled);
@@ -81,9 +117,10 @@ export const AppSelect: React.FC<AppSelectProps> = ({
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: globalThis.PointerEvent) => {
-      if (rootRef.current && e.target instanceof Node && !rootRef.current.contains(e.target)) {
-        setOpen(false);
-      }
+      const target = e.target;
+      if (!(target instanceof Node)) return;
+      if (rootRef.current?.contains(target) || listRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -93,13 +130,23 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         triggerRef.current?.focus();
       }
     };
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
+    const onResizeOrScroll = (e: Event) => {
+      if (e.type === 'scroll' && e.target instanceof Node && listRef.current?.contains(e.target)) {
+        return;
+      }
+      updatePosition();
     };
-  }, [open]);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onResizeOrScroll);
+    window.addEventListener('scroll', onResizeOrScroll, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResizeOrScroll);
+      window.removeEventListener('scroll', onResizeOrScroll, true);
+    };
+  }, [open, updatePosition]);
 
   useEffect(() => {
     if (!open || activeIdx < 0) return;
@@ -162,6 +209,80 @@ export const AppSelect: React.FC<AppSelectProps> = ({
     }
   };
 
+  const menuNode =
+    open && !disabled && coords && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            ref={listRef}
+            id={listboxId}
+            role="listbox"
+            aria-label={ariaLabel}
+            onPointerDown={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top: coords.openUp ? undefined : coords.top,
+              bottom: coords.openUp ? window.innerHeight - coords.top : undefined,
+              left: coords.left,
+              minWidth: coords.minWidth,
+              maxHeight: coords.maxHeight,
+              pointerEvents: 'auto',
+            }}
+            className={cn(
+              'z-[65] w-max max-w-[320px] overflow-y-auto rounded-lg border border-border-control/40 bg-surface-elevated p-1 shadow-[var(--shadow-floating)] animate-rb-popover-in',
+              coords.openUp ? 'origin-bottom' : 'origin-top',
+              menuClassName
+            )}
+          >
+            {grouped.map((sec, sIdx) => (
+              <div key={sec.group ?? `sec-${sIdx}`} className={sIdx > 0 ? 'mt-1 pt-1 border-t border-border-subtle' : ''}>
+                {sec.group && (
+                  <div className="px-2.5 py-1 text-[10px] font-mono font-semibold text-muted-foreground">
+                    {sec.group}
+                  </div>
+                )}
+                {sec.items.map(({ opt, idx }) => {
+                  const isSelected = opt.value === value;
+                  const isActive = idx === activeIdx;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      disabled={opt.disabled}
+                      data-select-index={idx}
+                      onMouseEnter={() => setActiveIdx(idx)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        selectIndex(idx);
+                      }}
+                      className={cn(
+                        'w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors duration-[var(--duration-instant)] cursor-pointer disabled:opacity-40 disabled:pointer-events-none',
+                        mono && 'font-mono',
+                        isActive
+                          ? 'bg-primary-soft text-primary-ink'
+                          : isSelected
+                            ? 'text-foreground font-semibold'
+                            : 'text-foreground-secondary hover:text-foreground'
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        <span className={cn(isSelected && 'font-semibold')}>{opt.label}</span>
+                        {opt.hint && (
+                          <span className="ml-1.5 text-[11px] text-muted-foreground">{opt.hint}</span>
+                        )}
+                      </span>
+                      {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-primary-ink" />}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>,
+          document.body
+        )
+      : null;
+
   return (
     <div ref={rootRef} className={cn('relative inline-flex min-w-0', className)}>
       <button
@@ -177,14 +298,14 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         onClick={() => setOpen((v) => !v)}
         onKeyDown={handleKeyDown}
         className={cn(
-          'w-full inline-flex items-center justify-between gap-2 rounded-md border border-border-control bg-card text-foreground whitespace-nowrap transition-[border-color,background-color,box-shadow] duration-[var(--duration-fast)] hover:border-border-strong focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 disabled:opacity-50 disabled:pointer-events-none',
+          'w-full inline-flex items-center justify-between gap-2 rounded-md border border-border-control bg-card text-foreground whitespace-nowrap transition-[border-color,background-color,box-shadow] duration-[var(--duration-fast)] hover:border-border-strong focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2 cursor-pointer disabled:opacity-50 disabled:pointer-events-none',
           size === 'sm' ? 'min-h-[38px] h-9 px-2.5 text-xs' : 'min-h-[44px] md:min-h-[40px] md:h-10 px-3 text-xs sm:text-sm',
           mono && 'font-mono',
           open && 'border-primary ring-2 ring-ring/20',
           triggerClassName
         )}
       >
-        <span className={cn('text-left', !selectedOption && 'text-muted-foreground')}>
+        <span className={cn('text-left truncate', !selectedOption && 'text-muted-foreground')}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
         <ChevronDown
@@ -195,62 +316,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         />
       </button>
 
-      {open && !disabled && (
-        <div
-          ref={listRef}
-          id={listboxId}
-          role="listbox"
-          aria-label={ariaLabel}
-          className={cn(
-            'absolute top-full mt-1.5 z-[var(--z-popover)] min-w-full w-max max-w-[320px] max-h-[280px] overflow-y-auto rounded-lg border border-border-control/40 bg-surface-elevated p-1 shadow-[var(--shadow-floating)] animate-rb-popover-in',
-            align === 'right' ? 'right-0 origin-top-right' : 'left-0 origin-top-left',
-            menuClassName
-          )}
-        >
-          {grouped.map((sec, sIdx) => (
-            <div key={sec.group ?? `sec-${sIdx}`} className={sIdx > 0 ? 'mt-1 pt-1 border-t border-border-subtle' : ''}>
-              {sec.group && (
-                <div className="px-2.5 py-1 text-[10px] font-mono font-semibold text-muted-foreground">
-                  {sec.group}
-                </div>
-              )}
-              {sec.items.map(({ opt, idx }) => {
-                const isSelected = opt.value === value;
-                const isActive = idx === activeIdx;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    disabled={opt.disabled}
-                    data-select-index={idx}
-                    onMouseEnter={() => setActiveIdx(idx)}
-                    onClick={() => selectIndex(idx)}
-                    className={cn(
-                      'w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors duration-[var(--duration-instant)] disabled:opacity-40 disabled:pointer-events-none',
-                      mono && 'font-mono',
-                      isActive
-                        ? 'bg-primary-soft text-primary-ink'
-                        : isSelected
-                          ? 'text-foreground font-semibold'
-                          : 'text-foreground-secondary hover:text-foreground'
-                    )}
-                  >
-                    <span className="min-w-0 flex-1 truncate">
-                      <span className={cn(isSelected && 'font-semibold')}>{opt.label}</span>
-                      {opt.hint && (
-                        <span className="ml-1.5 text-[11px] text-muted-foreground">{opt.hint}</span>
-                      )}
-                    </span>
-                    {isSelected && <Check className="w-3.5 h-3.5 shrink-0 text-primary-ink" />}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      )}
+      {menuNode}
     </div>
   );
 };
