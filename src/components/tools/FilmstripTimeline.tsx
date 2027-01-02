@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { ActionTooltip } from '@/components/ui/tooltip';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 
 interface FilmstripTimelineProps {
@@ -346,73 +345,11 @@ export function FilmstripTimeline({
         )}
       </div>
 
-      {/* Time Ruler & 0.1s Frame Nudges */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground px-0.5 pt-1">
-        {mode === 'range' && onRangeChange ? (
-          <div className="inline-flex items-center gap-1">
-            <span className="text-[11px] mr-0.5">Start</span>
-            <ActionTooltip label="Nudge start -0.1s">
-              <button
-                type="button"
-                aria-label="Nudge start backward 0.1 seconds"
-                disabled={disabled || startSec <= 0}
-                onClick={() => applyStart(startSec - 0.1)}
-                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border-control bg-card text-[11px] text-foreground hover:border-border-strong cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                -0.1s
-              </button>
-            </ActionTooltip>
-            <ActionTooltip label="Nudge start +0.1s">
-              <button
-                type="button"
-                aria-label="Nudge start forward 0.1 seconds"
-                disabled={disabled || endSec - startSec <= minSpanSec}
-                onClick={() => applyStart(startSec + 0.1)}
-                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border-control bg-card text-[11px] text-foreground hover:border-border-strong cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                +0.1s
-              </button>
-            </ActionTooltip>
-          </div>
-        ) : (
-          <span>0:00.0</span>
-        )}
-
-        <span className="hidden sm:inline tabular-nums">
-          {mode === 'range' && onRangeChange
-            ? `0:00.0 · ${formatTimeSeconds(safeDur / 2)} · ${formatTimeSeconds(safeDur)}`
-            : formatTimeSeconds(safeDur / 2)}
-        </span>
-
-        {mode === 'range' && onRangeChange ? (
-          <div className="inline-flex items-center gap-1 ml-auto">
-            <span className="text-[11px] mr-0.5">End</span>
-            <ActionTooltip label="Nudge end -0.1s">
-              <button
-                type="button"
-                aria-label="Nudge end backward 0.1 seconds"
-                disabled={disabled || endSec - startSec <= minSpanSec}
-                onClick={() => applyEnd(endSec - 0.1)}
-                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border-control bg-card text-[11px] text-foreground hover:border-border-strong cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                -0.1s
-              </button>
-            </ActionTooltip>
-            <ActionTooltip label="Nudge end +0.1s">
-              <button
-                type="button"
-                aria-label="Nudge end forward 0.1 seconds"
-                disabled={disabled || endSec >= safeDur}
-                onClick={() => applyEnd(endSec + 0.1)}
-                className="min-h-[44px] min-w-[44px] px-2 rounded border border-border-control bg-card text-[11px] text-foreground hover:border-border-strong cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                +0.1s
-              </button>
-            </ActionTooltip>
-          </div>
-        ) : (
-          <span>{formatTimeSeconds(safeDur)}</span>
-        )}
+      {/* Time Ruler */}
+      <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-muted-foreground tabular-nums px-0.5 pt-1">
+        <span>0:00.0</span>
+        <span>{formatTimeSeconds(safeDur / 2)}</span>
+        <span>{formatTimeSeconds(safeDur)}</span>
       </div>
     </div>
   );

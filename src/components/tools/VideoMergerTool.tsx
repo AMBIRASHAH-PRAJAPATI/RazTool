@@ -1,22 +1,42 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { triggerDownload } from '@/lib/utils';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   ArrowUpDown,
+  CheckCircle2,
   CopyPlus,
   Download,
   Film,
   GripVertical,
+  LayoutGrid,
+  List,
+  MoreVertical,
   Play,
   Plus,
   RotateCcw,
+  Trash2,
   Undo2,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDialog } from '@/components/ui/dialog';
+import { AppDrawer } from '@/components/ui/drawer';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { SegmentedControl } from '@/components/ui/segmented';
 import { AppSelect } from '@/components/ui/select';
+import { toast } from '@/components/ui/toast';
 import { ActionTooltip, HelpTooltip } from '@/components/ui/tooltip';
 import { MAX_MEDIA_FILE_BYTES, formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
@@ -27,7 +47,9 @@ import {
   type ReorderHistoryState,
 } from '@/lib/pdfPageRanges';
 import { useDragReorder } from '@/lib/useDragReorder';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useToolJob } from '@/lib/useToolJob';
+import { triggerDownload } from '@/lib/utils';
 import {
   VIDEO_MERGE_RESOLUTIONS,
   getVideoCodecArgs,
@@ -37,10 +59,7 @@ import {
   type VideoMergeResolutionPreset,
 } from '@/lib/videoUtils';
 import {
-  ProcessingStatusBar,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -135,6 +154,7 @@ function readVideoMeta(
 }
 
 const VideoMergerTool = () => {
+  const isMobile = useIsMobile();
   const [board, setBoard] = useState<ReorderHistoryState<ClipItem>>({ items: [], past: [] });
   const clips = board.items;
   const history = board.past;
@@ -144,6 +164,8 @@ const VideoMergerTool = () => {
   const [includeAudio, setIncludeAudio] = useState(true);
   const [previewClipId, setPreviewClipId] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'list' | 'timeline'>('list');
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const job = useToolJob<{ resolutionId: string }>();
@@ -160,7 +182,6 @@ const VideoMergerTool = () => {
     syncSettingsKey(settingsKey);
   }, [syncSettingsKey, settingsKey]);
 
-  // Match default output resolution to the largest input clip (capped at 720p) until user overrides.
   useEffect(() => {
     if (clips.length === 0) {
       setUserPickedResolution(false);
@@ -201,12 +222,14 @@ const VideoMergerTool = () => {
     }
   );
 
-  const handleAddFiles = (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+  const handleAddFiles = (files: FileList | File[] | null) => {
+    if (!files) return;
+    const list = Array.from(files);
+    if (list.length === 0) return;
     job.setError('');
 
     const next: ClipItem[] = [];
-    for (const file of Array.from(files)) {
+    for (const file of list) {
       const err = validateVideoFile(file);
       if (err) {
         job.setError(`"${file.name}": ${err}`);
@@ -362,6 +385,7 @@ const VideoMergerTool = () => {
   const handleDownload = () => {
     if (!job.snapshot || job.isStale) return;
     triggerDownload(job.snapshot.url, job.snapshot.filename);
+    toast.success('Download started');
   };
 
   const handleReset = () => {
@@ -371,8 +395,10 @@ const VideoMergerTool = () => {
     setBoard({ items: [], past: [] });
     setUserPickedResolution(false);
     setResolutionId('720p');
+    setCustomizeOpen(false);
   };
 
+  const hasFreshResult = Boolean(job.snapshot && !job.isStale);
   const clipLabel = clips.length === 1 ? 'Clip' : 'Clips';
   const selectedRes =
     VIDEO_MERGE_RESOLUTIONS.find((r) => r.id === resolutionId) ?? VIDEO_MERGE_RESOLUTIONS[0];
@@ -384,424 +410,649 @@ const VideoMergerTool = () => {
   const outputIsLarger = Boolean(
     job.snapshot && totalInputBytes > 0 && job.snapshot.size > totalInputBytes * 1.15
   );
+  const modifiedCount = (userPickedResolution ? 1 : 0) + (!includeAudio ? 1 : 0);
 
-  return (
-    <div className="space-y-5">
-      <div
-        role="button"
-        tabIndex={job.processing ? -1 : 0}
-        aria-disabled={job.processing}
-        onClick={() => !job.processing && inputRef.current?.click()}
-        onKeyDown={(e) => {
-          if (!job.processing && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            inputRef.current?.click();
-          }
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e: React.DragEvent<HTMLDivElement>) => {
-          e.preventDefault();
-          if (!job.processing) handleAddFiles(e.dataTransfer.files);
-        }}
-        className={`flex flex-col items-center justify-center border-2 border-dashed border-border rounded-lg p-6 text-center bg-background hover:border-foreground/50 hover:bg-secondary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-          job.processing ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
-        }`}
-      >
-        <div className="w-10 h-10 rounded-md bg-accent text-accent-foreground border border-foreground/15 flex items-center justify-center mb-2">
-          <Plus className="w-5 h-5" />
+  const customizeFields = (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-foreground">Output resolution</span>
+          <HelpTooltip
+            label="About output resolution"
+            text="Automatically matches your largest added clip (capped at 720p). Clips with a different aspect ratio are padded cleanly without stretching."
+          />
         </div>
-        <p className="text-sm font-semibold text-foreground">
-          {clips.length === 0 ? 'Add 2 or more video clips to merge' : 'Add more video clips'}
-        </p>
-        <p className="text-xs text-muted-foreground mt-1">
-          Drag &amp; drop or choose multiple MP4, WebM, MOV files (max 250 MB total)
-        </p>
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          tabIndex={-1}
-          aria-hidden="true"
-          accept="video/*,.mp4,.webm,.mov,.mkv"
+        <AppSelect
+          id="merger-resolution"
+          ariaLabel="Output resolution"
+          value={resolutionId}
           disabled={job.processing}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => {
-            handleAddFiles(e.target.files);
-            e.target.value = '';
+          mono
+          className="w-full"
+          onValueChange={(val) => {
+            setUserPickedResolution(true);
+            setResolutionId(val as VideoMergeResolutionPreset['id']);
           }}
-          className="sr-only"
+          options={VIDEO_MERGE_RESOLUTIONS.map((r) => ({
+            value: r.id,
+            label: r.label,
+          }))}
         />
       </div>
 
-      {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-semibold text-foreground">Audio handling</span>
+          <HelpTooltip
+            label="Audio handling"
+            text="Keep Audio + video when every clip has sound. Choose Video only if merging silent clips or muting audio."
+          />
+        </div>
+        <SegmentedControl
+          value={includeAudio ? 'audio' : 'silent'}
+          ariaLabel="Audio handling"
+          size="sm"
+          onValueChange={(val) => setIncludeAudio(val === 'audio')}
+          options={[
+            { value: 'audio', label: 'Audio + video', disabled: job.processing },
+            { value: 'silent', label: 'Video only', disabled: job.processing },
+          ]}
+        />
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept="video/*,.mp4,.webm,.mov,.mkv"
+        disabled={job.processing}
+        className="hidden"
+        onChange={(e) => {
+          handleAddFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {clips.length === 0 && (
+        <div className="space-y-3">
+          <FileDropzone
+            kind="video"
+            multiple
+            accept="video/*,.mp4,.webm,.mov,.mkv"
+            title="Drop 2 or more video clips to merge"
+            formatsHint="MP4, WebM, MOV, MKV"
+            limitHint="Max 250 MB total · Runs locally in your browser"
+            onFiles={(files) => handleAddFiles(files)}
+          />
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+        </div>
+      )}
 
       {clips.length > 0 && (
-        <div className="border border-border rounded-lg bg-card p-4 sm:p-5 space-y-4">
-          {/* Sequence Header Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-sm font-semibold text-foreground">
-                Clip order ({clips.length} {clips.length === 1 ? 'clip' : 'clips'})
-              </span>
-              <HelpTooltip
-                label="Reordering clips"
-                text="Drag any clip card to reorder, click a thumbnail to preview playback, or duplicate a clip as an intro or bumper."
-              />
-            </div>
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={job.processing || undefined}
+            aria-hidden={job.processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified Top Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="flex items-center gap-3 w-full sm:w-auto min-w-0">
+                <div
+                  role="group"
+                  aria-label="Clip layout view"
+                  className="inline-flex items-center rounded-md border border-border-control bg-surface-subtle p-0.5 shrink-0"
+                >
+                  <ActionTooltip label="List view">
+                    <button
+                      type="button"
+                      aria-label="List view"
+                      aria-pressed={viewMode === 'list'}
+                      onClick={() => setViewMode('list')}
+                      className={`inline-flex size-8 items-center justify-center rounded-sm transition-colors cursor-pointer ${
+                        viewMode === 'list'
+                          ? 'bg-card text-foreground shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <List className="size-3.5" />
+                    </button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Timeline view">
+                    <button
+                      type="button"
+                      aria-label="Timeline view"
+                      aria-pressed={viewMode === 'timeline'}
+                      onClick={() => setViewMode('timeline')}
+                      className={`inline-flex size-8 items-center justify-center rounded-sm transition-colors cursor-pointer ${
+                        viewMode === 'timeline'
+                          ? 'bg-card text-foreground shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <LayoutGrid className="size-3.5" />
+                    </button>
+                  </ActionTooltip>
+                </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              <ActionTooltip label="Undo last change">
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  aria-label="Undo last change"
-                  disabled={job.processing || history.length === 0}
-                  onClick={handleUndo}
-                  className="min-h-[44px] min-w-[44px]"
-                >
-                  <Undo2 className="w-4 h-4" />
-                </Button>
-              </ActionTooltip>
-              <ActionTooltip label="Reverse clip order">
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  aria-label="Reverse clip order"
-                  disabled={job.processing || clips.length < 2}
-                  onClick={handleReverseOrder}
-                  className="min-h-[44px] min-w-[44px]"
-                >
-                  <ArrowUpDown className="w-4 h-4" />
-                </Button>
-              </ActionTooltip>
-              <ActionTooltip label="Clear all clips">
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Clear all clips"
-                  disabled={job.processing}
-                  onClick={handleReset}
-                  className="min-h-[44px] min-w-[44px] text-muted-foreground hover:text-destructive"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </Button>
-              </ActionTooltip>
-            </div>
-          </div>
-
-          {/* Click-to-preview Inline Player (flat on workspace when active) */}
-          {previewClip && previewUrl && (
-            <div className="pb-3 border-b border-border space-y-2">
-              <div className="flex items-center justify-between gap-2 text-xs font-mono">
-                <span className="text-foreground font-semibold truncate" title={previewClip.file.name}>
-                  Previewing: {previewClip.file.name}
-                </span>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Close preview"
-                  onClick={() => setPreviewClipId(null)}
-                  className="h-9 w-9 text-muted-foreground hover:text-foreground shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </Button>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-sm font-semibold text-foreground shrink-0">
+                    {clips.length} {clips.length === 1 ? 'clip' : 'clips'}
+                  </span>
+                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums truncate">
+                    {formatBytes(totalInputBytes)} · {selectedRes.w}×{selectedRes.h}
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-center bg-black rounded-md overflow-hidden">
-                <video
-                  key={previewClip.id}
-                  controls
-                  autoPlay
-                  playsInline
-                  src={previewUrl}
-                  className="w-auto max-w-full max-h-[260px]"
+
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Add more clips">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Add more clips"
+                      disabled={job.processing}
+                      onClick={() => inputRef.current?.click()}
+                    >
+                      <Plus className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Undo">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Undo last change"
+                      disabled={job.processing || history.length === 0}
+                      onClick={handleUndo}
+                    >
+                      <Undo2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Reverse order">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Reverse clip order"
+                      disabled={job.processing || clips.length < 2}
+                      onClick={handleReverseOrder}
+                    >
+                      <ArrowUpDown className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Clear all">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Clear all clips"
+                      disabled={job.processing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                <CustomizeToggle
+                  open={customizeOpen}
+                  onToggle={() => setCustomizeOpen((v) => !v)}
+                  controlsId="video-merger-customize"
+                  modifiedCount={modifiedCount}
+                  className="ml-auto sm:ml-0"
                 />
+
+                {hasFreshResult && job.snapshot ? (
+                  <Button
+                    type="button"
+                    onClick={handleDownload}
+                    className="w-full sm:w-auto sm:min-w-[148px]"
+                  >
+                    <CheckCircle2 className="size-4" />
+                    Download MP4
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    loading={job.processing}
+                    disabled={job.processing || clips.length < 2}
+                    onClick={handleMerge}
+                    className="w-full sm:w-auto sm:min-w-[148px]"
+                  >
+                    {!job.processing && <Film className="size-4" />}
+                    Merge {clips.length} {clipLabel}
+                  </Button>
+                )}
               </div>
             </div>
-          )}
 
-          {/* Draggable Clip List with Top-Right Corner Delete */}
-          <ul className="space-y-3 pt-1 pr-2">
-            {clips.map((clip, idx) => {
-              const isPreviewing = previewClipId === clip.id;
-              const isDragSource = dragIdx === idx;
-              const isDragTarget = dragOverIdx === idx && dragIdx !== idx;
+            {!isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="video-merger-customize">
+                <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                  {customizeFields}
+                </div>
+              </CollapsiblePanel>
+            )}
+            {isMobile && (
+              <AppDrawer
+                open={customizeOpen}
+                onOpenChange={setCustomizeOpen}
+                title="Customize merge"
+                description="Choose output resolution and audio track handling."
+              >
+                {customizeFields}
+              </AppDrawer>
+            )}
 
-              return (
-                <li
-                  key={clip.id}
-                  {...getItemDragProps(idx)}
-                  className={`relative rounded-md border px-3 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 bg-background transition-all ${
-                    isDragTarget
-                      ? 'border-primary ring-2 ring-primary/40'
-                      : isPreviewing
-                        ? 'border-foreground/50'
-                        : 'border-border'
-                  } ${isDragSource ? 'opacity-50' : ''}`}
-                >
-                  <button
-                    type="button"
-                    disabled={job.processing}
-                    aria-label={`Remove ${clip.file.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeClip(clip.id);
-                    }}
-                    className="absolute top-0 right-0 translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-destructive text-destructive-foreground border-2 border-card shadow flex items-center justify-center cursor-pointer hover:brightness-95 disabled:opacity-40 z-10 after:absolute after:-inset-2.5 after:content-['']"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+            <div className="p-4 sm:p-5 space-y-4">
+              {/* Clip list / Side-by-side timeline views */}
+              {viewMode === 'list' ? (
+                <ul className="divide-y divide-border-subtle -mx-4 sm:-mx-5 px-4 sm:px-5">
+                  {clips.map((clip, idx) => {
+                    const isPreviewing = previewClipId === clip.id;
+                    const isDragSource = dragIdx === idx;
+                    const isDragTarget = dragOverIdx === idx && dragIdx !== idx;
 
-                  <div className="min-w-0 flex-1 flex items-center gap-2.5">
-                    <GripVertical
-                      className="w-4 h-4 text-muted-foreground cursor-grab shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-secondary border border-border shrink-0">
-                      {idx + 1}
-                    </span>
-
-                    <ActionTooltip label={isPreviewing ? 'Close preview' : 'Preview clip'}>
-                      <button
-                        type="button"
-                        aria-label={isPreviewing ? `Stop previewing ${clip.file.name}` : `Preview ${clip.file.name}`}
-                        aria-pressed={isPreviewing}
-                        onClick={() => setPreviewClipId((cur) => (cur === clip.id ? null : clip.id))}
-                        className={`relative w-16 h-11 rounded border overflow-hidden shrink-0 flex items-center justify-center bg-black group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                          isPreviewing ? 'border-primary ring-1 ring-primary' : 'border-border'
-                        }`}
+                    return (
+                      <li
+                        key={clip.id}
+                        {...getItemDragProps(idx)}
+                        className={`py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-opacity ${
+                          isDragTarget ? 'bg-primary-soft/50 rounded-md px-2 -mx-2' : ''
+                        } ${isDragSource ? 'opacity-50' : ''}`}
                       >
-                        {clip.thumbUrl ? (
-                          <img
-                            src={clip.thumbUrl}
-                            alt=""
-                            draggable={false}
-                            className="w-full h-full object-cover pointer-events-none"
+                        <div className="min-w-0 flex-1 flex items-center gap-2.5">
+                          <GripVertical
+                            className="size-4 text-muted-foreground cursor-grab shrink-0"
+                            aria-hidden="true"
                           />
-                        ) : (
-                          <Film className="w-4 h-4 text-white/70" />
+                          <span className="font-mono text-[11px] font-semibold text-muted-foreground tabular-nums w-5 text-center shrink-0">
+                            {idx + 1}
+                          </span>
+
+                          <ActionTooltip label={isPreviewing ? 'Close preview' : 'Preview clip'}>
+                            <button
+                              type="button"
+                              aria-label={isPreviewing ? `Stop previewing ${clip.file.name}` : `Preview ${clip.file.name}`}
+                              aria-pressed={isPreviewing}
+                              onClick={() => setPreviewClipId((cur) => (cur === clip.id ? null : clip.id))}
+                              className={`relative w-16 h-10 rounded-md overflow-hidden shrink-0 flex items-center justify-center bg-black group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                isPreviewing ? 'ring-2 ring-primary' : ''
+                              }`}
+                            >
+                              {clip.thumbUrl ? (
+                                <img
+                                  src={clip.thumbUrl}
+                                  alt=""
+                                  draggable={false}
+                                  className="w-full h-full object-cover pointer-events-none"
+                                />
+                              ) : (
+                                <Film className="size-4 text-white/70" />
+                              )}
+                              <span className="absolute inset-0 bg-black/35 group-hover:bg-black/50 flex items-center justify-center transition-colors">
+                                <Play className="size-3.5 text-white fill-white" />
+                              </span>
+                            </button>
+                          </ActionTooltip>
+
+                          <div className="min-w-0">
+                            <p className="font-mono text-xs font-medium text-foreground truncate" title={clip.file.name}>
+                              {clip.file.name}
+                            </p>
+                            <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                              {formatBytes(clip.file.size)}
+                              {clip.durationSec ? ` · ${formatTimeSeconds(clip.durationSec)}` : ''}
+                              {clip.width && clip.height ? ` · ${clip.width}×${clip.height}` : ''}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-0.5 shrink-0">
+                          <ActionTooltip label="Duplicate clip">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              aria-label={`Duplicate ${clip.file.name}`}
+                              disabled={job.processing}
+                              onClick={() => duplicateClip(idx)}
+                              className="size-9"
+                            >
+                              <CopyPlus className="size-3.5" />
+                            </Button>
+                          </ActionTooltip>
+                          <ActionTooltip label="Move up">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              aria-label={`Move ${clip.file.name} up`}
+                              disabled={job.processing || idx === 0}
+                              onClick={() => moveClip(idx, -1)}
+                              className="size-9"
+                            >
+                              <ArrowUp className="size-3.5" />
+                            </Button>
+                          </ActionTooltip>
+                          <ActionTooltip label="Move down">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              aria-label={`Move ${clip.file.name} down`}
+                              disabled={job.processing || idx === clips.length - 1}
+                              onClick={() => moveClip(idx, 1)}
+                              className="size-9"
+                            >
+                              <ArrowDown className="size-3.5" />
+                            </Button>
+                          </ActionTooltip>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Remove ${clip.file.name}`}
+                            disabled={job.processing}
+                            onClick={() => removeClip(clip.id)}
+                            className="size-9 text-muted-foreground hover:text-destructive-ink"
+                          >
+                            <X className="size-3.5" />
+                          </Button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <div className="flex items-stretch gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:gap-y-3">
+                  {clips.map((clip, idx) => {
+                    const isPreviewing = previewClipId === clip.id;
+                    const isDragSource = dragIdx === idx;
+                    const isDragTarget = dragOverIdx === idx && dragIdx !== idx;
+
+                    return (
+                      <div key={clip.id} className="flex items-center gap-1.5 shrink-0">
+                        <div
+                          {...getItemDragProps(idx)}
+                          className={`group relative w-[164px] sm:w-[178px] rounded-lg bg-surface-sunken overflow-hidden transition-all cursor-grab active:cursor-grabbing ${
+                            isDragTarget
+                              ? 'ring-2 ring-primary'
+                              : isPreviewing
+                                ? 'ring-2 ring-primary'
+                                : 'ring-1 ring-border-subtle'
+                          } ${isDragSource ? 'opacity-50' : ''}`}
+                        >
+                          {/* Video Frame Thumbnail */}
+                          <button
+                            type="button"
+                            aria-label={isPreviewing ? `Stop previewing ${clip.file.name}` : `Preview ${clip.file.name}`}
+                            onClick={() => setPreviewClipId((cur) => (cur === clip.id ? null : clip.id))}
+                            className="relative w-full aspect-video bg-black flex items-center justify-center overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {clip.thumbUrl ? (
+                              <img
+                                src={clip.thumbUrl}
+                                alt=""
+                                draggable={false}
+                                className="w-full h-full object-cover pointer-events-none"
+                              />
+                            ) : (
+                              <Film className="size-5 text-white/60" />
+                            )}
+                            <span className="absolute inset-0 bg-black/25 group-hover:bg-black/45 flex items-center justify-center transition-colors">
+                              <span className="inline-flex size-8 items-center justify-center rounded-full bg-black/55 backdrop-blur-sm text-white">
+                                <Play className="size-3.5 fill-white ml-0.5" />
+                              </span>
+                            </span>
+                            <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/65 backdrop-blur-sm font-mono text-[10px] font-semibold text-white tabular-nums">
+                              {idx + 1}
+                            </span>
+                            {clip.durationSec && (
+                              <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/65 backdrop-blur-sm font-mono text-[10px] text-white tabular-nums">
+                                {formatTimeSeconds(clip.durationSec)}
+                              </span>
+                            )}
+                          </button>
+
+                          {/* Compact Info Footer + 3-dot Menu */}
+                          <div className="flex items-center justify-between gap-1 px-2.5 py-2 bg-card">
+                            <div className="min-w-0">
+                              <p className="font-mono text-[11px] font-medium text-foreground truncate" title={clip.file.name}>
+                                {clip.file.name}
+                              </p>
+                              <p className="font-mono text-[10px] text-muted-foreground tabular-nums truncate">
+                                {formatBytes(clip.file.size)}
+                                {clip.width && clip.height ? ` · ${clip.width}×${clip.height}` : ''}
+                              </p>
+                            </div>
+
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  aria-label={`Options for ${clip.file.name}`}
+                                  disabled={job.processing}
+                                  className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
+                                >
+                                  <MoreVertical className="size-3.5" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                  onSelect={() => setPreviewClipId((cur) => (cur === clip.id ? null : clip.id))}
+                                >
+                                  <Play className="size-3.5" />
+                                  {isPreviewing ? 'Close preview' : 'Preview clip'}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => duplicateClip(idx)}>
+                                  <CopyPlus className="size-3.5" />
+                                  Duplicate
+                                </DropdownMenuItem>
+                                <DropdownMenuItem disabled={idx === 0} onSelect={() => moveClip(idx, -1)}>
+                                  <ArrowLeft className="size-3.5" />
+                                  Move left
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  disabled={idx === clips.length - 1}
+                                  onSelect={() => moveClip(idx, 1)}
+                                >
+                                  <ArrowRight className="size-3.5" />
+                                  Move right
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem variant="destructive" onSelect={() => removeClip(clip.id)}>
+                                  <Trash2 className="size-3.5" />
+                                  Remove
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </div>
+
+                        {idx < clips.length - 1 && (
+                          <span
+                            aria-hidden="true"
+                            className="inline-flex size-5 items-center justify-center rounded-full bg-surface-subtle text-muted-foreground shrink-0"
+                          >
+                            <Plus className="size-3" />
+                          </span>
                         )}
-                        <span className="absolute inset-0 bg-black/35 group-hover:bg-black/50 flex items-center justify-center transition-colors">
-                          <Play className="w-3.5 h-3.5 text-white fill-white" />
-                        </span>
-                      </button>
-                    </ActionTooltip>
+                      </div>
+                    );
+                  })}
 
-                    <div className="min-w-0">
-                      <p className="text-xs font-mono font-medium text-foreground truncate" title={clip.file.name}>
-                        {clip.file.name}
-                      </p>
-                      <p className="text-[11px] font-mono text-muted-foreground">
-                        {formatBytes(clip.file.size)}
-                        {clip.durationSec ? ` · ${formatTimeSeconds(clip.durationSec)}` : ''}
-                        {clip.width && clip.height ? ` · ${clip.width}×${clip.height}` : ''}
-                      </p>
-                    </div>
+                  {/* Quick Add Card at End of Strip */}
+                  <button
+                    type="button"
+                    disabled={job.processing}
+                    onClick={() => inputRef.current?.click()}
+                    className="w-[104px] sm:w-[116px] min-h-[120px] shrink-0 rounded-lg border border-dashed border-border-control hover:border-primary hover:bg-primary-soft/40 flex flex-col items-center justify-center gap-1.5 text-muted-foreground hover:text-primary-ink transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Plus className="size-4" />
+                    <span className="text-[11px] font-medium">Add clip</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Unboxed Summary Row */}
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-6 gap-y-1.5 pt-3 border-t border-border-subtle font-mono text-xs text-muted-foreground tabular-nums">
+                <span>
+                  Clips: <strong className="text-foreground">{clips.length}</strong> ({formatBytes(totalInputBytes)})
+                </span>
+                <span>
+                  Output: <strong className="text-foreground">{selectedRes.w}×{selectedRes.h}</strong>
+                </span>
+                <span>
+                  Duration: <strong className="text-foreground">{allDurationsKnown ? formatTimeSeconds(totalDurationSec) : 'Detecting…'}</strong>
+                </span>
+                <span>
+                  Audio: <strong className="text-foreground">{includeAudio ? 'Included' : 'Muted'}</strong>
+                </span>
+              </div>
+
+              {willUpscaleCount > 0 && (
+                <p role="status" className="inline-flex items-start gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    {willUpscaleCount} {willUpscaleCount === 1 ? 'clip is' : 'clips are'} smaller than{' '}
+                    {selectedRes.w}×{selectedRes.h} and will be upscaled, which may soften detail and increase file size.
+                  </span>
+                </p>
+              )}
+
+              {job.snapshot && job.isStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Clips or settings changed. Merge again to update the output.
+                </p>
+              )}
+
+              {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+            </div>
+          </div>
+
+          {hasFreshResult && job.snapshot && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in border-t border-border-subtle">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {job.snapshot.filename} · {formatBytes(job.snapshot.size)}
+                      {job.snapshot.durationSec ? ` · ${formatTimeSeconds(job.snapshot.durationSec)}` : ''}
+                    </p>
                   </div>
-
-                  <div className="flex items-center gap-1 shrink-0 ml-auto">
-                    <ActionTooltip label="Duplicate clip">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Duplicate ${clip.file.name}`}
-                        disabled={job.processing}
-                        onClick={() => duplicateClip(idx)}
-                        className="min-h-[44px] min-w-[44px]"
-                      >
-                        <CopyPlus className="w-4 h-4" />
-                      </Button>
-                    </ActionTooltip>
-                    <ActionTooltip label="Move up">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Move ${clip.file.name} up`}
-                        disabled={job.processing || idx === 0}
-                        onClick={() => moveClip(idx, -1)}
-                        className="min-h-[44px] min-w-[44px]"
-                      >
-                        <ArrowUp className="w-4 h-4" />
-                      </Button>
-                    </ActionTooltip>
-                    <ActionTooltip label="Move down">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`Move ${clip.file.name} down`}
-                        disabled={job.processing || idx === clips.length - 1}
-                        onClick={() => moveClip(idx, 1)}
-                        className="min-h-[44px] min-w-[44px]"
-                      >
-                        <ArrowDown className="w-4 h-4" />
-                      </Button>
-                    </ActionTooltip>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          {/* Flat Resolution & Audio Controls */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/70">
-            <div className="text-xs font-mono space-y-1">
-              <div className="flex items-center gap-1.5">
-                <label htmlFor="merger-resolution" className="text-muted-foreground">
-                  Output resolution
-                </label>
-                <HelpTooltip
-                  label="About output resolution"
-                  text="Automatically matches your largest added clip (capped at 720p). Clips with a different aspect ratio are padded cleanly without stretching."
+                </div>
+                <ActionTooltip label="Download MP4">
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Download merged MP4"
+                    onClick={handleDownload}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              {outputIsLarger && (
+                <p role="status" className="inline-flex items-start gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    Merged MP4 ({formatBytes(job.snapshot.size)}) is larger than combined inputs (
+                    {formatBytes(totalInputBytes)}) due to resolution scaling and re-encoding.
+                  </span>
+                </p>
+              )}
+              <div className="flex justify-center bg-black rounded-lg overflow-hidden">
+                <video
+                  controls
+                  playsInline
+                  src={job.snapshot.url}
+                  className="w-auto max-w-full max-h-[340px]"
                 />
               </div>
-              <AppSelect
-                id="merger-resolution"
-                ariaLabel="Output resolution"
-                value={resolutionId}
-                disabled={job.processing}
-                mono
-                className="w-full"
-                onValueChange={(val) => {
-                  setUserPickedResolution(true);
-                  setResolutionId(val as VideoMergeResolutionPreset['id']);
-                }}
-                options={VIDEO_MERGE_RESOLUTIONS.map((r) => ({
-                  value: r.id,
-                  label: r.label,
-                }))}
+            </div>
+          )}
+
+          <ProcessingStageOverlay
+            open={job.processing}
+            title={job.statusText || 'Merging video clips…'}
+            progress={job.progress}
+            stage="process"
+            detail="Concatenating clips locally with FFmpeg WASM"
+            onCancel={() => job.cancel(resetFFmpeg)}
+          />
+        </div>
+      )}
+
+      <AppDialog
+        open={Boolean(previewClip && previewUrl)}
+        onClose={() => setPreviewClipId(null)}
+        ariaLabel={previewClip ? `Preview ${previewClip.file.name}` : 'Preview clip'}
+        maxWidthClassName="max-w-3xl"
+      >
+        {previewClip && previewUrl && (
+          <>
+            <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5 border-b border-border-subtle">
+              <div className="min-w-0">
+                <p className="font-mono text-xs sm:text-sm font-semibold text-foreground truncate" title={previewClip.file.name}>
+                  {previewClip.file.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(previewClip.file.size)}
+                  {previewClip.durationSec ? ` · ${formatTimeSeconds(previewClip.durationSec)}` : ''}
+                  {previewClip.width && previewClip.height ? ` · ${previewClip.width}×${previewClip.height}` : ''}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Close preview"
+                onClick={() => setPreviewClipId(null)}
+                className="shrink-0 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+            <div className="flex items-center justify-center bg-black p-2 sm:p-4">
+              <video
+                key={previewClip.id}
+                controls
+                autoPlay
+                playsInline
+                src={previewUrl}
+                className="w-auto max-w-full max-h-[68dvh] rounded"
               />
             </div>
-
-            <div className="text-xs font-mono space-y-1">
-              <div className="flex items-center gap-1.5">
-                <span className="text-muted-foreground">Audio handling</span>
-                <HelpTooltip
-                  label="Audio handling"
-                  text="Keep Audio + video when every clip has sound. Choose Video only if merging silent clips or muting audio."
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-1 w-full rounded-md border border-border bg-background p-1">
-                {[
-                  { id: true, label: 'Audio + video' },
-                  { id: false, label: 'Video only' },
-                ].map((opt) => (
-                  <button
-                    key={String(opt.id)}
-                    type="button"
-                    aria-pressed={includeAudio === opt.id}
-                    disabled={job.processing}
-                    onClick={() => setIncludeAudio(opt.id)}
-                    className={`min-h-[44px] px-2 text-xs font-mono rounded-sm transition-colors ${
-                      includeAudio === opt.id
-                        ? 'bg-primary text-primary-foreground font-semibold'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Unboxed Inline Summary & Colored Upscale Notice */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-4 sm:gap-x-5 gap-y-1.5 py-2.5 border-y border-border-subtle text-xs font-mono text-muted-foreground tabular-nums">
-            <span>
-              <strong className="text-foreground">{clips.length}</strong>{' '}
-              {clips.length === 1 ? 'clip' : 'clips'} ({formatBytes(totalInputBytes)})
-            </span>
-            <span>
-              Output: <strong className="text-foreground">{selectedRes.w}×{selectedRes.h}</strong>
-            </span>
-            <span>
-              Duration:{' '}
-              <strong className="text-foreground">
-                {allDurationsKnown ? formatTimeSeconds(totalDurationSec) : 'Detecting...'}
-              </strong>
-            </span>
-            <span>{includeAudio ? 'Audio + video' : 'Video only'}</span>
-          </div>
-
-          {willUpscaleCount > 0 && (
-            <p className="inline-flex items-start gap-2 text-xs font-mono font-medium text-amber-700 dark:text-amber-300">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                {willUpscaleCount} {willUpscaleCount === 1 ? 'clip is' : 'clips are'} smaller than{' '}
-                {selectedRes.w}×{selectedRes.h} and will be upscaled, which may soften detail and
-                increase file size.
-              </span>
-            </p>
-          )}
-
-          <div className="flex justify-end pt-1">
-            <Button
-              type="button"
-              loading={job.processing}
-              onClick={handleMerge}
-              disabled={job.processing || clips.length < 2}
-              className="w-full sm:w-auto min-h-[44px]"
-            >
-              {!job.processing && <Film className="w-4 h-4" />}
-              {job.processing ? 'Merging clips…' : `Merge ${clips.length} ${clipLabel}`}
-            </Button>
-          </div>
-          {job.processing && (
-            <ProcessingStatusBar
-              status={job.statusText || 'Merging videos locally…'}
-              progress={job.progress}
-              onCancel={() => job.cancel(resetFFmpeg)}
-            />
-          )}
-        </div>
-      )}
-
-      {clips.length > 0 && job.snapshot && job.isStale && <StaleResultNotice />}
-
-      {clips.length > 0 && job.snapshot && !job.isStale && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={job.snapshot.formatLabel}
-            sizeBytes={job.snapshot.size}
-            durationLabel={
-              job.snapshot.durationSec ? formatTimeSeconds(job.snapshot.durationSec) : undefined
-            }
-            onReset={handleReset}
-          />
-          {outputIsLarger && (
-            <p className="inline-flex items-start gap-2 text-xs font-mono font-medium text-amber-700 dark:text-amber-300">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                Merged MP4 ({formatBytes(job.snapshot.size)}) is larger than combined inputs (
-                {formatBytes(totalInputBytes)}) due to resolution scaling and re-encoding.
-              </span>
-            </p>
-          )}
-          <div className="flex justify-center bg-black rounded-md overflow-hidden">
-            <video
-              controls
-              playsInline
-              src={job.snapshot.url}
-              className="w-auto max-w-full max-h-[340px]"
-            />
-          </div>
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={handleDownload}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download Merged MP4
-            </Button>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AppDialog>
     </div>
   );
 };

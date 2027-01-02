@@ -1,12 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { triggerDownload } from '@/lib/utils';
-import { AlertTriangle, Download } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FilePlus2,
+  RotateCcw,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { CollapsiblePanel, CustomizeToggle } from '@/components/ui/collapsible';
+import { AppDrawer } from '@/components/ui/drawer';
+import { FileDropzone } from '@/components/ui/dropzone';
+import { ProcessingStageOverlay } from '@/components/ui/processing-overlay';
+import { SegmentedControl } from '@/components/ui/segmented';
+import { toast } from '@/components/ui/toast';
+import { ActionTooltip } from '@/components/ui/tooltip';
 import { formatTimeSeconds } from '@/lib/audioUtils';
 import { resetFFmpeg, runFFmpegJob } from '@/lib/ffmpegClient';
+import { useIsMobile } from '@/lib/useIsMobile';
 import { useObjectUrl } from '@/lib/useObjectUrl';
 import { useToolJob } from '@/lib/useToolJob';
 import { useVideoMetadataTimeout } from '@/lib/useVideoMetadataGuard';
+import { triggerDownload } from '@/lib/utils';
 import {
   VIDEO_FORMAT_META,
   type VideoOutputFormat,
@@ -14,13 +28,8 @@ import {
   validateVideoFile,
 } from '@/lib/videoUtils';
 import {
-  ImageFileHeader,
-  MediaDropzone,
-  ProcessingStatusBar,
   ResultMediaCompare,
-  StaleResultNotice,
   ToolErrorBanner,
-  ToolResultHeader,
   formatBytes,
 } from './ToolWorkspaceShell';
 
@@ -30,6 +39,14 @@ export interface LoadedVideoMeta {
   duration: number;
   width: number;
   height: number;
+}
+
+export interface VideoRenderCtx {
+  meta: LoadedVideoMeta;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  outputFormat: VideoOutputFormat;
+  setOutputFormat: (fmt: VideoOutputFormat) => void;
+  processing: boolean;
 }
 
 interface SingleVideoWorkspaceProps {
@@ -42,6 +59,13 @@ interface SingleVideoWorkspaceProps {
   settingsKey?: string;
   /** Live playback speed synced to the source video preview player (default 1). */
   previewPlaybackRate?: number;
+  /** Optional count of modified child options shown as badge on CustomizeToggle. */
+  customizeModifiedCount?: number;
+  /** Optional Customize drawer title/description. */
+  customizeTitle?: string;
+  customizeDescription?: string;
+  /** Hide Output format row inside Customize when the caller renders it on the main view. */
+  hideFormatInCustomize?: boolean;
   /** Return an error string to block processing before starting FFmpeg. */
   validateBeforeProcess?: (meta: LoadedVideoMeta) => string | null;
   onVideoLoaded?: (meta: LoadedVideoMeta) => void;
@@ -64,13 +88,12 @@ interface SingleVideoWorkspaceProps {
   }) => Promise<Blob>;
   renderPreviewToolbar?: (meta: LoadedVideoMeta) => React.ReactNode;
   renderPreviewOverlay?: (meta: LoadedVideoMeta) => React.ReactNode;
-  renderControls: (ctx: {
-    meta: LoadedVideoMeta;
-    videoRef: React.RefObject<HTMLVideoElement | null>;
-    outputFormat: VideoOutputFormat;
-    setOutputFormat: (fmt: VideoOutputFormat) => void;
-    processing: boolean;
-  }) => React.ReactNode;
+  /** Secondary controls rendered inside the collapsible Customize panel / mobile drawer. */
+  renderCustomize?: (ctx: VideoRenderCtx) => React.ReactNode;
+  /** Primary controls rendered flat below the video preview stage. */
+  renderControls?: (ctx: VideoRenderCtx) => React.ReactNode;
+  /** Optional unboxed summary line rendered below controls. */
+  renderSummary?: (ctx: VideoRenderCtx) => React.ReactNode;
 }
 
 const DEFAULT_VIDEO_FORMATS: VideoOutputFormat[] = ['mp4', 'webm'];
@@ -83,6 +106,10 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
   defaultFormat = formats[0],
   settingsKey: childSettingsKey = '',
   previewPlaybackRate = 1,
+  customizeModifiedCount = 0,
+  customizeTitle = 'Customize export',
+  customizeDescription = 'Choose output format and encoding options.',
+  hideFormatInCustomize = false,
   validateBeforeProcess,
   onVideoLoaded,
   onResetSettings,
@@ -90,13 +117,18 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
   executeCustom,
   renderPreviewToolbar,
   renderPreviewOverlay,
+  renderCustomize,
   renderControls,
+  renderSummary,
 }) => {
+  const isMobile = useIsMobile();
   const [sourceFile, setSourceFile] = useState<File | null>(null);
   const previewUrlMgr = useObjectUrl();
   const [meta, setMeta] = useState<LoadedVideoMeta | null>(null);
   const [outputFormat, setOutputFormat] = useState<VideoOutputFormat>(defaultFormat);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
 
   const job = useToolJob<{ format: VideoOutputFormat }>();
 
@@ -201,6 +233,7 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
   const handleDownload = () => {
     if (!job.snapshot || job.isStale) return;
     triggerDownload(job.snapshot.url, job.snapshot.filename);
+    toast.success('Download started');
   };
 
   const handleReset = useCallback(() => {
@@ -209,7 +242,9 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
     previewUrlMgr.clear();
     setSourceFile(null);
     setMeta(null);
-  }, [job, previewUrlMgr]);
+    setOutputFormat(defaultFormat);
+    setCustomizeOpen(false);
+  }, [defaultFormat, job, previewUrlMgr]);
 
   const failCorruptMetadata = useCallback(
     (msg: string) => {
@@ -227,150 +262,314 @@ const SingleVideoWorkspace: React.FC<SingleVideoWorkspaceProps> = ({
     failCorruptMetadata
   );
 
+  const hasFreshResult = Boolean(job.snapshot && !job.isStale);
   const outputIsLarger = Boolean(job.snapshot && sourceFile && job.snapshot.size > sourceFile.size * 1.05);
+  const modifiedCount = customizeModifiedCount + (outputFormat !== defaultFormat ? 1 : 0);
+  const showFormatInCustomize = !hideFormatInCustomize && formats.length > 1;
+  const showCustomize = Boolean(renderCustomize || showFormatInCustomize);
 
-  return (
-    <div className="space-y-5">
-      {!sourceFile && (
-        <MediaDropzone
-          kind="video"
-          accept="video/*,.mp4,.webm,.mov,.mkv"
-          title="Drop a local video file to load it"
-          formatsLabel="MP4, WebM, MOV, MKV"
-          onFileSelected={handleFileSelected}
-        />
-      )}
+  const ctx: VideoRenderCtx | null = meta
+    ? { meta, videoRef, outputFormat, setOutputFormat, processing: job.processing }
+    : null;
 
-      {!sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
-
-      {sourceFile && previewUrlMgr.url && (
-        <div className="border border-border rounded-lg bg-card p-5 space-y-5">
-          <ImageFileHeader
-            fileName={sourceFile.name}
-            metaText={`${formatBytes(sourceFile.size)}${
-              meta ? ` · ${meta.width}×${meta.height} · ${formatTimeSeconds(meta.duration)}` : ' · Reading metadata...'
-            }`}
-            onReset={handleReset}
-            onResetSettings={meta && onResetSettings ? () => onResetSettings(meta) : undefined}
-            accept="video/*,.mp4,.webm,.mov,.mkv"
-            onFileSelected={handleFileSelected}
-          />
-
-          {meta && renderPreviewToolbar?.(meta)}
-
-          <div className={`flex justify-center bg-black rounded-md ${renderPreviewOverlay ? 'p-3' : 'overflow-hidden'}`}>
-            <div className="relative inline-flex max-w-full">
-              <video
-                ref={videoRef}
-                controls={!renderPreviewOverlay}
-                playsInline
-                preload="metadata"
-                src={previewUrlMgr.url}
-                onLoadedMetadata={handleMetadata}
-                onError={() =>
-                  failCorruptMetadata(
-                    `Could not decode "${sourceFile.name}". The file may be corrupted or use an unsupported codec.`
-                  )
-                }
-                className="w-auto max-w-full max-h-[360px] block"
-              />
-              {meta && renderPreviewOverlay?.(meta)}
-            </div>
-          </div>
-
-          {meta && renderControls({ meta, videoRef, outputFormat, setOutputFormat, processing: job.processing })}
-
-          {meta && (
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-3 border-t border-border">
-              <div className="space-y-1.5">
-                <span className="text-xs font-mono text-muted-foreground block">Output format</span>
-                <div className="grid grid-cols-2 sm:inline-flex gap-1 rounded-md border border-border bg-background p-1">
-                  {formats.map((fmt) => (
-                    <button
-                      key={fmt}
-                      type="button"
-                      aria-pressed={outputFormat === fmt}
-                      disabled={job.processing}
-                      onClick={() => setOutputFormat(fmt)}
-                      className={`min-h-[44px] px-3.5 text-xs font-mono uppercase rounded-sm transition-colors ${
-                        outputFormat === fmt
-                          ? 'bg-primary text-primary-foreground font-semibold'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {VIDEO_FORMAT_META[fmt].label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
+  const customizeFields = ctx ? (
+    <div className="space-y-4">
+      {showFormatInCustomize && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 ${
+            renderCustomize || onResetSettings ? 'pb-3 border-b border-border-subtle' : ''
+          }`}
+        >
+          <span className="text-xs font-semibold text-foreground">Output format</span>
+          <div className="flex items-center gap-2">
+            <SegmentedControl
+              value={outputFormat}
+              ariaLabel="Output format"
+              size="sm"
+              onValueChange={(val) => setOutputFormat(val as VideoOutputFormat)}
+              options={formats.map((fmt) => ({
+                value: fmt,
+                label: VIDEO_FORMAT_META[fmt].label,
+                disabled: job.processing,
+              }))}
+            />
+            {onResetSettings && (
               <Button
                 type="button"
-                onClick={handleProcess}
+                size="sm"
+                variant="ghost"
                 disabled={job.processing}
-                loading={job.processing}
-                className="w-full sm:w-auto min-h-[44px]"
+                onClick={() => onResetSettings(ctx.meta)}
+                className="text-xs text-muted-foreground hover:text-foreground gap-1.5"
               >
-                {!job.processing && actionIcon}
-                {job.processing ? 'Processing…' : actionLabel}
+                <RotateCcw className="size-3.5" />
+                Reset
               </Button>
-            </div>
-          )}
-          {job.processing && (
-            <ProcessingStatusBar
-              status={job.statusText || 'Processing video locally…'}
-              progress={job.progress}
-              onCancel={() => job.cancel(resetFFmpeg)}
-            />
-          )}
-          {sourceFile && job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+            )}
+          </div>
+        </div>
+      )}
+      {renderCustomize?.(ctx)}
+    </div>
+  ) : null;
+
+  return (
+    <div className="space-y-4">
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="video/*,.mp4,.webm,.mov,.mkv"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
+      {!sourceFile && (
+        <div className="space-y-3">
+          <FileDropzone
+            kind="video"
+            accept="video/*,.mp4,.webm,.mov,.mkv"
+            title="Drop a local video file to load it"
+            formatsHint="MP4, WebM, MOV, MKV"
+            limitHint="Runs locally in your browser"
+            onFiles={(files) => {
+              if (files[0]) handleFileSelected(files[0]);
+            }}
+          />
+          {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
         </div>
       )}
 
-      {job.snapshot && job.isStale && <StaleResultNotice />}
+      {sourceFile && previewUrlMgr.url && (
+        <div className="relative rounded-xl border border-border-subtle bg-card shadow-[var(--shadow-bench)] overflow-hidden">
+          <div
+            inert={job.processing || undefined}
+            aria-hidden={job.processing || undefined}
+            className="divide-y divide-border-subtle"
+          >
+            {/* Unified Single-Row Top Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-5">
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <p
+                  className="truncate font-mono text-xs sm:text-sm font-semibold text-foreground"
+                  title={sourceFile.name}
+                >
+                  {sourceFile.name}
+                </p>
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {formatBytes(sourceFile.size)}
+                  {meta
+                    ? ` · ${meta.width}×${meta.height} · ${formatTimeSeconds(meta.duration)} · ${VIDEO_FORMAT_META[outputFormat].label}`
+                    : ' · Reading metadata…'}
+                </p>
+              </div>
 
-      {job.snapshot && !job.isStale && (
-        <div className="p-5 rounded-lg border border-foreground/20 bg-card space-y-4">
-          <ToolResultHeader
-            formatLabel={job.snapshot.formatLabel}
-            sizeBytes={job.snapshot.size}
-            durationLabel={
-              job.snapshot.width && job.snapshot.height
-                ? `${job.snapshot.width}×${job.snapshot.height}${
-                    job.snapshot.durationSec ? ` · ${formatTimeSeconds(job.snapshot.durationSec)}` : ''
-                  }`
-                : job.snapshot.durationSec
-                  ? formatTimeSeconds(job.snapshot.durationSec)
-                  : undefined
-            }
-            onReset={handleReset}
-          />
-          {outputIsLarger && sourceFile && (
-            <p className="inline-flex items-start gap-2 text-xs font-mono font-medium text-warning-ink">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                Output ({formatBytes(job.snapshot.size)}) is larger than your original (
-                {formatBytes(sourceFile.size)}) due to container and re-encoding settings.
-              </span>
-            </p>
-          )}
-          <ResultMediaCompare
-            kind="video"
-            processedUrl={job.snapshot.url}
-            originalUrl={previewUrlMgr.url || undefined}
-            processedMetaText={formatBytes(job.snapshot.size)}
-            originalMetaText={sourceFile ? formatBytes(sourceFile.size) : undefined}
-          />
-          <div className="flex justify-end">
-            <Button
-              type="button"
-              onClick={handleDownload}
-              className="w-full sm:w-auto min-h-[44px] bg-foreground text-background hover:opacity-90"
-            >
-              <Download className="w-4 h-4 mr-1.5" />
-              Download {job.snapshot.formatLabel}
-            </Button>
+              <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end">
+                <div className="flex items-center gap-1">
+                  <ActionTooltip label="Replace video">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Replace video"
+                      disabled={job.processing}
+                      onClick={() => replaceInputRef.current?.click()}
+                    >
+                      <FilePlus2 className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                  <ActionTooltip label="Start over">
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label="Start over"
+                      disabled={job.processing}
+                      onClick={handleReset}
+                      className="text-muted-foreground hover:text-destructive-ink"
+                    >
+                      <RotateCcw className="size-4" />
+                    </Button>
+                  </ActionTooltip>
+                </div>
+
+                {meta && showCustomize && (
+                  <CustomizeToggle
+                    open={customizeOpen}
+                    onToggle={() => setCustomizeOpen((v) => !v)}
+                    controlsId="video-workspace-customize"
+                    modifiedCount={modifiedCount}
+                    className="ml-auto sm:ml-0"
+                  />
+                )}
+
+                {meta &&
+                  (hasFreshResult && job.snapshot ? (
+                    <Button
+                      type="button"
+                      onClick={handleDownload}
+                      className="w-full sm:w-auto sm:min-w-[148px]"
+                    >
+                      <CheckCircle2 className="size-4" />
+                      Download {job.snapshot.formatLabel}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      loading={job.processing}
+                      disabled={job.processing}
+                      onClick={handleProcess}
+                      className="w-full sm:w-auto sm:min-w-[148px]"
+                    >
+                      {!job.processing && actionIcon}
+                      {actionLabel}
+                    </Button>
+                  ))}
+              </div>
+            </div>
+
+            {meta && showCustomize && !isMobile && (
+              <CollapsiblePanel open={customizeOpen} id="video-workspace-customize">
+                <div className="bg-surface-subtle/40 px-5 py-4 border-b border-border-subtle">
+                  {customizeFields}
+                </div>
+              </CollapsiblePanel>
+            )}
+            {meta && showCustomize && isMobile && (
+              <AppDrawer
+                open={customizeOpen}
+                onOpenChange={setCustomizeOpen}
+                title={customizeTitle}
+                description={customizeDescription}
+              >
+                {customizeFields}
+              </AppDrawer>
+            )}
+
+            <div className="p-4 sm:p-5 space-y-4">
+              {meta && renderPreviewToolbar?.(meta)}
+
+              <div
+                className={`flex justify-center bg-black rounded-lg ${
+                  renderPreviewOverlay ? 'p-3' : 'overflow-hidden'
+                }`}
+              >
+                <div className="relative inline-flex max-w-full">
+                  <video
+                    ref={videoRef}
+                    controls={!renderPreviewOverlay}
+                    playsInline
+                    preload="metadata"
+                    src={previewUrlMgr.url}
+                    onLoadedMetadata={handleMetadata}
+                    onError={() =>
+                      failCorruptMetadata(
+                        `Could not decode "${sourceFile.name}". The file may be corrupted or use an unsupported codec.`
+                      )
+                    }
+                    className="w-auto max-w-full max-h-[360px] block"
+                  />
+                  {meta && renderPreviewOverlay?.(meta)}
+                </div>
+              </div>
+
+              {ctx &&
+                (() => {
+                  const controls = renderControls?.(ctx);
+                  return controls ? (
+                    <div className="pt-3 border-t border-border-subtle">{controls}</div>
+                  ) : null;
+                })()}
+
+              {ctx &&
+                (() => {
+                  const summary = renderSummary?.(ctx);
+                  return summary ? (
+                    <div className="pt-3 border-t border-border-subtle">{summary}</div>
+                  ) : null;
+                })()}
+
+              {job.snapshot && job.isStale && (
+                <p role="status" className="inline-flex items-center gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  Settings changed. Process again to update the download.
+                </p>
+              )}
+
+              {job.error && <ToolErrorBanner message={job.error} onRetry={() => job.setError('')} />}
+            </div>
           </div>
+
+          {hasFreshResult && job.snapshot && (
+            <div className="px-4 py-4 sm:px-5 space-y-3 bg-card animate-rb-fade-in border-t border-border-subtle">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex size-8 items-center justify-center rounded-full bg-success-soft text-success-ink shrink-0">
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 13l4 4L19 7"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="rb-check-path"
+                      />
+                    </svg>
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground">Ready to download</p>
+                    <p className="font-mono text-xs text-muted-foreground tabular-nums truncate">
+                      {job.snapshot.filename} · {formatBytes(job.snapshot.size)}
+                      {job.snapshot.width && job.snapshot.height
+                        ? ` · ${job.snapshot.width}×${job.snapshot.height}`
+                        : ''}
+                      {job.snapshot.durationSec ? ` · ${formatTimeSeconds(job.snapshot.durationSec)}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <ActionTooltip label={`Download ${job.snapshot.formatLabel}`}>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label={`Download ${job.snapshot.formatLabel}`}
+                    onClick={handleDownload}
+                    className="shrink-0"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                </ActionTooltip>
+              </div>
+              {outputIsLarger && sourceFile && (
+                <p role="status" className="inline-flex items-start gap-1.5 text-xs font-medium text-warning-ink">
+                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    Output ({formatBytes(job.snapshot.size)}) is larger than your original (
+                    {formatBytes(sourceFile.size)}) due to container and re-encoding settings.
+                  </span>
+                </p>
+              )}
+              <ResultMediaCompare
+                kind="video"
+                processedUrl={job.snapshot.url}
+                originalUrl={previewUrlMgr.url || undefined}
+                processedMetaText={formatBytes(job.snapshot.size)}
+                originalMetaText={sourceFile ? formatBytes(sourceFile.size) : undefined}
+              />
+            </div>
+          )}
+
+          <ProcessingStageOverlay
+            open={job.processing}
+            title={job.statusText || 'Processing video…'}
+            progress={job.progress}
+            stage="process"
+            detail="Encoding locally with FFmpeg WASM"
+            onCancel={() => job.cancel(resetFFmpeg)}
+          />
         </div>
       )}
     </div>

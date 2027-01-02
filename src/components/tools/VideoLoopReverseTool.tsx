@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { AlertTriangle, Repeat } from 'lucide-react';
 import { fetchFile } from '@ffmpeg/util';
+import { Checkbox } from '@/components/ui/checkbox';
 import { HelpTooltip } from '@/components/ui/tooltip';
+import { formatTimeSeconds } from '@/lib/audioUtils';
 import { getFFmpeg } from '@/lib/ffmpegClient';
 import {
   buildBoomerangFilterComplex,
@@ -10,7 +12,6 @@ import {
   type VideoOutputFormat,
 } from '@/lib/videoUtils';
 import SingleVideoWorkspace, { type LoadedVideoMeta } from './SingleVideoWorkspace';
-import { formatTimeSeconds } from '@/lib/audioUtils';
 
 type ClipEffectMode = 'loop' | 'boomerang' | 'reverse';
 
@@ -104,7 +105,6 @@ async function runReverseOrBoomerang({
 
     const vfBase = 'scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1';
 
-    // Short clips (<= 6s) process cleanly in a single pass with ultrafast/zerolatency RAM profile
     if (duration <= CHUNK_SECONDS) {
       setStatus(mode === 'boomerang' ? 'Building boomerang clip...' : 'Reversing clip...');
       setProgress(25);
@@ -136,7 +136,6 @@ async function runReverseOrBoomerang({
       try {
         await execChecked(args, mode === 'boomerang' ? 'Boomerang encode' : 'Reverse encode');
       } catch (err) {
-        // Fallback cleanly without audio if clip has no audio stream or audio codec errors
         if (audioEnabled) {
           setStatus(
             mode === 'boomerang'
@@ -171,7 +170,6 @@ async function runReverseOrBoomerang({
         }
       }
     } else {
-      // Split longer videos into 6s chunks to stay well inside 32-bit ffmpeg.wasm RAM limits
       const ranges: { start: number; dur: number }[] = [];
       for (let t = 0; t < duration - 0.04; t += CHUNK_SECONDS) {
         const dur = Math.min(CHUNK_SECONDS, duration - t);
@@ -304,19 +302,24 @@ const VideoLoopReverseTool = () => {
   const [loopCount, setLoopCount] = useState(2);
   const [includeAudio, setIncludeAudio] = useState(true);
 
+  const modifiedCount = (mode !== 'loop' ? 1 : 0) + (loopCount !== 2 ? 1 : 0) + (!includeAudio ? 1 : 0);
+
   return (
     <SingleVideoWorkspace
       actionLabel={
         mode === 'loop'
-          ? `Loop ${loopCount}× & Export`
+          ? `Loop ${loopCount}×`
           : mode === 'boomerang'
-            ? 'Create Boomerang & Export'
-            : 'Reverse Video & Export'
+            ? 'Create Boomerang'
+            : 'Reverse Video'
       }
-      actionIcon={<Repeat className="w-4 h-4 mr-1.5" />}
+      actionIcon={<Repeat className="size-4" />}
       outputSuffix={mode === 'loop' ? `loop_${loopCount}x` : mode}
       formats={['mp4', 'webm']}
       settingsKey={`${mode}:${loopCount}:${includeAudio}`}
+      customizeModifiedCount={modifiedCount}
+      customizeTitle="Customize loop & reverse"
+      customizeDescription="Choose output format and audio track handling."
       onResetSettings={() => {
         setMode('loop');
         setLoopCount(2);
@@ -324,7 +327,6 @@ const VideoLoopReverseTool = () => {
       }}
       buildFFmpegArgs={({ inputName, outputName, outputFormat }) => {
         const videoCodec = getVideoCodecArgs(outputFormat, 24, 'ultrafast');
-        // Seamless repeat loop (`-stream_loop N-1`)
         const extraLoops = Math.max(1, loopCount - 1);
         if (!includeAudio) {
           return ['-stream_loop', String(extraLoops), '-i', inputName, '-an', ...videoCodec, outputName];
@@ -341,7 +343,45 @@ const VideoLoopReverseTool = () => {
               })
           : undefined
       }
-      renderControls={({ meta, outputFormat, processing }) => {
+      renderCustomize={({ processing }) => (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="vlr-include-audio"
+              className="inline-flex items-center gap-2.5 min-h-[44px] text-xs font-medium text-foreground cursor-pointer"
+            >
+              <Checkbox
+                id="vlr-include-audio"
+                checked={includeAudio}
+                disabled={processing}
+                onCheckedChange={(checked) => setIncludeAudio(Boolean(checked))}
+              />
+              <span>
+                {mode === 'boomerang'
+                  ? 'Include forward + reversed audio'
+                  : mode === 'reverse'
+                    ? 'Reverse audio track too'
+                    : 'Keep audio track'}
+              </span>
+            </label>
+            <HelpTooltip
+              label="About audio track handling"
+              text="Uncheck for a silent loop or bounce, or if reversing audio causes extra memory usage on long clips."
+            />
+          </div>
+          {mode === 'boomerang' && (
+            <p role="status" className="inline-flex items-start gap-1.5 text-xs font-medium text-warning-ink">
+              <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
+              <span>
+                {includeAudio
+                  ? 'Boomerang encodes forward and reversed audio, falling back to silent video if no audio track exists.'
+                  : 'Audio will be removed so the Boomerang clip exports silently.'}
+              </span>
+            </p>
+          )}
+        </div>
+      )}
+      renderControls={({ meta, processing }) => {
         const expectedDur =
           mode === 'loop'
             ? meta.duration * loopCount
@@ -351,129 +391,96 @@ const VideoLoopReverseTool = () => {
         const needsFrameBuffer = mode === 'reverse' || mode === 'boomerang';
 
         return (
-          <div className="space-y-4 pt-3 border-t border-border">
-            <div className="space-y-1.5">
-              <span className="text-xs font-mono text-muted-foreground block">Effect mode</span>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <span className="text-xs font-semibold text-foreground block">Effect mode</span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {([
                   { id: 'loop', label: 'Loop Repeat', hint: 'Play clip 2×–6× in a row' },
                   { id: 'boomerang', label: 'Boomerang', hint: 'Forward + Reverse bounce' },
                   { id: 'reverse', label: 'Reverse Playback', hint: 'Play backwards end-to-start' },
-                ] as const).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    disabled={processing}
-                    aria-pressed={mode === opt.id}
-                    onClick={() => setMode(opt.id)}
-                    className={`min-h-[44px] text-left px-3 py-2 text-xs font-mono rounded border transition-colors ${
-                      mode === opt.id
-                        ? 'bg-accent text-accent-foreground border-foreground/30 font-semibold'
-                        : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                    }`}
-                  >
-                    <span className="block font-semibold text-foreground">{opt.label}</span>
-                    <span className="block text-[11px] text-muted-foreground mt-0.5">{opt.hint}</span>
-                  </button>
-                ))}
+                ] as const).map((opt) => {
+                  const active = mode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={processing}
+                      aria-pressed={active}
+                      onClick={() => setMode(opt.id)}
+                      className={`min-h-[44px] text-left px-3 py-2 rounded-md border transition-colors cursor-pointer ${
+                        active
+                          ? 'border-primary bg-primary-soft text-primary-ink'
+                          : 'border-border-control bg-card text-foreground hover:border-foreground/30'
+                      }`}
+                    >
+                      <span className="block text-xs font-semibold">{opt.label}</span>
+                      <span className="block text-[11px] text-muted-foreground mt-0.5">{opt.hint}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             {mode === 'loop' && (
-              <div className="space-y-1.5">
-                <div className="flex justify-between text-xs font-mono">
-                  <span className="text-muted-foreground">Repeat count</span>
+              <div className="space-y-2">
+                <div className="flex justify-between font-mono text-xs tabular-nums">
+                  <span className="font-semibold font-sans text-foreground">Repeat count</span>
                   <span className="font-semibold text-foreground">{loopCount}× ({formatTimeSeconds(expectedDur)})</span>
                 </div>
                 <div className="grid grid-cols-5 gap-1.5">
-                  {[2, 3, 4, 5, 6].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      disabled={processing}
-                      aria-pressed={loopCount === n}
-                      onClick={() => setLoopCount(n)}
-                      className={`min-h-[44px] text-xs font-mono rounded border transition-colors ${
-                        loopCount === n
-                          ? 'bg-primary text-primary-foreground border-foreground/20 font-semibold'
-                          : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                      }`}
-                    >
-                      {n}×
-                    </button>
-                  ))}
+                  {[2, 3, 4, 5, 6].map((n) => {
+                    const active = loopCount === n;
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        disabled={processing}
+                        aria-pressed={active}
+                        onClick={() => setLoopCount(n)}
+                        className={`min-h-[40px] text-xs font-mono font-medium rounded-md border transition-colors cursor-pointer tabular-nums ${
+                          active
+                            ? 'border-primary bg-primary-soft text-primary-ink'
+                            : 'border-border-control bg-card text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {n}×
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-2">
-                <label className="inline-flex items-center gap-2 min-h-[44px] text-xs font-mono text-muted-foreground cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeAudio}
-                    disabled={processing}
-                    onChange={(e) => setIncludeAudio(e.target.checked)}
-                    className="w-4 h-4 accent-lime-600"
-                  />
-                  <span>
-                    {mode === 'boomerang'
-                      ? 'Include forward + reversed audio (uncheck for silent bounce)'
-                      : mode === 'reverse'
-                        ? 'Reverse audio track too (uncheck if video has no audio)'
-                        : 'Keep audio track (uncheck for silent loop / missing audio)'}
-                  </span>
-                </label>
-                {mode === 'boomerang' && (
-                  <HelpTooltip
-                    label="About Boomerang audio"
-                    text="Reversing audio doubles memory use during encoding. Uncheck if you want a lighter GIF-style silent bounce."
-                  />
-                )}
-              </div>
-
-              {mode === 'boomerang' && (
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className="flex items-start gap-2 text-xs font-medium text-amber-700 dark:text-amber-300"
-                >
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>
-                    {includeAudio
-                      ? 'Boomerang will encode both forward and reversed audio, falling back cleanly to silent video if the clip has no audio track.'
-                      : 'Audio will be removed so the Boomerang clip exports as a silent bounce.'}
-                  </span>
-                </p>
-              )}
-            </div>
-
             {needsFrameBuffer && meta.duration > 6 && (
-              <p className="text-[11px] font-mono text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Clips over 6s are reversed automatically in memory-safe 6s segments so browser RAM stays low.
               </p>
             )}
-
-            <div className="border-y border-border py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-              <div>
-                <span className="text-[11px] text-muted-foreground block">Mode</span>
-                <span className="font-semibold text-foreground">{mode === 'loop' ? `Loop ${loopCount}×` : mode}</span>
-              </div>
-              <div>
-                <span className="text-[11px] text-muted-foreground block">Out duration</span>
-                <span className="font-semibold text-foreground">{formatTimeSeconds(expectedDur)}</span>
-              </div>
-              <div>
-                <span className="text-[11px] text-muted-foreground block">Resolution</span>
-                <span className="font-semibold text-foreground">
-                  {meta.width ? `${meta.width}×${meta.height}` : 'Source'}
-                </span>
-              </div>
-              <div>
-                <span className="text-[11px] text-muted-foreground block">Format</span>
-                <span className="font-semibold text-foreground">{outputFormat.toUpperCase()}</span>
-              </div>
-            </div>
+          </div>
+        );
+      }}
+      renderSummary={({ meta, outputFormat }) => {
+        const expectedDur =
+          mode === 'loop'
+            ? meta.duration * loopCount
+            : mode === 'boomerang'
+              ? meta.duration * 2
+              : meta.duration;
+        return (
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-x-6 gap-y-1.5 font-mono text-xs text-muted-foreground tabular-nums">
+            <span>
+              Mode: <strong className="text-foreground">{mode === 'loop' ? `Loop ${loopCount}×` : mode}</strong>
+            </span>
+            <span>
+              Out duration: <strong className="text-foreground">{formatTimeSeconds(expectedDur)}</strong>
+            </span>
+            <span>
+              Resolution: <strong className="text-foreground">{meta.width ? `${meta.width}×${meta.height}` : 'Source'}</strong>
+            </span>
+            <span>
+              Format: <strong className="text-foreground">{outputFormat.toUpperCase()}</strong>
+            </span>
           </div>
         );
       }}
